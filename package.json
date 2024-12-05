@@ -3,9 +3,10 @@
         "build": "tsc",
         "dev": "nodemon src/index.ts",
         "format": "prettier --ignore-path .gitignore --write \"**/*.+(js|ts|json)\"",
-        "lint": "eslint --fix",
+        "lint": "eslint",
+        "lint:fix": "eslint --fix",
         "start": "node dist/index.js",
-        "test": "jest",
+        "test": "npm run lint && jest",
         "test:watch": "jest --watch"
     },
     "devDependencies": {
