@@ -48,6 +48,9 @@ jobs:
         npm run build --if-present
         npm run test --if-present
 
+    - name: prune dev
+      run: npm prune --omit=dev --production
+
     - name: 'Deploy to Azure WebApp'
       id: deploy-to-webapp
       uses: azure/webapps-deploy@v2
