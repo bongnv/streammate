@@ -4,7 +4,7 @@
         "dev": "nodemon src/index.ts",
         "format": "prettier --ignore-path .gitignore --write \"**/*.+(js|ts|json)\"",
         "lint": "eslint --fix",
-        "start": "node dist/src/index.js",
+        "start": "node dist/index.js",
         "test": "jest",
         "test:watch": "jest --watch"
     },
