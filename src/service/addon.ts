@@ -1,7 +1,24 @@
-import { Manifest } from "./model/manifest";
-import { ContentType } from "./model/content-type";
+import { Manifest } from "../model/manifest";
+import { ContentType, MediaInfo } from "../model/media-info";
 
-export class Addon {
+type StreamBehaviorHints = {
+    filename: string;
+    bingeGroup: string;
+    videoSize: number;
+};
+
+type StreamItem = {
+    url: string;
+    name: string;
+    title: string;
+    behaviorHints?: StreamBehaviorHints;
+};
+
+type GetStreamsResponse = {
+    streams: StreamItem[];
+};
+
+export class AddonService {
     public getManifest(): Manifest {
         return {
             id: "stremio.addon.streammate",
@@ -22,6 +39,13 @@ export class Addon {
                     idPrefixes: ["tt"],
                 },
             ],
+        };
+    }
+
+    public getStreams(mediaInfo: MediaInfo): GetStreamsResponse {
+        console.log("mediaInfo: ", mediaInfo);
+        return {
+            streams: [],
         };
     }
 }
