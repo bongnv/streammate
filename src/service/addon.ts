@@ -1,5 +1,7 @@
 import { Manifest } from "../model/manifest";
 import { ContentType, MediaInfo } from "../model/media-info";
+import { IndexService } from "./indexing";
+import { EnrichedTorrent } from "../model/enriched-torrent";
 
 type StreamBehaviorHints = {
     filename: string;
@@ -18,7 +20,15 @@ type GetStreamsResponse = {
     streams: StreamItem[];
 };
 
+const FRESH_INDEX_DURATION = 4 * 60 * 60 * 1000; // 4 hours
+
 export class AddonService {
+    private readonly indexService: IndexService;
+
+    constructor({ indexService }: { indexService: IndexService }) {
+        this.indexService = indexService;
+    }
+
     public getManifest(): Manifest {
         return {
             id: "stremio.addon.streammate",
@@ -42,10 +52,41 @@ export class AddonService {
         };
     }
 
-    public getStreams(mediaInfo: MediaInfo): GetStreamsResponse {
-        console.log("mediaInfo: ", mediaInfo);
+    public async getStreams(mediaInfo: MediaInfo): Promise<GetStreamsResponse> {
+        console.debug("mediaInfo: ", mediaInfo);
+        const candidates = await this.fetchCandidates(mediaInfo);
+        console.debug("candidates: ", candidates);
+
         return {
             streams: [],
         };
+    }
+
+    private async fetchCandidates(
+        mediaInfo: MediaInfo,
+    ): Promise<EnrichedTorrent[]> {
+        console.debug("mediaInfo: ", mediaInfo);
+        const indexedTorrentsPromise = this.indexService.getIndexedTorrents(
+            mediaInfo.imdbId,
+        );
+        const lastIndexedAt = await this.indexService.getLastIndexedAt(
+            mediaInfo.imdbId,
+        );
+        const freshCutOff = new Date(
+            new Date().getTime() - FRESH_INDEX_DURATION,
+        );
+
+        if (!lastIndexedAt) {
+            console.debug(`Load all torrents and index`);
+            return [];
+        }
+
+        if (lastIndexedAt > freshCutOff) {
+            console.debug(`Indexed data is still new: ${lastIndexedAt}`);
+            return await indexedTorrentsPromise;
+        }
+
+        console.debug(`index torrents async`);
+        return await indexedTorrentsPromise;
     }
 }
