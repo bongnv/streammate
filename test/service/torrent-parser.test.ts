@@ -1,0 +1,24 @@
+import { TorrentSource, VideoColor } from "../../src/model/enriched-torrent";
+import { parseMetadata } from "../../src/service/torrent-parser";
+
+test("should parse movies", () => {
+    const result = parseMetadata(
+        "Mad Max Fury Road 2015 2160P DV HDR10Plus Ai Enhanced H265 TrueHD Atmos 7 1 RIFE 4 15 60fps DirtyHip",
+    );
+    expect(result.resolution).toBe(2160);
+    expect(result.fromYear).toBe(2015);
+    expect(result.title).toBe("Mad Max Fury Road");
+    expect(result.color).toBe(VideoColor.DV);
+});
+
+test("should parse series", () => {
+    const result = parseMetadata(
+        "Malcolm In The Middle S07E02 MULTi 1080p WEB H264-NERO EZTV",
+    );
+    expect(result.resolution).toBe(1080);
+    expect(result.source).toBe(TorrentSource.WEB);
+    expect(result.fromEpisode).toBe(2);
+    expect(result.toEpisode).toBe(2);
+    expect(result.fromSeason).toBe(7);
+    expect(result.toSeason).toBe(7);
+});
