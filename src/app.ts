@@ -5,13 +5,20 @@ import { AddonService } from "./service/addon";
 import { AuthService } from "./service/auth";
 import { ContentType, MediaInfo } from "./model/media-info";
 import { IndexService } from "./service/indexed";
+import { TorBoxService } from "./service/torbox";
 
 const app = express();
 const indexService = new IndexService({
     dbConnStr: process.env.DB_CONN_STRING || "",
     dbName: process.env.DB_NAME || "",
 });
-const addonService = new AddonService({ indexService: indexService });
+const torBoxService = new TorBoxService();
+const addonService = new AddonService({
+    indexService: indexService,
+    debridService: torBoxService,
+    baseUrl:
+        process.env.WEBSITE_HOSTNAME || `http://localhost:${process.env.PORT}`,
+});
 const authService = new AuthService();
 
 app.get("/healthcheck", (_, res) => {

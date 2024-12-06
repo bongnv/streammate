@@ -5,31 +5,28 @@ import { EnrichedTorrent, Torrent } from "../model/enriched-torrent";
 import { IndexedTorrent } from "../model/indexed-torrent";
 import { parseMetadata } from "./torrent-parser";
 import { filterTorrents } from "./torrent-filter";
-
-type StreamBehaviorHints = {
-    filename: string;
-    bingeGroup: string;
-    videoSize: number;
-};
-
-type StreamItem = {
-    url: string;
-    name: string;
-    title: string;
-    behaviorHints?: StreamBehaviorHints;
-};
-
-type GetStreamsResponse = {
-    streams: StreamItem[];
-};
+import { DebridService, GetStreamsResponse } from "./types";
+import { toGetStreamsResponse } from "./mapper";
 
 const FRESH_INDEX_DURATION = 4 * 60 * 60 * 1000; // 4 hours
 
 export class AddonService {
     private readonly indexService: IndexService;
+    private readonly debridService: DebridService;
+    private readonly baseUrl: string;
 
-    constructor({ indexService }: { indexService: IndexService }) {
+    constructor({
+        indexService,
+        debridService,
+        baseUrl,
+    }: {
+        indexService: IndexService;
+        debridService: DebridService;
+        baseUrl: string;
+    }) {
         this.indexService = indexService;
+        this.debridService = debridService;
+        this.baseUrl = baseUrl;
     }
 
     public getManifest(): Manifest {
@@ -60,17 +57,14 @@ export class AddonService {
         const candidates = filterTorrents(
             await this.fetchCandidates(mediaInfo),
         );
-        console.debug(`Got ${candidates.length} candidates: ${candidates}`);
-
-        return {
-            streams: [],
-        };
+        console.debug(`Got ${candidates.length} candidates`);
+        const streams = this.debridService.buildStreams(candidates);
+        return toGetStreamsResponse(this.baseUrl, streams);
     }
 
     private async fetchCandidates(
         mediaInfo: MediaInfo,
     ): Promise<EnrichedTorrent[]> {
-        console.debug("mediaInfo: ", mediaInfo);
         const indexedTorrentsPromise = this.indexService.getIndexedTorrents(
             mediaInfo.imdbId,
         );
