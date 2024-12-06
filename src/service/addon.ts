@@ -1,7 +1,9 @@
 import { Manifest } from "../model/manifest";
 import { ContentType, MediaInfo } from "../model/media-info";
-import { IndexService } from "./indexing";
-import { EnrichedTorrent } from "../model/enriched-torrent";
+import { IndexService } from "./indexed";
+import { EnrichedTorrent, Torrent } from "../model/enriched-torrent";
+import { IndexedTorrent } from "../model/indexed-torrent";
+import { parseMetadata } from "./torrent-parser";
 
 type StreamBehaviorHints = {
     filename: string;
@@ -83,10 +85,41 @@ export class AddonService {
 
         if (lastIndexedAt > freshCutOff) {
             console.debug(`Indexed data is still new: ${lastIndexedAt}`);
-            return await indexedTorrentsPromise;
+            return this.indexedToEnrichedTorrents(
+                await indexedTorrentsPromise,
+                mediaInfo,
+            );
         }
 
         console.debug(`index torrents async`);
-        return await indexedTorrentsPromise;
+        return this.indexedToEnrichedTorrents(
+            await indexedTorrentsPromise,
+            mediaInfo,
+        );
+    }
+
+    private indexedToEnrichedTorrents(
+        indexedTorrents: IndexedTorrent[],
+        mediaInfo: MediaInfo,
+    ): EnrichedTorrent[] {
+        return indexedTorrents
+            .map((indexedTorrent) => ({
+                hash: indexedTorrent._id,
+                name: indexedTorrent.name,
+                seeds: indexedTorrent.seeders,
+                size: indexedTorrent.size,
+            }))
+            .map((torrent) => this.toEnrichedTorrent(torrent, mediaInfo));
+    }
+
+    private toEnrichedTorrent(
+        torrent: Torrent,
+        mediaInfo: MediaInfo,
+    ): EnrichedTorrent {
+        return {
+            torrent: torrent,
+            metadata: parseMetadata(torrent.name),
+            mediaInfo: mediaInfo,
+        };
     }
 }

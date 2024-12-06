@@ -4,7 +4,7 @@ import { AppError } from "./model/error";
 import { AddonService } from "./service/addon";
 import { AuthService } from "./service/auth";
 import { ContentType, MediaInfo } from "./model/media-info";
-import { IndexService } from "./service/indexing";
+import { IndexService } from "./service/indexed";
 
 const app = express();
 const indexService = new IndexService({

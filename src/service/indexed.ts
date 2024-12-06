@@ -1,6 +1,5 @@
 import { Schema, connect, model } from "mongoose";
 
-import { EnrichedTorrent } from "../model/enriched-torrent";
 import { IndexedImdb } from "../model/indexed-imdb";
 import { IndexedTorrent } from "../model/indexed-torrent";
 
@@ -22,7 +21,7 @@ export const indexedTorrentModel = model<IndexedTorrent>(
     new Schema<IndexedTorrent>(
         {
             _id: { type: String, require: true },
-            imdbId: { type: Number, required: true },
+            imdbId: { type: Number, required: true, index: true },
             name: { type: String, required: true },
             seeders: { type: Number, required: true },
             size: { type: Number, required: true },
@@ -51,12 +50,14 @@ export class IndexService {
         return indexImdb?.lastIndexedAt;
     }
 
-    public async getIndexedTorrents(
-        imdbId: number,
-    ): Promise<EnrichedTorrent[]> {
+    public async getIndexedTorrents(imdbId: number): Promise<IndexedTorrent[]> {
         await this.init();
         console.debug(`Fetching indexed torrents for ${imdbId}`);
-        return [];
+        return await indexedTorrentModel
+            .find({
+                imdbId: imdbId,
+            })
+            .exec();
     }
 
     private async init() {
