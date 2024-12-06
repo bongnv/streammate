@@ -11,3 +11,4 @@ export const EXCLUDED_SOURCES: Set<TorrentSource> = new Set([
 export const MAX_4K_HDR_RESULTS: number = 20;
 export const MAX_4K_RESULTS: number = MAX_4K_HDR_RESULTS + 10;
 export const MAX_RESULTS: number = MAX_4K_RESULTS + 10;
+export const CACHE_CHECK_BATCH_SIZE: number = 10;

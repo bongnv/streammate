@@ -19,5 +19,5 @@ export type GetStreamsResponse = {
 };
 
 export interface DebridService {
-    buildStreams(torrents: EnrichedTorrent[]): StreamInfo[];
+    buildStreams(torrents: EnrichedTorrent[]): Promise<StreamInfo[]>;
 }

@@ -58,7 +58,7 @@ export class AddonService {
             await this.fetchCandidates(mediaInfo),
         );
         console.debug(`Got ${candidates.length} candidates`);
-        const streams = this.debridService.buildStreams(candidates);
+        const streams = await this.debridService.buildStreams(candidates);
         return toGetStreamsResponse(this.baseUrl, streams);
     }
 

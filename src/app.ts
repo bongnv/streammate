@@ -12,7 +12,7 @@ const indexService = new IndexService({
     dbConnStr: process.env.DB_CONN_STRING || "",
     dbName: process.env.DB_NAME || "",
 });
-const torBoxService = new TorBoxService();
+const torBoxService = new TorBoxService(process.env.TORBOX_API_TOKEN || "");
 const addonService = new AddonService({
     indexService: indexService,
     debridService: torBoxService,
