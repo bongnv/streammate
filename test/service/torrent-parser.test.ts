@@ -2,13 +2,21 @@ import { TorrentSource, VideoColor } from "../../src/model/enriched-torrent";
 import { parseMetadata } from "../../src/service/torrent-parser";
 
 test("should parse movies", () => {
-    const result = parseMetadata(
+    let result = parseMetadata(
         "Mad Max Fury Road 2015 2160P DV HDR10Plus Ai Enhanced H265 TrueHD Atmos 7 1 RIFE 4 15 60fps DirtyHip",
     );
     expect(result.resolution).toBe(2160);
     expect(result.fromYear).toBe(2015);
     expect(result.title).toBe("Mad Max Fury Road");
     expect(result.color).toBe(VideoColor.DV);
+
+    result = parseMetadata(
+        "Furiosa.A.Mad.Max.Saga.2024.MULTi.VF2.HDR.2160p.WEB.H265-FW",
+    );
+    expect(result.resolution).toBe(2160);
+    expect(result.fromYear).toBe(2024);
+    expect(result.title).toBe("Furiosa.A.Mad.Max.Saga");
+    expect(result.color).toBe(VideoColor.HDR);
 });
 
 test("should parse series", () => {

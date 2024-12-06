@@ -6,4 +6,5 @@ A addon for Stremio
 - [ ] Add cache control headers
 - [ ] Turn off debug logs
 - [ ] support builds in PRs
-- [ ] implement torrent parser
+- [x] implement torrent parser
+- [x] add torrent filter

@@ -4,6 +4,7 @@ import { IndexService } from "./indexed";
 import { EnrichedTorrent, Torrent } from "../model/enriched-torrent";
 import { IndexedTorrent } from "../model/indexed-torrent";
 import { parseMetadata } from "./torrent-parser";
+import { filterTorrents } from "./torrent-filter";
 
 type StreamBehaviorHints = {
     filename: string;
@@ -56,8 +57,10 @@ export class AddonService {
 
     public async getStreams(mediaInfo: MediaInfo): Promise<GetStreamsResponse> {
         console.debug("mediaInfo: ", mediaInfo);
-        const candidates = await this.fetchCandidates(mediaInfo);
-        console.debug("candidates: ", candidates);
+        const candidates = filterTorrents(
+            await this.fetchCandidates(mediaInfo),
+        );
+        console.debug(`Got ${candidates.length} candidates: ${candidates}`);
 
         return {
             streams: [],
@@ -117,7 +120,7 @@ export class AddonService {
         mediaInfo: MediaInfo,
     ): EnrichedTorrent {
         return {
-            torrent: torrent,
+            ...torrent,
             metadata: parseMetadata(torrent.name),
             mediaInfo: mediaInfo,
         };

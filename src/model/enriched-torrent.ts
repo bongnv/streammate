@@ -47,8 +47,7 @@ export type Metadata = {
     source: TorrentSource;
 };
 
-export type EnrichedTorrent = {
-    torrent: Torrent;
+export type EnrichedTorrent = Torrent & {
     metadata: Metadata;
     mediaInfo: MediaInfo;
 };
