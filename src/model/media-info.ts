@@ -38,3 +38,10 @@ export class MediaInfo {
         return parseInt(imdbCode.substring(2), 10);
     }
 }
+
+export type MediaMetaInfo = {
+    mediaInfo: MediaInfo;
+    name: string;
+    fromYear: number;
+    toYear: number;
+};

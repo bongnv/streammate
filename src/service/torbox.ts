@@ -37,7 +37,7 @@ export class TorBoxService implements DebridService {
         torrents: EnrichedTorrent[],
     ): Promise<StreamInfo[]> {
         const cachedFiles = await this.getCachedFiles(torrents);
-        console.debug("Found cached files:", cachedFiles);
+        console.debug(`Found ${cachedFiles.size} cached torrents`);
         return torrents
             .map((torrent) =>
                 this.buildStream(torrent, cachedFiles.get(torrent.hash) || []),

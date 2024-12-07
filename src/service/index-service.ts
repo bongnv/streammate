@@ -2,6 +2,7 @@ import { Schema, connect, model } from "mongoose";
 
 import { IndexedImdb } from "../model/indexed-imdb";
 import { IndexedTorrent } from "../model/indexed-torrent";
+import { EnrichedTorrent } from "../model/enriched-torrent";
 
 export const indexedImdbModel = model<IndexedImdb>(
     "IndexedImdb",
@@ -58,6 +59,15 @@ export class IndexService {
                 imdbId: imdbId,
             })
             .exec();
+    }
+
+    public indexTorrents(
+        torrents: EnrichedTorrent[],
+        indexedTorrents: IndexedTorrent[],
+    ): void {
+        console.debug(
+            `Adding ${torrents.length} to the existing of ${indexedTorrents.length} torrents`,
+        );
     }
 
     private async init() {

@@ -4,20 +4,28 @@ import { AppError } from "./model/error";
 import { AddonService } from "./service/addon";
 import { AuthService } from "./service/auth";
 import { ContentType, MediaInfo } from "./model/media-info";
-import { IndexService } from "./service/indexed";
+import { IndexService } from "./service/index-service";
 import { TorBoxService } from "./service/torbox";
+import { TorrentService } from "./service/torrent-service";
+import { MediaMetaService } from "./service/media-meta-service";
+import { TorBoxProvider } from "./provider/torbox";
 
 const app = express();
 const indexService = new IndexService({
     dbConnStr: process.env.DB_CONN_STRING || "",
     dbName: process.env.DB_NAME || "",
 });
+const providers = [new TorBoxProvider(process.env.TORBOX_API_TOKEN || "")];
 const torBoxService = new TorBoxService(process.env.TORBOX_API_TOKEN || "");
+const mediaMetaService = new MediaMetaService();
+const torrentService = new TorrentService(mediaMetaService, providers);
 const addonService = new AddonService({
-    indexService: indexService,
+    indexService,
     debridService: torBoxService,
-    baseUrl:
-        process.env.WEBSITE_HOSTNAME || `http://localhost:${process.env.PORT}`,
+    torrentService,
+    baseUrl: process.env.WEBSITE_HOSTNAME
+        ? `https://${process.env.WEBSITE_HOSTNAME}`
+        : `http://localhost:${process.env.PORT}`,
 });
 const authService = new AuthService();
 

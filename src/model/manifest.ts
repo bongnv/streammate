@@ -1,4 +1,4 @@
-import { ContentType } from "./content-type";
+import { ContentType } from "./media-info";
 
 export type Manifest = {
     id: string;

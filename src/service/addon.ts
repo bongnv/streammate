@@ -1,31 +1,36 @@
 import { Manifest } from "../model/manifest";
 import { ContentType, MediaInfo } from "../model/media-info";
-import { IndexService } from "./indexed";
+import { IndexService } from "./index-service";
 import { EnrichedTorrent, Torrent } from "../model/enriched-torrent";
 import { IndexedTorrent } from "../model/indexed-torrent";
 import { parseMetadata } from "./torrent-parser";
 import { filterTorrents } from "./torrent-filter";
 import { DebridService, GetStreamsResponse } from "./types";
 import { toGetStreamsResponse } from "./mapper";
+import { TorrentService } from "./torrent-service";
 
 const FRESH_INDEX_DURATION = 4 * 60 * 60 * 1000; // 4 hours
 
 export class AddonService {
     private readonly indexService: IndexService;
     private readonly debridService: DebridService;
+    private readonly torrentService: TorrentService;
     private readonly baseUrl: string;
 
     constructor({
         indexService,
         debridService,
+        torrentService,
         baseUrl,
     }: {
         indexService: IndexService;
         debridService: DebridService;
+        torrentService: TorrentService;
         baseUrl: string;
     }) {
         this.indexService = indexService;
         this.debridService = debridService;
+        this.torrentService = torrentService;
         this.baseUrl = baseUrl;
     }
 
@@ -77,7 +82,13 @@ export class AddonService {
 
         if (!lastIndexedAt) {
             console.debug(`Load all torrents and index`);
-            return [];
+            const torrents = await this.torrentService.fetchTorrents(mediaInfo);
+            const indexedTorrents = await indexedTorrentsPromise;
+            this.indexService.indexTorrents(torrents, indexedTorrents);
+            return [
+                ...torrents,
+                ...this.indexedToEnrichedTorrents(indexedTorrents, mediaInfo),
+            ];
         }
 
         if (lastIndexedAt > freshCutOff) {
@@ -89,10 +100,13 @@ export class AddonService {
         }
 
         console.debug(`index torrents async`);
-        return this.indexedToEnrichedTorrents(
-            await indexedTorrentsPromise,
-            mediaInfo,
-        );
+        const fetchTorrentsPromise =
+            this.torrentService.fetchTorrents(mediaInfo);
+        const indexedTorrents = await indexedTorrentsPromise;
+        fetchTorrentsPromise.then((torrents) => {
+            this.indexService.indexTorrents(torrents, indexedTorrents);
+        });
+        return this.indexedToEnrichedTorrents(indexedTorrents, mediaInfo);
     }
 
     private indexedToEnrichedTorrents(
