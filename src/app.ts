@@ -1,6 +1,6 @@
 import express, { Request, Response, NextFunction } from "express";
 
-import { AppError } from "./model/error";
+import { AppError, TorrentDownloadingError } from "./model/error";
 import { AddonService } from "./service/addon";
 import { AuthService } from "./service/auth";
 import { ContentType, MediaInfo } from "./model/media-info";
@@ -13,6 +13,7 @@ import { ZileanProvider } from "./provider/zilean";
 import { TorrentProvider, TorrentSearchProvider } from "./provider/types";
 import { TPBSearch } from "./provider/tpb-search";
 import { keywordByNameOnly } from "./provider/keyword-generator";
+import { DOWNLOADING_ERROR_URL, SYSTEM_ERROR_URL } from "./common/constants";
 
 const app = express();
 const indexService = new IndexService({
@@ -87,13 +88,23 @@ app.get(
     "/:secretKey/download/:hash([a-f0-9]{40})/:season(\\d+)::episode(\\d+)",
     async (req, resp) => {
         authService.validate(req.params.secretKey);
-        resp.redirect(
-            await addonService.getDownloadLink({
-                hash: req.params.hash,
-                season: parseInt(req.params.season, 10),
-                episode: parseInt(req.params.episode, 10),
-            }),
-        );
+        const hash = req.params.hash;
+        try {
+            resp.redirect(
+                await addonService.getDownloadLink({
+                    hash: hash,
+                    season: parseInt(req.params.season, 10),
+                    episode: parseInt(req.params.episode, 10),
+                }),
+            );
+        } catch (e) {
+            if (e instanceof TorrentDownloadingError) {
+                resp.redirect(DOWNLOADING_ERROR_URL);
+            } else {
+                console.log(`Got error when generating link for ${hash}`, e);
+                resp.redirect(SYSTEM_ERROR_URL);
+            }
+        }
     },
 );
 
