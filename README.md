@@ -8,6 +8,6 @@ A addon for Stremio
 - [ ] support builds in PRs
 - [x] implement torrent parser
 - [x] add torrent filter
-- [ ] Treat blu-ray/web the same when sorting torrents
-- [ ] sort streams
-- [ ] filter torrents after merging (by seeds, size)
+- [x] Treat blu-ray/web the same when sorting torrents
+- [x] sort streams
+- [x] filter torrents after merging (by seeds, size)

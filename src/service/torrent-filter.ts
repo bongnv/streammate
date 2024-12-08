@@ -13,6 +13,7 @@ import {
     VideoColor,
 } from "../model/enriched-torrent";
 import { ContentType } from "../model/media-info";
+import { StreamInfo } from "../model/stream";
 
 export function filterTorrents(torrents: EnrichedTorrent[]): EnrichedTorrent[] {
     const foundHashes = new Set<string>();
@@ -28,7 +29,7 @@ export function filterTorrents(torrents: EnrichedTorrent[]): EnrichedTorrent[] {
             foundHashes.add(torrent.hash);
             return true;
         })
-        .filter(isSizeOk)
+        .filter(isTorrentOk)
         .filter(isMetadataOk);
 
     console.debug(
@@ -63,6 +64,18 @@ export function filterTorrents(torrents: EnrichedTorrent[]): EnrichedTorrent[] {
     return results;
 }
 
+export function compareStream(first: StreamInfo, second: StreamInfo): number {
+    return (
+        compareBool(!!second.cachedFile, !!first.cachedFile) ||
+        compareMetadata(first.metadata, second.metadata) ||
+        compareSeries(first, second) ||
+        compareInt(
+            second.cachedFile?.size || second.size,
+            first.cachedFile?.size || first.size,
+        )
+    );
+}
+
 function isHdr(color: VideoColor): boolean {
     return color == VideoColor.DV || color == VideoColor.HDR;
 }
@@ -71,8 +84,7 @@ function compareMetadata(first: Metadata, second: Metadata): number {
     return (
         compareInt(second.resolution, first.resolution) ||
         compareBool(isHdr(second.color), isHdr(first.color)) ||
-        compareInt(second.videoCodec, first.videoCodec) ||
-        compareInt(second.source, first.source)
+        compareInt(second.videoCodec, first.videoCodec)
     );
 }
 
@@ -137,7 +149,14 @@ function compareInt(first: number, second: number): number {
     return 0;
 }
 
-function isSizeOk(torrent: EnrichedTorrent): boolean {
+function isTorrentOk(torrent: EnrichedTorrent): boolean {
+    if (torrent.seeds == 0) {
+        console.debug(
+            `Excluded ${torrent.hash}, ${torrent.name} due to no seeds`,
+        );
+        return false;
+    }
+
     if (
         torrent.size < FILE_SIZE_MIN ||
         (torrent.mediaInfo.contentType == ContentType.MOVIE &&

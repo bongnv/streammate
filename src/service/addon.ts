@@ -4,7 +4,7 @@ import { IndexService } from "./index-service";
 import { EnrichedTorrent, Torrent } from "../model/enriched-torrent";
 import { IndexedTorrent } from "../model/indexed-torrent";
 import { parseMetadata } from "./torrent-parser";
-import { filterTorrents } from "./torrent-filter";
+import { compareStream, filterTorrents } from "./torrent-filter";
 import { DebridService, GetStreamsResponse } from "./types";
 import { toGetStreamsResponse } from "./mapper";
 import { TorrentService } from "./torrent-service";
@@ -62,7 +62,7 @@ export class AddonService {
         );
         console.debug(`Got ${candidates.length} candidates`);
         const streams = await this.debridService.buildStreams(candidates);
-        return toGetStreamsResponse(appBaseUrl, streams);
+        return toGetStreamsResponse(appBaseUrl, streams.sort(compareStream));
     }
 
     public async getDownloadLink({
