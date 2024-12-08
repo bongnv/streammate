@@ -5,10 +5,10 @@ import {
     FILE_SIZE_MIN,
 } from "../common/constants";
 import { EnrichedTorrent } from "../model/enriched-torrent";
-import { ContentType, MediaInfo } from "../model/media-info";
 import { CachedFile, StreamInfo } from "../model/stream";
 import { parseMetadata } from "./torrent-parser";
 import { DebridService } from "./types";
+import { TorrentDownloadingError } from "../model/error";
 
 const MEDIA_CONTAINERS: string[] = ["mkv", "mk3d", "mp4", "m4v", "mov", "avi"];
 const EPISODE_PATTERNS: RegExp[] = [
@@ -17,10 +17,22 @@ const EPISODE_PATTERNS: RegExp[] = [
     /\bSeason\s+(\d{1,2})\s+Episode\s+(\d{1,2})\b/i,
 ];
 
+const CACHED_STATE: string = "cached";
+
+type TorBoxTorrent = {
+    id: number;
+    hash: string;
+    state: string;
+    downloadPresent: boolean;
+    files: CachedFile[];
+};
+
 export class TorBoxService implements DebridService {
     private readonly torBoxClient: AxiosInstance;
+    private readonly apiToken: string;
 
     constructor(apiToken: string) {
+        this.apiToken = apiToken;
         this.torBoxClient = axios.create({
             baseURL: "https://api.torbox.app/v1/api",
             timeout: 5000,
@@ -30,6 +42,25 @@ export class TorBoxService implements DebridService {
             paramsSerializer: {
                 indexes: null, // no brackets at all
             },
+        });
+    }
+
+    public async buildDownloadLink({
+        hash,
+        season,
+        episode,
+    }: {
+        hash: string;
+        season: number;
+        episode: number;
+    }): Promise<string> {
+        const existingTorrent =
+            (await this.getExistingTorrent(hash)) ||
+            (await this.addNewTorrent(hash));
+        return await this.generateDownloadLink({
+            torrent: existingTorrent,
+            season,
+            episode,
         });
     }
 
@@ -43,6 +74,138 @@ export class TorBoxService implements DebridService {
                 this.buildStream(torrent, cachedFiles.get(torrent.hash) || []),
             )
             .filter((torrent) => !!torrent);
+    }
+
+    private async getExistingTorrent(
+        hash: string,
+    ): Promise<TorBoxTorrent | undefined> {
+        const response = await this.torBoxClient.get("/torrents/mylist", {
+            params: {
+                limit: 200,
+            },
+        });
+        if (!response.data.success) {
+            console.info("Unable to fetch torrents:", response.data);
+            throw new Error("Unexpected response from TorBox");
+        }
+
+        for (const item of response.data.data) {
+            if (item.hash.toLowerCase() == hash) {
+                return this.toTorBoxTorrent(item);
+            }
+        }
+
+        return undefined;
+    }
+
+    private async addNewTorrent(hash: string): Promise<TorBoxTorrent> {
+        const response = await this.torBoxClient.postForm(
+            "/torrents/createtorrent",
+            {
+                magnet: `magnet:?xt=urn:btih:${hash}`,
+                allow_zip: "false",
+            },
+        );
+
+        if (!response.data.success) {
+            console.info(`Failed to add torrent ${hash}:`, response.data);
+            throw new Error("Failed to add torrent");
+        }
+
+        return await this.getTorrentInfo(response.data.data.torrent_id);
+    }
+
+    private async getTorrentInfo(torrentId: number): Promise<TorBoxTorrent> {
+        const response = await this.torBoxClient.get("/torrents/mylist", {
+            params: {
+                bypass_cache: true,
+                id: torrentId,
+            },
+        });
+
+        if (!response.data.success) {
+            console.info(
+                `Failed to fetch torrent for ${torrentId}`,
+                response.data,
+            );
+            throw new Error("Failed to fetch torrent info");
+        }
+
+        return this.toTorBoxTorrent(response.data.data);
+    }
+
+    private toTorBoxTorrent({
+        id,
+        hash,
+        download_state,
+        download_present,
+        files,
+    }: {
+        id: number;
+        hash: string;
+        download_state: string;
+        download_present: boolean;
+        files: CachedFile[];
+    }): TorBoxTorrent {
+        return {
+            id,
+            hash: hash.toLowerCase(),
+            state: download_state.toLowerCase(),
+            downloadPresent: download_present,
+            files: files,
+        };
+    }
+
+    private async generateDownloadLink({
+        torrent,
+        season,
+        episode,
+    }: {
+        torrent: TorBoxTorrent;
+        season: number;
+        episode: number;
+    }): Promise<string> {
+        if (torrent.state != CACHED_STATE) {
+            console.debug(
+                `Torrent ${torrent.hash} is still in ${torrent.state}`,
+            );
+            throw new TorrentDownloadingError();
+        }
+
+        if (!torrent.downloadPresent) {
+            console.info(
+                `Torrent ${torrent.hash} is not available for downloading`,
+            );
+            throw new Error("Torrent isn't ready for downloading");
+        }
+
+        const cachedFile = this.findCachedMediaFile({
+            cachedFiles: torrent.files,
+            season,
+            episode,
+        });
+        if (!cachedFile) {
+            console.info(`Torrent ${torrent.hash} has no file for downloading`);
+            throw new Error("Torrent has no file for streaming");
+        }
+
+        const response = await this.torBoxClient.get("/torrents/requestdl", {
+            params: {
+                zip_link: false,
+                torrent_file: false,
+                torrent_id: torrent.id,
+                file_id: cachedFile.id,
+                token: this.apiToken,
+            },
+        });
+        if (!response.data.success) {
+            console.info(
+                `Unable to generate download link for ${torrent.hash}, ${torrent.id}, ${cachedFile.id}.`,
+            );
+            throw new Error("Unable to generate download link.");
+        }
+
+        return response.data.data;
     }
 
     private async getCachedFiles(
@@ -108,8 +271,12 @@ export class TorBoxService implements DebridService {
             };
         }
 
-        const mediaInfo = torrent.mediaInfo;
-        const cachedFile = this.findCachedMediaFile(cachedFiles, mediaInfo);
+        const { season, episode } = torrent.mediaInfo;
+        const cachedFile = this.findCachedMediaFile({
+            cachedFiles,
+            season,
+            episode,
+        });
         if (!cachedFile) {
             console.debug(
                 `Couldn't find the cached media file for ${torrent.hash}, ${torrent.name}`,
@@ -148,17 +315,22 @@ export class TorBoxService implements DebridService {
         };
     }
 
-    private findCachedMediaFile(
-        cachedFiles: CachedFile[],
-        mediaInfo: MediaInfo,
-    ): CachedFile | undefined {
-        if (mediaInfo.contentType == ContentType.MOVIE) {
+    private findCachedMediaFile({
+        cachedFiles,
+        season,
+        episode,
+    }: {
+        cachedFiles: CachedFile[];
+        season: number;
+        episode: number;
+    }): CachedFile | undefined {
+        if (season == 0 && episode == 0) {
             return this.findTheLargestMediaFile(cachedFiles);
         } else {
             return this.findTheBestEpisodeFile({
                 cachedFiles,
-                season: mediaInfo.season,
-                episode: mediaInfo.episode,
+                season,
+                episode,
             });
         }
     }

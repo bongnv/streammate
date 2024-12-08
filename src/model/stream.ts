@@ -1,6 +1,7 @@
 import { EnrichedTorrent } from "./enriched-torrent";
 
 export type CachedFile = {
+    id: number;
     name: string;
     size: number;
 };

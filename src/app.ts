@@ -34,11 +34,11 @@ const addonService = new AddonService({
     indexService,
     debridService: torBoxService,
     torrentService,
-    baseUrl: process.env.WEBSITE_HOSTNAME
-        ? `https://${process.env.WEBSITE_HOSTNAME}`
-        : `http://localhost:${process.env.PORT}`,
 });
 const authService = new AuthService();
+const appBaseUrl = process.env.WEBSITE_HOSTNAME
+    ? `https://${process.env.WEBSITE_HOSTNAME}`
+    : `http://localhost:${process.env.PORT}`;
 
 app.get("/healthcheck", (_, res) => {
     res.json({ ok: true });
@@ -55,6 +55,7 @@ app.get(
         authService.validate(req.params.secretKey);
         resp.json(
             await addonService.getStreams(
+                `${appBaseUrl}/${req.params.secretKey}`,
                 new MediaInfo({
                     contentType: ContentType.MOVIE,
                     imdbCode: req.params.imdbCode,
@@ -70,6 +71,7 @@ app.get(
         authService.validate(req.params.secretKey);
         resp.json(
             await addonService.getStreams(
+                `${appBaseUrl}/${req.params.secretKey}`,
                 new MediaInfo({
                     contentType: ContentType.SERIES,
                     imdbCode: req.params.imdbCode,
@@ -77,6 +79,20 @@ app.get(
                     episode: req.params.episode,
                 }),
             ),
+        );
+    },
+);
+
+app.get(
+    "/:secretKey/download/:hash([a-f0-9]{40})/:season(\\d+)::episode(\\d+)",
+    async (req, resp) => {
+        authService.validate(req.params.secretKey);
+        resp.redirect(
+            await addonService.getDownloadLink({
+                hash: req.params.hash,
+                season: parseInt(req.params.season, 10),
+                episode: parseInt(req.params.episode, 10),
+            }),
         );
     },
 );

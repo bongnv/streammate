@@ -9,3 +9,5 @@ export class AppError extends Error {
         Object.setPrototypeOf(this, AppError.prototype);
     }
 }
+
+export class TorrentDownloadingError extends Error {}

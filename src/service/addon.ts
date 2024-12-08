@@ -14,23 +14,19 @@ export class AddonService {
     private readonly indexService: IndexService;
     private readonly debridService: DebridService;
     private readonly torrentService: TorrentService;
-    private readonly baseUrl: string;
 
     constructor({
         indexService,
         debridService,
         torrentService,
-        baseUrl,
     }: {
         indexService: IndexService;
         debridService: DebridService;
         torrentService: TorrentService;
-        baseUrl: string;
     }) {
         this.indexService = indexService;
         this.debridService = debridService;
         this.torrentService = torrentService;
-        this.baseUrl = baseUrl;
     }
 
     public getManifest(): Manifest {
@@ -56,14 +52,29 @@ export class AddonService {
         };
     }
 
-    public async getStreams(mediaInfo: MediaInfo): Promise<GetStreamsResponse> {
+    public async getStreams(
+        appBaseUrl: string,
+        mediaInfo: MediaInfo,
+    ): Promise<GetStreamsResponse> {
         console.debug("mediaInfo: ", mediaInfo);
         const candidates = filterTorrents(
             await this.fetchCandidates(mediaInfo),
         );
         console.debug(`Got ${candidates.length} candidates`);
         const streams = await this.debridService.buildStreams(candidates);
-        return toGetStreamsResponse(this.baseUrl, streams);
+        return toGetStreamsResponse(appBaseUrl, streams);
+    }
+
+    public async getDownloadLink({
+        hash,
+        season,
+        episode,
+    }: {
+        hash: string;
+        season: number;
+        episode: number;
+    }): Promise<string> {
+        return this.debridService.buildDownloadLink({ hash, season, episode });
     }
 
     private async fetchCandidates(
