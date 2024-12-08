@@ -1,4 +1,4 @@
-import { EnrichedTorrent } from "../model/enriched-torrent";
+import { EnrichedTorrent, Torrent } from "../model/enriched-torrent";
 import { MediaInfo, MediaMetaInfo } from "../model/media-info";
 
 export interface TorrentProvider {
@@ -6,5 +6,5 @@ export interface TorrentProvider {
 }
 
 export interface TorrentSearchProvider {
-    searchTorrents(mediaMetaInfo: MediaMetaInfo): Promise<EnrichedTorrent[]>;
+    searchTorrents(mediaMetaInfo: MediaMetaInfo): Promise<Torrent[]>;
 }

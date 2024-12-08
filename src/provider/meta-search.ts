@@ -1,0 +1,130 @@
+import axios, { AxiosInstance } from "axios";
+
+import { MediaInfo, MediaMetaInfo, ContentType } from "../model/media-info";
+import { TorrentProvider, TorrentSearchProvider } from "./types";
+import { EnrichedTorrent, Torrent } from "../model/enriched-torrent";
+import { parseMetadata } from "../service/torrent-parser";
+import { REQUEST_TIMEOUT } from "../common/constants";
+
+function normalizeTitle(s: string): string {
+    return s
+        .replaceAll(/[^\w]+/gi, "")
+        .replaceAll("_", "")
+        .toLowerCase();
+}
+
+export class MetaSearchProvider implements TorrentProvider {
+    private readonly metaClient: AxiosInstance;
+    private readonly searchProviders: TorrentSearchProvider[];
+
+    constructor(searchProviders: TorrentSearchProvider[] = []) {
+        this.metaClient = axios.create({
+            baseURL: "https://v3-cinemeta.strem.io",
+            timeout: REQUEST_TIMEOUT,
+        });
+        this.searchProviders = searchProviders;
+    }
+
+    public async fetchTorrents(
+        mediaInfo: MediaInfo,
+    ): Promise<EnrichedTorrent[]> {
+        const metaInfo = await this.fetchMetaInfo(mediaInfo);
+        console.debug("Found metaInfo:", metaInfo);
+        const searchPromises = this.searchProviders.map((searchProvider) =>
+            searchProvider.searchTorrents(metaInfo),
+        );
+        const allTorrents: Torrent[] = (
+            await Promise.allSettled(searchPromises)
+        )
+            .map((result) => {
+                if (result.status == "fulfilled") {
+                    return result.value;
+                }
+
+                console.info(`Failed to search torrents: ${result.reason}`);
+                return [];
+            })
+            .flat();
+        return allTorrents
+            .map((torrent) => ({
+                ...torrent,
+                mediaInfo,
+                metadata: parseMetadata(torrent.name),
+            }))
+            .filter((torrent) => this.isTorrentOk(torrent, metaInfo));
+    }
+
+    private isTorrentOk(
+        torrent: EnrichedTorrent,
+        metaInfo: MediaMetaInfo,
+    ): boolean {
+        const metadata = torrent.metadata;
+        if (metadata.fromYear > 0 && metadata.fromYear > metaInfo.toYear) {
+            console.debug(
+                `Excluded ${torrent.name}, ${torrent.hash} due to different fromYear ${metadata.fromYear}`,
+            );
+            return false;
+        }
+
+        if (metadata.toYear > 0 && metadata.toYear < metaInfo.fromYear) {
+            console.debug(
+                `Excluded ${torrent.name}, ${torrent.hash} due to different toYear ${metadata.toYear}`,
+            );
+            return false;
+        }
+
+        if (normalizeTitle(metadata.title) !== normalizeTitle(metaInfo.name)) {
+            console.debug(
+                `Excluded ${torrent.name}, ${torrent.hash} due to title mismatched ${metadata.title}, ${metaInfo.name}`,
+            );
+            return false;
+        }
+
+        if (
+            metaInfo.mediaInfo.contentType == ContentType.MOVIE &&
+            metadata.fromSeason > 0
+        ) {
+            console.debug(
+                `Excluded ${torrent.name}, ${torrent.hash} because it is a series`,
+            );
+            return false;
+        }
+
+        return true;
+    }
+
+    private async fetchMetaInfo(mediaInfo: MediaInfo): Promise<MediaMetaInfo> {
+        const response = await this.metaClient.get(
+            `/meta/${mediaInfo.contentType}/${mediaInfo.imdbCode}.json`,
+        );
+        const metaResponse = response.data;
+        const rawYear: string =
+            metaResponse.meta.releaseInfo || metaResponse.meta.year || "";
+        let fromYear: number;
+        let toYear: number;
+        if (mediaInfo.contentType == ContentType.MOVIE) {
+            fromYear = parseInt(rawYear, 10);
+            toYear = fromYear;
+        } else {
+            const rawYears = rawYear.split(/[–-]/);
+            if (rawYears.length == 2) {
+                fromYear = parseInt(rawYears[0], 10);
+                if (rawYears[1] && rawYears[1].trim().length > 0) {
+                    toYear = parseInt(rawYears[1], 10);
+                } else {
+                    toYear = new Date().getFullYear();
+                }
+            } else {
+                fromYear = parseInt(rawYear, 10);
+                toYear = new Date().getFullYear();
+            }
+        }
+
+        return {
+            name: metaResponse.meta.name,
+            mediaInfo,
+            fromYear,
+            toYear,
+        };
+    }
+}

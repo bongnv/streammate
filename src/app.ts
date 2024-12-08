@@ -7,18 +7,29 @@ import { ContentType, MediaInfo } from "./model/media-info";
 import { IndexService } from "./service/index-service";
 import { TorBoxService } from "./service/torbox";
 import { TorrentService } from "./service/torrent-service";
-import { MediaMetaService } from "./service/media-meta-service";
+import { MetaSearchProvider } from "./provider/meta-search";
 import { TorBoxProvider } from "./provider/torbox";
+import { ZileanProvider } from "./provider/zilean";
+import { TorrentProvider, TorrentSearchProvider } from "./provider/types";
+import { TPBSearch } from "./provider/tpb-search";
+import { keywordByNameOnly } from "./provider/keyword-generator";
 
 const app = express();
 const indexService = new IndexService({
     dbConnStr: process.env.DB_CONN_STRING || "",
     dbName: process.env.DB_NAME || "",
 });
-const providers = [new TorBoxProvider(process.env.TORBOX_API_TOKEN || "")];
+const searchProviders: TorrentSearchProvider[] = [
+    new TPBSearch(keywordByNameOnly),
+];
+const metaSearchProvider = new MetaSearchProvider(searchProviders);
+const providers: TorrentProvider[] = [
+    new TorBoxProvider(process.env.TORBOX_API_TOKEN || ""),
+    new ZileanProvider(),
+    metaSearchProvider,
+];
 const torBoxService = new TorBoxService(process.env.TORBOX_API_TOKEN || "");
-const mediaMetaService = new MediaMetaService();
-const torrentService = new TorrentService(mediaMetaService, providers);
+const torrentService = new TorrentService(providers);
 const addonService = new AddonService({
     indexService,
     debridService: torBoxService,

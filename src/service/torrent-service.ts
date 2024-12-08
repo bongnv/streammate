@@ -1,37 +1,21 @@
 import { MediaInfo } from "../model/media-info";
 import { EnrichedTorrent } from "../model/enriched-torrent";
-import { TorrentProvider, TorrentSearchProvider } from "../provider/types";
-import { MediaMetaService } from "./media-meta-service";
+import { TorrentProvider } from "../provider/types";
 
 export class TorrentService {
     private readonly providers: TorrentProvider[];
-    private readonly searchProviders: TorrentSearchProvider[];
-    private readonly mediaMetaService: MediaMetaService;
 
-    constructor(
-        mediaMetaService: MediaMetaService,
-        providers: TorrentProvider[] = [],
-        searchProviders: TorrentSearchProvider[] = [],
-    ) {
-        this.mediaMetaService = mediaMetaService;
+    constructor(providers: TorrentProvider[] = []) {
         this.providers = providers;
-        this.searchProviders = searchProviders;
     }
 
     public async fetchTorrents(
         mediaInfo: MediaInfo,
     ): Promise<EnrichedTorrent[]> {
-        const providerPromises = this.providers.map((provider) =>
+        const allPromises = this.providers.map((provider) =>
             provider.fetchTorrents(mediaInfo),
         );
-        const metaInfo = await this.mediaMetaService.fetchMetaInfo(mediaInfo);
-        console.debug("Found metaInfo:", metaInfo);
-        const searchPromises = this.searchProviders.map((searchProvider) =>
-            searchProvider.searchTorrents(metaInfo),
-        );
-        const allTorrents = (
-            await Promise.allSettled([...providerPromises, ...searchPromises])
-        )
+        const allTorrents = (await Promise.allSettled(allPromises))
             .map((result) => {
                 if (result.status == "fulfilled") {
                     return result.value;

@@ -3,6 +3,7 @@ import { EnrichedTorrent } from "../model/enriched-torrent";
 import { MediaInfo } from "../model/media-info";
 import { TorrentProvider } from "./types";
 import { parseMetadata } from "../service/torrent-parser";
+import { REQUEST_TIMEOUT } from "../common/constants";
 
 export class TorBoxProvider implements TorrentProvider {
     private readonly torBoxClient: AxiosInstance;
@@ -10,7 +11,7 @@ export class TorBoxProvider implements TorrentProvider {
     constructor(apiToken: string) {
         this.torBoxClient = axios.create({
             baseURL: "https://search-api.torbox.app",
-            timeout: 5000,
+            timeout: REQUEST_TIMEOUT,
             headers: {
                 Authorization: `Bearer ${apiToken}`,
             },
@@ -22,12 +23,6 @@ export class TorBoxProvider implements TorrentProvider {
         const response = await this.torBoxClient.get(
             `/torrents/imdb:${mediaInfo.imdbCode}`,
         );
-
-        if (response.status != 200 || !response.data.success) {
-            console.warn(
-                `Failed to fetch response from TorBox Search ${response.data}`,
-            );
-        }
 
         const torrents = (response.data?.data.torrents || []).map(
             ({

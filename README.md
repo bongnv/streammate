@@ -10,3 +10,4 @@ A addon for Stremio
 - [x] add torrent filter
 - [ ] Treat blu-ray/web the same when sorting torrents
 - [ ] sort streams
+- [ ] filter torrents after merging (by seeds, size)
