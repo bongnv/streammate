@@ -82,6 +82,7 @@ export class AddonService {
 
         if (!lastIndexedAt) {
             console.debug(`Load all torrents and index`);
+            this.indexService.markIndexed(mediaInfo.imdbId);
             const torrents = await this.torrentService.fetchTorrents(mediaInfo);
             const indexedTorrents = await indexedTorrentsPromise;
             this.indexService.indexTorrents(torrents, indexedTorrents);
@@ -100,6 +101,7 @@ export class AddonService {
         }
 
         console.debug(`index torrents async`);
+        this.indexService.markIndexed(mediaInfo.imdbId);
         const fetchTorrentsPromise =
             this.torrentService.fetchTorrents(mediaInfo);
         const indexedTorrents = await indexedTorrentsPromise;
