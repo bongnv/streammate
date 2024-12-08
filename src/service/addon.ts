@@ -8,8 +8,7 @@ import { filterTorrents } from "./torrent-filter";
 import { DebridService, GetStreamsResponse } from "./types";
 import { toGetStreamsResponse } from "./mapper";
 import { TorrentService } from "./torrent-service";
-
-const FRESH_INDEX_DURATION = 4 * 60 * 60 * 1000; // 4 hours
+import { INDEX_FRESH_DURATION } from "../common/constants";
 
 export class AddonService {
     private readonly indexService: IndexService;
@@ -77,7 +76,7 @@ export class AddonService {
             mediaInfo.imdbId,
         );
         const freshCutOff = new Date(
-            new Date().getTime() - FRESH_INDEX_DURATION,
+            new Date().getTime() - INDEX_FRESH_DURATION,
         );
 
         if (!lastIndexedAt) {

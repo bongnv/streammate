@@ -32,7 +32,7 @@ export function filterTorrents(torrents: EnrichedTorrent[]): EnrichedTorrent[] {
         .filter(isMetadataOk);
 
     console.debug(
-        `Found ${foundHashes.size} from DB and got ${filteredTorrents.length} after filtering`,
+        `Found ${foundHashes.size} torrents and got ${filteredTorrents.length} after filtering`,
     );
 
     const _4kHdrTorrents = filteredTorrents
