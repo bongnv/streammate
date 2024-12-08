@@ -1,39 +1,9 @@
-import { Schema, connect, model } from "mongoose";
+import * as mongodb from "mongodb";
 
 import { IndexedImdb } from "../model/indexed-imdb";
 import { IndexedTorrent } from "../model/indexed-torrent";
 import { EnrichedTorrent } from "../model/enriched-torrent";
 import { TORRENT_FRESH_DURATION } from "../common/constants";
-
-export const indexedImdbModel = model<IndexedImdb>(
-    "IndexedImdb",
-    new Schema<IndexedImdb>(
-        {
-            _id: { type: Number, required: true },
-            lastIndexedAt: { type: Date, required: true, default: Date.now },
-        },
-        {
-            collection: "IndexedImdb",
-        },
-    ),
-);
-
-export const indexedTorrentModel = model<IndexedTorrent>(
-    "IndexedTorrent",
-    new Schema<IndexedTorrent>(
-        {
-            _id: { type: String, require: true },
-            imdbId: { type: Number, required: true, index: true },
-            name: { type: String, required: true },
-            seeders: { type: Number, required: true },
-            size: { type: Number, required: true },
-            updatedAt: { type: Date, required: true, default: Date.now },
-        },
-        {
-            collection: "IndexedTorrent",
-        },
-    ),
-);
 
 type UpsertTorrentOperation = {
     updateOne: {
@@ -75,30 +45,31 @@ type IndexTorrentOperation =
     | UpdateTorrentImdbOperation;
 
 export class IndexService {
-    private connected: boolean = false;
-    private readonly dbConnStr: string;
-    private readonly dbName: string;
+    private readonly connectPromise: Promise<void>;
+    private indexedImdbCollection: mongodb.Collection<IndexedImdb> | undefined;
+    private indexedTorrentCollection:
+        | mongodb.Collection<IndexedTorrent>
+        | undefined;
 
     constructor({ dbConnStr, dbName }: { dbConnStr: string; dbName: string }) {
-        this.dbConnStr = dbConnStr;
-        this.dbName = dbName;
+        this.connectPromise = this.connect({ dbConnStr, dbName });
     }
 
     public async getLastIndexedAt(imdbId: number): Promise<Date | undefined> {
-        await this.init();
-        const indexImdb = await indexedImdbModel.findById(imdbId).exec();
+        await this.connectPromise;
+        const indexImdb = await this.indexedImdbCollection!.findOne({
+            _id: imdbId,
+        });
         console.debug(`Fetched last index time for ${imdbId}: ${indexImdb}`);
         return indexImdb?.lastIndexedAt;
     }
 
     public async getIndexedTorrents(imdbId: number): Promise<IndexedTorrent[]> {
-        await this.init();
+        await this.connectPromise;
         console.debug(`Fetching indexed torrents for ${imdbId}`);
-        const torrents = await indexedTorrentModel
-            .find({
-                imdbId: imdbId,
-            })
-            .exec();
+        const torrents = await this.indexedTorrentCollection!.find({
+            imdbId: imdbId,
+        }).toArray();
         console.debug(`Found ${torrents.length} from DB`);
         return torrents;
     }
@@ -107,6 +78,7 @@ export class IndexService {
         torrents: EnrichedTorrent[],
         indexedTorrents: IndexedTorrent[],
     ): Promise<void> {
+        await this.connectPromise;
         console.debug(
             `Processing ${torrents.length} with the existing of ${indexedTorrents.length} torrents`,
         );
@@ -117,11 +89,11 @@ export class IndexService {
             (torrent) => !indexedTorrentsByHash.has(torrent.hash),
         );
         const hashes = newTorrents.map((torrent) => torrent.hash);
-        const existingTorrents = await indexedTorrentModel.find({
+        const existingTorrents = await this.indexedTorrentCollection!.find({
             _id: {
                 $in: hashes,
             },
-        });
+        }).toArray();
         const existingTorrentsByHash = new Map<string, IndexedTorrent>(
             existingTorrents.map((torrent) => [torrent._id, torrent]),
         );
@@ -131,13 +103,17 @@ export class IndexService {
             ...this.updateImdbTorrents(newTorrents, existingTorrentsByHash),
             ...this.upsertTorrents(newTorrents, existingTorrentsByHash),
         ];
-        await indexedTorrentModel.bulkWrite(operations);
-        console.debug(`Executed ${operations.length} operations to DB`);
+
+        if (operations.length > 0) {
+            await this.indexedTorrentCollection!.bulkWrite(operations);
+            console.debug(`Executed ${operations.length} operations to DB`);
+        }
     }
 
     public async markIndexed(imdbId: number): Promise<void> {
+        await this.connectPromise;
         console.debug(`Mark ${imdbId} as indexed.`);
-        await indexedImdbModel.updateOne(
+        await this.indexedImdbCollection!.updateOne(
             {
                 _id: imdbId,
             },
@@ -261,14 +237,19 @@ export class IndexService {
         return outDatedTorrents;
     }
 
-    private async init() {
-        if (this.connected) {
-            return;
-        }
-        this.connected = true;
-        await connect(this.dbConnStr, {
-            dbName: this.dbName,
-        });
-        console.debug(`Connected to ${this.dbConnStr} with ${this.dbName}`);
+    private async connect({
+        dbConnStr,
+        dbName,
+    }: {
+        dbConnStr: string;
+        dbName: string;
+    }): Promise<void> {
+        const client: mongodb.MongoClient = new mongodb.MongoClient(dbConnStr);
+        await client.connect();
+        const db: mongodb.Db = client.db(dbName);
+        this.indexedImdbCollection = db.collection<IndexedImdb>("IndexedImdb");
+        this.indexedTorrentCollection =
+            db.collection<IndexedTorrent>("IndexedTorrent");
+        console.debug(`Connected to ${dbConnStr} with ${dbName}`);
     }
 }
