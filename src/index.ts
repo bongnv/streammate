@@ -1,7 +1,10 @@
 import app from "./app";
 
-const port = process.env.PORT || 3000;
+if (process.env.NODE_ENV !== "development") {
+    console.debug = function () {};
+}
 
+const port = process.env.PORT || 3000;
 app.listen(port, () => {
     console.log(`[server]: Server is running at :${port}`);
 });
