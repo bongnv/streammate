@@ -69,10 +69,12 @@ export function compareStream(first: StreamInfo, second: StreamInfo): number {
         compareBool(!!second.cachedFile, !!first.cachedFile) ||
         compareMetadata(first.metadata, second.metadata) ||
         compareSeries(first, second) ||
-        compareInt(
-            second.cachedFile?.size || second.size,
-            first.cachedFile?.size || first.size,
-        )
+        (first.cachedFile
+            ? compareInt(
+                  second.cachedFile?.size || second.size,
+                  first.cachedFile?.size || first.size,
+              )
+            : compareInt(second.seeds, first.seeds))
     );
 }
 
