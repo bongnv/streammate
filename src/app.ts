@@ -13,7 +13,12 @@ import { ZileanProvider } from "./provider/zilean";
 import { TorrentProvider, TorrentSearchProvider } from "./provider/types";
 import { TPBSearch } from "./provider/tpb-search";
 import { keywordByNameOnly } from "./provider/keyword-generator";
-import { DOWNLOADING_ERROR_URL, SYSTEM_ERROR_URL } from "./common/constants";
+import {
+    DOWNLOAD_LINK_CACHE_CONTROL,
+    DOWNLOADING_ERROR_URL,
+    STREAMS_CACHE_CONTROL,
+    SYSTEM_ERROR_URL,
+} from "./common/constants";
 
 const app = express();
 const indexService = new IndexService({
@@ -40,10 +45,7 @@ const authService = new AuthService();
 const appBaseUrl = process.env.WEBSITE_HOSTNAME
     ? `https://${process.env.WEBSITE_HOSTNAME}`
     : `http://localhost:${process.env.PORT}`;
-
-app.get("/healthcheck", (_, res) => {
-    res.json({ ok: true });
-});
+const CACHE_CONTROL_HEADER = "Cache-Control";
 
 app.get("/:secretKey/manifest.json", (req, resp) => {
     authService.validate(req.params.secretKey);
@@ -53,15 +55,13 @@ app.get("/:secretKey/manifest.json", (req, resp) => {
 app.get(
     "/:secretKey/stream/movie/:imdbCode(tt\\d+).json",
     async (req, resp) => {
-        authService.validate(req.params.secretKey);
-        resp.json(
-            await addonService.getStreams(
-                `${appBaseUrl}/${req.params.secretKey}`,
-                new MediaInfo({
-                    contentType: ContentType.MOVIE,
-                    imdbCode: req.params.imdbCode,
-                }),
-            ),
+        handleGetStreams(
+            req.params.secretKey,
+            new MediaInfo({
+                contentType: ContentType.MOVIE,
+                imdbCode: req.params.imdbCode,
+            }),
+            resp,
         );
     },
 );
@@ -69,17 +69,15 @@ app.get(
 app.get(
     "/:secretKey/stream/series/:imdbCode(tt\\d+)::season(\\d+)::episode(\\d+).json",
     async (req, resp) => {
-        authService.validate(req.params.secretKey);
-        resp.json(
-            await addonService.getStreams(
-                `${appBaseUrl}/${req.params.secretKey}`,
-                new MediaInfo({
-                    contentType: ContentType.SERIES,
-                    imdbCode: req.params.imdbCode,
-                    season: req.params.season,
-                    episode: req.params.episode,
-                }),
-            ),
+        handleGetStreams(
+            req.params.secretKey,
+            new MediaInfo({
+                contentType: ContentType.SERIES,
+                imdbCode: req.params.imdbCode,
+                season: req.params.season,
+                episode: req.params.episode,
+            }),
+            resp,
         );
     },
 );
@@ -90,13 +88,13 @@ app.get(
         authService.validate(req.params.secretKey);
         const hash = req.params.hash;
         try {
-            resp.redirect(
-                await addonService.getDownloadLink({
-                    hash: hash,
-                    season: parseInt(req.params.season, 10),
-                    episode: parseInt(req.params.episode, 10),
-                }),
-            );
+            const downloadLink = await addonService.getDownloadLink({
+                hash: hash,
+                season: parseInt(req.params.season, 10),
+                episode: parseInt(req.params.episode, 10),
+            });
+            resp.setHeader(CACHE_CONTROL_HEADER, DOWNLOAD_LINK_CACHE_CONTROL);
+            resp.redirect(downloadLink);
         } catch (e) {
             if (e instanceof TorrentDownloadingError) {
                 resp.redirect(DOWNLOADING_ERROR_URL);
@@ -117,5 +115,21 @@ app.use((err: Error, req: Request, res: Response, next: NextFunction) => {
         next(err);
     }
 });
+
+async function handleGetStreams(
+    secretKey: string,
+    mediaInfo: MediaInfo,
+    resp: Response,
+): Promise<void> {
+    authService.validate(secretKey);
+    const streamsResponse = await addonService.getStreams(
+        `${appBaseUrl}/${secretKey}`,
+        mediaInfo,
+    );
+    if (streamsResponse.streams.length > 0) {
+        resp.setHeader(CACHE_CONTROL_HEADER, STREAMS_CACHE_CONTROL);
+    }
+    resp.json(streamsResponse);
+}
 
 export default app;

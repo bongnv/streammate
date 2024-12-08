@@ -3,7 +3,7 @@ A addon for Stremio
 
 ## TODO 
 
-- [ ] Add cache control headers
+- [x] Add cache control headers
 - [x] Turn off debug logs
 - [ ] support builds in PRs
 - [x] implement torrent parser
