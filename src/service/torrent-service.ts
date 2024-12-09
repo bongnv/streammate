@@ -1,6 +1,7 @@
 import { MediaInfo } from "../model/media-info";
 import { EnrichedTorrent } from "../model/enriched-torrent";
 import { TorrentProvider } from "../provider/types";
+import { FILE_SIZE_MIN } from "../common/constants";
 
 export class TorrentService {
     private readonly providers: TorrentProvider[];
@@ -25,7 +26,9 @@ export class TorrentService {
                 return [];
             })
             .flat();
-        return this.mergeTorrents(allTorrents);
+        return this.mergeTorrents(allTorrents).filter((torrent) =>
+            this.isTorrentOk(torrent),
+        );
     }
 
     private mergeTorrents(torrents: EnrichedTorrent[]): EnrichedTorrent[] {
@@ -55,5 +58,16 @@ export class TorrentService {
         }
 
         return [...torrentsByHash.values()];
+    }
+
+    private isTorrentOk(torrent: EnrichedTorrent): boolean {
+        if (torrent.size < FILE_SIZE_MIN) {
+            console.debug(
+                `Excluded ${torrent.name}, ${torrent.hash} due to torrent size is too small.`,
+            );
+            return false;
+        }
+
+        return true;
     }
 }

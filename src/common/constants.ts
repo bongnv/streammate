@@ -24,3 +24,5 @@ export const STREAMS_CACHE_STALE_DURATION = 7 * 24 * 60 * 60 * 1000; // 1 week
 export const DOWNLOAD_LINK_CACHE_DURATION = 24 * 60 * 60 * 1000; // 1 day
 export const STREAMS_CACHE_CONTROL = `public, max-age=${STREAMS_CACHE_DURATION}, stale-while-revalidate=${STREAMS_CACHE_STALE_DURATION}, stale-if-error=${STREAMS_CACHE_STALE_DURATION}`;
 export const DOWNLOAD_LINK_CACHE_CONTROL = `public, max-age=${DOWNLOAD_LINK_CACHE_DURATION}`;
+export const CLIENT_USER_AGENT =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";

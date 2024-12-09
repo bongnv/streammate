@@ -21,6 +21,7 @@ import {
 } from "./common/constants";
 import { TorrentioProvider } from "./provider/torrentio";
 import { TPBProvider } from "./provider/tpb";
+import { LimeSearchProvider } from "./provider/lime";
 
 const app = express();
 const indexService = new IndexService({
@@ -29,6 +30,7 @@ const indexService = new IndexService({
 });
 const searchProviders: TorrentSearchProvider[] = [
     new TPBSearch(keywordByNameOnly),
+    new LimeSearchProvider(),
 ];
 const metaSearchProvider = new MetaSearchProvider(searchProviders);
 const providers: TorrentProvider[] = [
