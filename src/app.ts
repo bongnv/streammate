@@ -27,6 +27,7 @@ import { TorrentioProvider } from "./provider/torrentio";
 import { TPBProvider } from "./provider/tpb";
 import { LimeSearchProvider } from "./provider/lime";
 import { TorrentZ9SearchProvider } from "./provider/torrentz9";
+import { YTSProvider } from "./provider/yts";
 
 const app = express();
 const indexService = new IndexService({
@@ -50,6 +51,7 @@ const providers: TorrentProvider[] = [
     new ZileanProvider(),
     new TorrentioProvider(),
     new TPBProvider(),
+    new YTSProvider(),
     metaSearchProvider,
 ];
 const torBoxService = new TorBoxService(process.env.TORBOX_API_TOKEN || "");
