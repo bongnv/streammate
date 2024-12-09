@@ -36,10 +36,7 @@ function toStreamTitle(stream: StreamInfo): string {
     const fileSizeText = getFileSize(
         stream.cachedFile ? stream.cachedFile.size : stream.size,
     );
-    if (
-        stream.mediaInfo.contentType == ContentType.SERIES &&
-        !!stream.cachedFile
-    ) {
+    if (stream.cachedFile) {
         return `${stream.cachedFile.name}\n${fileSizeText}${seedsRendered}${sourceRendered}${codecRendered}`;
     } else {
         return `${stream.name}\n${fileSizeText}${seedsRendered}${sourceRendered}${codecRendered}`;
