@@ -8,6 +8,11 @@ import {
 import { ContentType } from "../model/media-info";
 import { StreamInfo } from "../model/stream";
 import { GetStreamsResponse, StreamBehaviorHints, StreamItem } from "./types";
+import {
+    TITLE_FIRST_LENGTH,
+    TITLE_LAST_LENGTH,
+    TITLE_MAX_LENGTH,
+} from "../common/constants";
 
 export function toGetStreamsResponse(
     baseUrl: string,
@@ -36,10 +41,17 @@ function toStreamTitle(stream: StreamInfo): string {
     const fileSizeText = getFileSize(
         stream.cachedFile ? stream.cachedFile.size : stream.size,
     );
+    const streamRawTitle = stream.cachedFile
+        ? stream.cachedFile.name
+        : stream.name;
+    const streamTitle =
+        streamRawTitle.length <= TITLE_MAX_LENGTH
+            ? streamRawTitle
+            : `${streamRawTitle.substring(0, TITLE_FIRST_LENGTH)}...${streamRawTitle.substring(streamRawTitle.length - TITLE_LAST_LENGTH)}`;
     if (stream.cachedFile) {
-        return `${stream.cachedFile.name}\n${fileSizeText}${seedsRendered}${sourceRendered}${codecRendered}`;
+        return `${streamTitle}\n${fileSizeText}${seedsRendered}${sourceRendered}${codecRendered}`;
     } else {
-        return `${stream.name}\n${fileSizeText}${seedsRendered}${sourceRendered}${codecRendered}`;
+        return `${streamTitle}\n${fileSizeText}${seedsRendered}${sourceRendered}${codecRendered}`;
     }
 }
 

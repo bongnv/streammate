@@ -26,3 +26,6 @@ export const STREAMS_CACHE_CONTROL = `public, max-age=${STREAMS_CACHE_DURATION},
 export const DOWNLOAD_LINK_CACHE_CONTROL = `public, max-age=${DOWNLOAD_LINK_CACHE_DURATION}`;
 export const CLIENT_USER_AGENT =
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+export const TITLE_MAX_LENGTH = 150;
+export const TITLE_FIRST_LENGTH = 50;
+export const TITLE_LAST_LENGTH = TITLE_MAX_LENGTH - TITLE_FIRST_LENGTH - 3;
