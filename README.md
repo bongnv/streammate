@@ -11,5 +11,6 @@ A addon for Stremio
 - [x] Treat blu-ray/web the same when sorting torrents
 - [x] sort streams
 - [x] filter torrents after merging (by seeds, size)
-- [ ] Check if we need HEAD method for getting a download link
-- [ ] filter streams again after parsing
+- [x] Check if we need HEAD method for getting a download link
+- [x] filter streams again after parsing
+- [ ] Truncate title if it's too long

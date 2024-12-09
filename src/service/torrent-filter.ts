@@ -173,7 +173,7 @@ function isTorrentOk(torrent: EnrichedTorrent): boolean {
     return true;
 }
 
-function isMetadataOk(torrent: EnrichedTorrent): boolean {
+export function isMetadataOk(torrent: EnrichedTorrent): boolean {
     if (torrent.metadata.is3D) {
         console.debug(`Excluded ${torrent.name}, ${torrent.hash} due to 3D.`);
         return false;
