@@ -19,6 +19,7 @@ import {
     STREAMS_CACHE_CONTROL,
     SYSTEM_ERROR_URL,
 } from "./common/constants";
+import { TorrentioProvider } from "./provider/torrentio";
 
 const app = express();
 const indexService = new IndexService({
@@ -32,6 +33,7 @@ const metaSearchProvider = new MetaSearchProvider(searchProviders);
 const providers: TorrentProvider[] = [
     new TorBoxProvider(process.env.TORBOX_API_TOKEN || ""),
     new ZileanProvider(),
+    new TorrentioProvider(),
     metaSearchProvider,
 ];
 const torBoxService = new TorBoxService(process.env.TORBOX_API_TOKEN || "");

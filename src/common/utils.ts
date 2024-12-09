@@ -14,3 +14,20 @@ export function safeParseInt(val: string): number {
         return 0;
     }
 }
+
+export function parseBytes(value: string): number {
+    const input = value.replaceAll(/[\s,]/g, "").toLowerCase();
+    let multiplier = 1;
+    if (input.endsWith("gb")) {
+        input.replace("gb", "");
+        multiplier = 1 << 30;
+    } else if (input.endsWith("mb")) {
+        multiplier = 1 << 20;
+        input.replace("mb", "");
+    } else if (input.endsWith("kb")) {
+        multiplier = 1 << 10;
+        input.replace("kb", "");
+    }
+
+    return Math.floor(parseFloat(input) * multiplier);
+}
