@@ -1,6 +1,6 @@
 {
     "scripts": {
-        "build": "webpack --mode=production",
+        "build": "webpack --mode=production --config webpack.config.js",
         "dev": "dotenv -- nodemon src/index.ts",
         "format": "prettier --ignore-path .gitignore --write \"**/*.+(js|ts|json)\"",
         "lint": "eslint",
