@@ -74,9 +74,12 @@ const PARSERS: TorrentParser[] = [
     createSetParser(/\bDVDScr\b/i, (metadata) => {
         metadata.source = TorrentSource.SCR;
     }),
-    ...createSetParsers([/\bBlu-?ray\b/i, /\b(BR|BD)Rip\b/i], (metadata) => {
-        metadata.source = TorrentSource.BLURAY;
-    }),
+    ...createSetParsers(
+        [/\bBlu-?ray\b/i, /\b(BR|BD)Rip\b/i, /\bBD\b/],
+        (metadata) => {
+            metadata.source = TorrentSource.BLURAY;
+        },
+    ),
     ...createSetParsers(
         [/\b(BD|BR)REMUX\b/i, /\bBlu-?ray(?:[\s.]|.+\b)Remux\b/i],
         (metadata) => {

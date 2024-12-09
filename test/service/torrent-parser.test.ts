@@ -20,7 +20,7 @@ test("should parse movies", () => {
 });
 
 test("should parse series", () => {
-    const result = parseMetadata(
+    let result = parseMetadata(
         "Malcolm In The Middle S07E02 MULTi 1080p WEB H264-NERO EZTV",
     );
     expect(result.resolution).toBe(1080);
@@ -29,4 +29,9 @@ test("should parse series", () => {
     expect(result.toEpisode).toBe(2);
     expect(result.fromSeason).toBe(7);
     expect(result.toSeason).toBe(7);
+
+    result = parseMetadata(
+        "House M.D. (2004) The Complete Series [1080p] [BD] [x265] [pseudo]",
+    );
+    expect(result.source).toBe(TorrentSource.BLURAY);
 });

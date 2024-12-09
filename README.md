@@ -14,3 +14,4 @@ A addon for Stremio
 - [x] Check if we need HEAD method for getting a download link
 - [x] filter streams again after parsing
 - [ ] Truncate title if it's too long
+- [ ] Add renovate
