@@ -13,5 +13,6 @@ A addon for Stremio
 - [x] filter torrents after merging (by seeds, size)
 - [x] Check if we need HEAD method for getting a download link
 - [x] filter streams again after parsing
-- [ ] Truncate title if it's too long
+- [x] Truncate title if it's too long
 - [ ] Add renovate
+- [ ] Add sourcemap to webpack

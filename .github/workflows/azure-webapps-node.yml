@@ -42,21 +42,19 @@ jobs:
         node-version: ${{ env.NODE_VERSION }}
         cache: 'npm'
 
-    - name: npm install, build, and test
+    - name: npm install & test
       run: |
         npm install
-        npm run build --if-present
-        npm run test --if-present
+        npm run test
 
-    - name: prune dev
-      run: NODE_ENV=production npm prune --omit=dev
+    - name: npm build
+        npm run build
 
     - name: Upload artifact for deployment job
       uses: actions/upload-artifact@v4
       with:
         name: node-app
         path: |
-          node_modules/
           dist/
           package.json
 
