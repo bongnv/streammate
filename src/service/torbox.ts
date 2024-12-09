@@ -17,12 +17,11 @@ const EPISODE_PATTERNS: RegExp[] = [
     /\bSeason\s+(\d{1,2})\s+Episode\s+(\d{1,2})\b/i,
 ];
 
-const CACHED_STATE: string = "cached";
-
 type TorBoxTorrent = {
     id: number;
     hash: string;
     state: string;
+    downloadFinished: boolean;
     downloadPresent: boolean;
     files: CachedFile[];
 };
@@ -138,12 +137,14 @@ export class TorBoxService implements DebridService {
         id,
         hash,
         download_state,
+        download_finished,
         download_present,
         files,
     }: {
         id: number;
         hash: string;
         download_state: string;
+        download_finished: boolean;
         download_present: boolean;
         files: CachedFile[];
     }): TorBoxTorrent {
@@ -152,6 +153,7 @@ export class TorBoxService implements DebridService {
             hash: hash.toLowerCase(),
             state: download_state.toLowerCase(),
             downloadPresent: download_present,
+            downloadFinished: download_finished,
             files: files,
         };
     }
@@ -165,7 +167,7 @@ export class TorBoxService implements DebridService {
         season: number;
         episode: number;
     }): Promise<string> {
-        if (torrent.state != CACHED_STATE) {
+        if (!torrent.downloadFinished) {
             console.debug(
                 `Torrent ${torrent.hash} is still in ${torrent.state}`,
             );
