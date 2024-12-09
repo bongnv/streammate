@@ -47,7 +47,7 @@ export class TorrentioProvider implements TorrentProvider {
         const response = await this.torrentioClient.get(
             `/qualityfilter=threed,scr,cam/stream/${movieToken}.json`,
         );
-        return response.data.streams.map(
+        const torrents = response.data.streams.map(
             (item: { infoHash: string; title: string }) =>
                 parseTorrentioItem({
                     hash: item.infoHash,
@@ -55,5 +55,7 @@ export class TorrentioProvider implements TorrentProvider {
                     mediaInfo: mediaInfo,
                 }),
         );
+        console.debug(`Found ${torrents.length} from Torrentio`);
+        return torrents;
     }
 }
