@@ -5,6 +5,7 @@ import { Torrent } from "../model/enriched-torrent";
 import { TorrentSearchProvider } from "./types";
 import { REQUEST_TIMEOUT } from "../common/constants";
 import { safeParseInt } from "../common/utils";
+import { keywordByNameAndYear, KeyworkStrategy } from "./keyword-generator";
 
 const TV_CATEGORIES = [200, 205, 208, 212, 299];
 const MOVIE_CATEGORIES = [200, 201, 203, 207, 211, 299];
@@ -15,24 +16,23 @@ export class TPBSearch implements TorrentSearchProvider {
         timeout: REQUEST_TIMEOUT,
     });
 
-    private readonly generateKeyword: (mediaMetaInfo: MediaMetaInfo) => string;
-    private readonly isSeriesOnly: boolean = false;
+    private readonly keywordGenerator: KeyworkStrategy;
 
-    constructor(
-        keywordFn: (mediaMetaInfo: MediaMetaInfo) => string,
-        isSeriesOnly: boolean = false,
-    ) {
-        this.generateKeyword = keywordFn;
-        this.isSeriesOnly = isSeriesOnly;
+    constructor(keywordGenerator: KeyworkStrategy = keywordByNameAndYear) {
+        this.keywordGenerator = keywordGenerator;
     }
 
     public async searchTorrents(
         mediaMetaInfo: MediaMetaInfo,
     ): Promise<Torrent[]> {
         if (
-            this.isSeriesOnly &&
-            mediaMetaInfo.mediaInfo.contentType != ContentType.SERIES
+            !this.keywordGenerator.isSupported(
+                mediaMetaInfo.mediaInfo.contentType,
+            )
         ) {
+            console.debug(
+                `Skipped TPBSearch because ${mediaMetaInfo.mediaInfo.contentType}, ${this.keywordGenerator.name} is not supported`,
+            );
             return [];
         }
 
@@ -41,7 +41,7 @@ export class TPBSearch implements TorrentSearchProvider {
                 ? MOVIE_CATEGORIES
                 : TV_CATEGORIES;
         const response = await this.tpbClient.get(
-            `/q.php?q=${this.generateKeyword(mediaMetaInfo)}&cat=${categories}&orderBy=seeds&sortBy=desc`,
+            `/q.php?q=${this.keywordGenerator.generate(mediaMetaInfo)}&cat=${categories}&orderBy=seeds&sortBy=desc`,
         );
         const torrents: Torrent[] = (response.data || []).map(
             ({
@@ -61,7 +61,9 @@ export class TPBSearch implements TorrentSearchProvider {
                 size: safeParseInt(size),
             }),
         );
-        console.debug(`Found ${torrents.length} from TPBSearch`);
+        console.debug(
+            `Found ${torrents.length} from TPBSearch, ${this.keywordGenerator.name}`,
+        );
         return torrents;
     }
 }

@@ -12,7 +12,11 @@ import { TorBoxProvider } from "./provider/torbox";
 import { ZileanProvider } from "./provider/zilean";
 import { TorrentProvider, TorrentSearchProvider } from "./provider/types";
 import { TPBSearch } from "./provider/tpb-search";
-import { keywordByNameOnly } from "./provider/keyword-generator";
+import {
+    keywordByEpisode,
+    keywordByNameOnly,
+    keywordBySeason,
+} from "./provider/keyword-generator";
 import {
     DOWNLOAD_LINK_CACHE_CONTROL,
     DOWNLOADING_ERROR_URL,
@@ -22,6 +26,7 @@ import {
 import { TorrentioProvider } from "./provider/torrentio";
 import { TPBProvider } from "./provider/tpb";
 import { LimeSearchProvider } from "./provider/lime";
+import { TorrentZ9SearchProvider } from "./provider/torrentz9";
 
 const app = express();
 const indexService = new IndexService({
@@ -29,8 +34,15 @@ const indexService = new IndexService({
     dbName: process.env.DB_NAME || "",
 });
 const searchProviders: TorrentSearchProvider[] = [
+    new TPBSearch(keywordBySeason),
+    new TPBSearch(keywordByEpisode),
     new TPBSearch(keywordByNameOnly),
-    new LimeSearchProvider(),
+    new LimeSearchProvider(keywordByNameOnly),
+    new LimeSearchProvider(keywordBySeason),
+    new LimeSearchProvider(keywordByEpisode),
+    new TorrentZ9SearchProvider(keywordByNameOnly),
+    new TorrentZ9SearchProvider(keywordBySeason),
+    new TorrentZ9SearchProvider(keywordByEpisode),
 ];
 const metaSearchProvider = new MetaSearchProvider(searchProviders);
 const providers: TorrentProvider[] = [
