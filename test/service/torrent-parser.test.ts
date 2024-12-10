@@ -42,4 +42,11 @@ test("should parse series", () => {
     expect(result.fromSeason).toBe(1);
     expect(result.fromEpisode).toBe(4);
     expect(result.fromYear).toBe(2024);
+
+    result = parseMetadata("Marry You (Korean : 결혼해YOU) - 2024 S01-E07,08");
+    expect(result.title).toBe("Marry You");
+    expect(result.fromSeason).toBe(1);
+    expect(result.fromEpisode).toBe(7);
+    expect(result.toEpisode).toBe(8);
+    expect(result.fromYear).toBe(2024);
 });

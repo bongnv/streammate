@@ -159,15 +159,10 @@ const PARSERS: TorrentParser[] = [
         metadata.fromEpisode = val2;
         metadata.toEpisode = val2;
     }),
-    createTriIntParser(
-        /\bS(\d{2})-?E(\d{2})-E?(\d{2})\b/i,
-        (val1, val2, val3, metadata) => {
-            metadata.fromSeason = val1;
-            metadata.toSeason = val1;
-            metadata.fromEpisode = val2;
-            metadata.toEpisode = val3;
-        },
-    ),
+    createBiIntParser(/\bE(\d{2})[-,]E?(\d{2})\b/i, (val1, val2, metadata) => {
+        metadata.fromEpisode = val1;
+        metadata.toEpisode = val2;
+    }),
 
     // remove fillers
     createSetParser(
@@ -216,26 +211,6 @@ function createBiParser(
     };
 }
 
-function createTriParser(
-    regex: RegExp,
-    callback: (
-        match1: string,
-        match2: string,
-        match3: string,
-        metadata: Metadata,
-    ) => void,
-): TorrentParser {
-    return (torrentName, metadata) => {
-        const result = regex.exec(torrentName);
-        if (result) {
-            callback(result[1], result[2], result[3], metadata);
-            return result.index;
-        }
-
-        return torrentName.length;
-    };
-}
-
 function createBiIntParser(
     regex: RegExp,
     callback: (match1: number, match2: number, metadata: Metadata) => void,
@@ -244,23 +219,6 @@ function createBiIntParser(
         const intVal1 = parseInt(match1);
         const intVal2 = parseInt(match2);
         callback(intVal1, intVal2, metadata);
-    });
-}
-
-function createTriIntParser(
-    regex: RegExp,
-    callback: (
-        match1: number,
-        match2: number,
-        match3: number,
-        metadata: Metadata,
-    ) => void,
-): TorrentParser {
-    return createTriParser(regex, (match1, match2, match3, metadata) => {
-        const intVal1 = parseInt(match1);
-        const intVal2 = parseInt(match2);
-        const intVal3 = parseInt(match3);
-        callback(intVal1, intVal2, intVal3, metadata);
     });
 }
 
