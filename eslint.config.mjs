@@ -4,7 +4,7 @@ import eslintPluginPrettierRecommended from "eslint-plugin-prettier/recommended"
 
 export default tseslint.config(
     {
-        ignores: ["dist/", "webpack.config.js"],
+        ignores: ["dist/"],
     },
     eslint.configs.recommended,
     tseslint.configs.recommended,

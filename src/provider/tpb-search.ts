@@ -1,4 +1,4 @@
-import { create } from "axios";
+import axios from "axios";
 
 import { ContentType, MediaMetaInfo } from "../model/media-info";
 import { Torrent } from "../model/enriched-torrent";
@@ -11,7 +11,7 @@ const TV_CATEGORIES = [200, 205, 208, 212, 299];
 const MOVIE_CATEGORIES = [200, 201, 203, 207, 211, 299];
 
 export class TPBSearch implements TorrentSearchProvider {
-    private readonly tpbClient = create({
+    private readonly tpbClient = axios.create({
         baseURL: "https://apibay.org",
         timeout: REQUEST_TIMEOUT,
     });

@@ -1,4 +1,4 @@
-import { create, AxiosInstance } from "axios";
+import axios, { AxiosInstance } from "axios";
 import {
     CACHE_CHECK_BATCH_SIZE,
     FILE_SIZE_MAX,
@@ -32,7 +32,7 @@ export class TorBoxService implements DebridService {
 
     constructor(apiToken: string) {
         this.apiToken = apiToken;
-        this.torBoxClient = create({
+        this.torBoxClient = axios.create({
             baseURL: "https://api.torbox.app/v1/api",
             timeout: 5000,
             headers: {

@@ -1,4 +1,4 @@
-import { create, AxiosInstance } from "axios";
+import axios, { AxiosInstance } from "axios";
 
 import { MediaInfo, MediaMetaInfo, ContentType } from "../model/media-info";
 import { TorrentProvider, TorrentSearchProvider } from "./types";
@@ -18,7 +18,7 @@ export class MetaSearchProvider implements TorrentProvider {
     private readonly searchProviders: TorrentSearchProvider[];
 
     constructor(searchProviders: TorrentSearchProvider[] = []) {
-        this.metaClient = create({
+        this.metaClient = axios.create({
             baseURL: "https://v3-cinemeta.strem.io",
             timeout: REQUEST_TIMEOUT,
         });

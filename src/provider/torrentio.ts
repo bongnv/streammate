@@ -1,4 +1,4 @@
-import { create, AxiosInstance } from "axios";
+import axios, { AxiosInstance } from "axios";
 
 import { EnrichedTorrent } from "../model/enriched-torrent";
 import { ContentType, MediaInfo } from "../model/media-info";
@@ -32,7 +32,7 @@ function parseTorrentioItem({
 }
 
 export class TorrentioProvider implements TorrentProvider {
-    private readonly torrentioClient: AxiosInstance = create({
+    private readonly torrentioClient: AxiosInstance = axios.create({
         baseURL: "https://torrentio.strem.fun",
         timeout: REQUEST_TIMEOUT,
     });
