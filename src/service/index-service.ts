@@ -46,6 +46,8 @@ type IndexTorrentOperation =
 
 export class IndexService {
     private readonly connectPromise: Promise<void>;
+
+    private connected: boolean = false;
     private indexedImdbCollection: Collection<IndexedImdb> | undefined;
     private indexedTorrentCollection: Collection<IndexedTorrent> | undefined;
 
@@ -54,18 +56,18 @@ export class IndexService {
     }
 
     public async getLastIndexedAt(imdbId: number): Promise<Date | undefined> {
-        await this.connectPromise;
+        await this.init();
         const indexImdb = await this.indexedImdbCollection!.findOne({
             _id: imdbId,
         });
-        console.debug(`Fetched last index time for ${imdbId}: ${indexImdb}`);
+        console.debug(`Fetched last index time for ${imdbId}`);
         return indexImdb?.lastIndexedAt;
     }
 
     public async getIndexedTorrent(
         hash: string,
     ): Promise<IndexedTorrent | null> {
-        await this.connectPromise;
+        await this.init();
         console.debug(`Loading torrent ${hash}`);
         return await this.indexedTorrentCollection!.findOne({
             _id: hash,
@@ -73,7 +75,7 @@ export class IndexService {
     }
 
     public async indexTorrent(torrent: IndexedTorrent): Promise<void> {
-        await this.connectPromise;
+        await this.init();
         await this.indexedTorrentCollection!.updateOne(
             {
                 _id: torrent._id,
@@ -91,7 +93,7 @@ export class IndexService {
     }
 
     public async getIndexedTorrents(imdbId: number): Promise<IndexedTorrent[]> {
-        await this.connectPromise;
+        await this.init();
         console.debug(`Fetching indexed torrents for ${imdbId}`);
         const torrents = await this.indexedTorrentCollection!.find({
             imdbId: imdbId,
@@ -104,7 +106,7 @@ export class IndexService {
         torrents: EnrichedTorrent[],
         indexedTorrents: IndexedTorrent[],
     ): Promise<void> {
-        await this.connectPromise;
+        await this.init();
         console.debug(
             `Processing ${torrents.length} with the existing of ${indexedTorrents.length} torrents`,
         );
@@ -137,7 +139,7 @@ export class IndexService {
     }
 
     public async markIndexed(imdbId: number): Promise<void> {
-        await this.connectPromise;
+        await this.init();
         console.debug(`Mark ${imdbId} as indexed.`);
         await this.indexedImdbCollection!.updateOne(
             {
@@ -261,6 +263,15 @@ export class IndexService {
             console.debug(`Updated outdated ${operation.updateOne.filter._id}`),
         );
         return outDatedTorrents;
+    }
+
+    private async init(): Promise<void> {
+        if (this.connected) {
+            return;
+        }
+
+        await this.connectPromise;
+        this.connected = true;
     }
 
     private async connect({
