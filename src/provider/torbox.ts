@@ -1,4 +1,4 @@
-import axios, { AxiosInstance } from "axios";
+import { create, AxiosInstance } from "axios";
 import { EnrichedTorrent } from "../model/enriched-torrent";
 import { MediaInfo } from "../model/media-info";
 import { TorrentProvider } from "./types";
@@ -9,7 +9,7 @@ export class TorBoxProvider implements TorrentProvider {
     private readonly torBoxClient: AxiosInstance;
 
     constructor(apiToken: string) {
-        this.torBoxClient = axios.create({
+        this.torBoxClient = create({
             baseURL: "https://search-api.torbox.app",
             timeout: REQUEST_TIMEOUT,
             headers: {

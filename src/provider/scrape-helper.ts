@@ -1,4 +1,4 @@
-import * as cheerio from "cheerio";
+import { load } from "cheerio";
 
 import { Torrent } from "../model/enriched-torrent";
 import { parseBytes } from "../common/utils";
@@ -18,7 +18,7 @@ export function scrapeTorrents({
     sizeSelector: string;
     seedersSelector: string;
 }): Torrent[] {
-    const document = cheerio.load(rawDocument);
+    const document = load(rawDocument);
     const torrents: Torrent[] = [];
     document(cssSelector).each((_, node) => {
         const element = document(node);

@@ -1,4 +1,4 @@
-import axios from "axios";
+import { create } from "axios";
 
 import { REQUEST_TIMEOUT } from "../common/constants";
 import { EnrichedTorrent } from "../model/enriched-torrent";
@@ -7,7 +7,7 @@ import { parseMetadata } from "../service/torrent-parser";
 import { TorrentProvider } from "./types";
 
 export class YTSProvider implements TorrentProvider {
-    private readonly httpClient = axios.create({
+    private readonly httpClient = create({
         baseURL: "https://yts.mx/api/v2",
         timeout: REQUEST_TIMEOUT,
     });

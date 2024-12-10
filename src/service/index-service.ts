@@ -1,4 +1,4 @@
-import * as mongodb from "mongodb";
+import { Collection, MongoClient, Db } from "mongodb";
 
 import { IndexedImdb } from "../model/indexed-imdb";
 import { IndexedTorrent } from "../model/indexed-torrent";
@@ -46,10 +46,8 @@ type IndexTorrentOperation =
 
 export class IndexService {
     private readonly connectPromise: Promise<void>;
-    private indexedImdbCollection: mongodb.Collection<IndexedImdb> | undefined;
-    private indexedTorrentCollection:
-        | mongodb.Collection<IndexedTorrent>
-        | undefined;
+    private indexedImdbCollection: Collection<IndexedImdb> | undefined;
+    private indexedTorrentCollection: Collection<IndexedTorrent> | undefined;
 
     constructor({ dbConnStr, dbName }: { dbConnStr: string; dbName: string }) {
         this.connectPromise = this.connect({ dbConnStr, dbName });
@@ -244,9 +242,9 @@ export class IndexService {
         dbConnStr: string;
         dbName: string;
     }): Promise<void> {
-        const client: mongodb.MongoClient = new mongodb.MongoClient(dbConnStr);
+        const client = new MongoClient(dbConnStr);
         await client.connect();
-        const db: mongodb.Db = client.db(dbName);
+        const db: Db = client.db(dbName);
         this.indexedImdbCollection = db.collection<IndexedImdb>("IndexedImdb");
         this.indexedTorrentCollection =
             db.collection<IndexedTorrent>("IndexedTorrent");

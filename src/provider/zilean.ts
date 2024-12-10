@@ -1,4 +1,4 @@
-import axios, { AxiosInstance } from "axios";
+import { create, AxiosInstance } from "axios";
 import { TorrentProvider } from "./types";
 import { EnrichedTorrent } from "../model/enriched-torrent";
 import { MediaInfo } from "../model/media-info";
@@ -9,7 +9,7 @@ export class ZileanProvider implements TorrentProvider {
     private readonly zileanClient: AxiosInstance;
 
     constructor() {
-        this.zileanClient = axios.create({
+        this.zileanClient = create({
             baseURL: "https://zilean.elfhosted.com",
             timeout: REQUEST_TIMEOUT,
         });

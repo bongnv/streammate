@@ -1,4 +1,4 @@
-import axios from "axios";
+import { create } from "axios";
 
 import { TorrentSearchProvider } from "./types";
 import { Torrent } from "../model/enriched-torrent";
@@ -9,7 +9,7 @@ import { keywordByNameAndYear, KeyworkStrategy } from "./keyword-generator";
 
 export class LimeSearchProvider implements TorrentSearchProvider {
     private readonly keywordGenerator: KeyworkStrategy;
-    private readonly limeClient = axios.create({
+    private readonly limeClient = create({
         baseURL: "https://www.limetorrents.lol",
         timeout: REQUEST_TIMEOUT,
         headers: {

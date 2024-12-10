@@ -1,4 +1,4 @@
-import axios from "axios";
+import { create } from "axios";
 
 import { MediaInfo } from "../model/media-info";
 import { EnrichedTorrent } from "../model/enriched-torrent";
@@ -8,7 +8,7 @@ import { safeParseInt } from "../common/utils";
 import { parseMetadata } from "../service/torrent-parser";
 
 export class TPBProvider implements TorrentProvider {
-    private readonly tpbClient = axios.create({
+    private readonly tpbClient = create({
         baseURL: "https://apibay.org",
         timeout: REQUEST_TIMEOUT,
     });

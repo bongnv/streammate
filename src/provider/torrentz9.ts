@@ -1,4 +1,4 @@
-import axios from "axios";
+import { create } from "axios";
 
 import { CLIENT_USER_AGENT, REQUEST_TIMEOUT } from "../common/constants";
 import { Torrent } from "../model/enriched-torrent";
@@ -9,7 +9,7 @@ import { scrapeTorrents } from "./scrape-helper";
 
 export class TorrentZ9SearchProvider implements TorrentSearchProvider {
     private readonly keywordGenerator: KeyworkStrategy;
-    private readonly torrentZ9Client = axios.create({
+    private readonly torrentZ9Client = create({
         baseURL: "https://torrentz9.org",
         timeout: REQUEST_TIMEOUT,
         headers: {
