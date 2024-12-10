@@ -1,0 +1,23 @@
+<html lang="en">
+
+<head>
+    <meta charset="ISO-8859-1" />
+    <title>Update torrent</title>
+</head>
+
+<body>
+    <form action="update" method="post">
+        <span>Hash: <%= hash %></span><br>
+        <label for="name">Name:</label>
+        <input type="text" id="name" name="name" value="<%= name %>"><br>
+        <label for="seeds">Seeds:</label>
+        <input type="text" id="seeds" name="seeds" value="<%= seeds %>"><br>
+        <label for="size">Size:</label>
+        <input type="text" id="size" name="size" value="<%= size %>"><br>
+        <label for="imdbId">IMDB ID:</label>
+        <input type="text" id="imdbCode" name="imdbCode" value="<%= imdbCode %>"><br>
+        <input type="submit" value="Submit" />
+    </form>
+</body>
+
+</html>

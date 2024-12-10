@@ -1,4 +1,4 @@
-import { AppError } from "../model/error";
+import { AppError } from "../common/error";
 
 export class AuthService {
     private readonly secretKeys: Set<string>;

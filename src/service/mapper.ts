@@ -13,6 +13,7 @@ import {
     TITLE_LAST_LENGTH,
     TITLE_MAX_LENGTH,
 } from "../common/constants";
+import { formatFileSize } from "../common/utils";
 
 export function toGetStreamsResponse(
     baseUrl: string,
@@ -38,7 +39,7 @@ function toStreamTitle(stream: StreamInfo): string {
     const codecText = getVideoCodecText(stream.metadata.videoCodec);
     const codecRendered = codecText ? " | " + codecText : "";
     const seedsRendered = stream.cachedFile ? "" : ` | ${stream.seeds}`;
-    const fileSizeText = getFileSize(
+    const fileSizeText = formatFileSize(
         stream.cachedFile ? stream.cachedFile.size : stream.size,
     );
     const streamRawTitle = stream.cachedFile
@@ -52,16 +53,6 @@ function toStreamTitle(stream: StreamInfo): string {
         return `${streamTitle}\n${fileSizeText}${seedsRendered}${sourceRendered}${codecRendered}`;
     } else {
         return `${streamTitle}\n${fileSizeText}${seedsRendered}${sourceRendered}${codecRendered}`;
-    }
-}
-
-function getFileSize(filesize: number): string {
-    if (filesize < 1 << 20) {
-        return `${(filesize / (1 << 10)).toFixed(2)}KB`;
-    } else if (filesize < 1 << 30) {
-        return `${(filesize / (1 << 20)).toFixed(2)}MB`;
-    } else {
-        return `${(filesize / (1 << 30)).toFixed(2)}GB`;
     }
 }
 

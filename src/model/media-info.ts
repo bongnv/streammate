@@ -1,4 +1,4 @@
-import { AppError } from "./error";
+import { parseImdbId } from "../common/utils";
 
 export enum ContentType {
     MOVIE = "movie",
@@ -25,17 +25,9 @@ export class MediaInfo {
     }) {
         this.contentType = contentType;
         this.imdbCode = imdbCode;
-        this.imdbId = this.parseImdbId(imdbCode);
+        this.imdbId = parseImdbId(imdbCode);
         this.season = parseInt(season);
         this.episode = parseInt(episode);
-    }
-
-    private parseImdbId(imdbCode: string): number {
-        if (!imdbCode.startsWith("tt")) {
-            throw new AppError(400, `invalid imdbCode: ${imdbCode}`);
-        }
-
-        return parseInt(imdbCode.substring(2), 10);
     }
 }
 

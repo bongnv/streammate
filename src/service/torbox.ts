@@ -8,7 +8,7 @@ import { EnrichedTorrent } from "../model/enriched-torrent";
 import { CachedFile, StreamInfo } from "../model/stream";
 import { parseMetadata } from "./torrent-parser";
 import { DebridService } from "./types";
-import { TorrentDownloadingError } from "../model/error";
+import { TorrentDownloadingError } from "../common/error";
 
 const MEDIA_CONTAINERS: string[] = ["mkv", "mk3d", "mp4", "m4v", "mov", "avi"];
 const EPISODE_PATTERNS: RegExp[] = [

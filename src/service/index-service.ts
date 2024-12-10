@@ -62,6 +62,34 @@ export class IndexService {
         return indexImdb?.lastIndexedAt;
     }
 
+    public async getIndexedTorrent(
+        hash: string,
+    ): Promise<IndexedTorrent | null> {
+        await this.connectPromise;
+        console.debug(`Loading torrent ${hash}`);
+        return await this.indexedTorrentCollection!.findOne({
+            _id: hash,
+        });
+    }
+
+    public async indexTorrent(torrent: IndexedTorrent): Promise<void> {
+        await this.connectPromise;
+        await this.indexedTorrentCollection!.updateOne(
+            {
+                _id: torrent._id,
+            },
+            {
+                $set: {
+                    seeders: torrent.seeders,
+                    name: torrent.name,
+                    size: torrent.size,
+                    updatedAt: new Date(),
+                    imdbId: torrent.imdbId,
+                },
+            },
+        );
+    }
+
     public async getIndexedTorrents(imdbId: number): Promise<IndexedTorrent[]> {
         await this.connectPromise;
         console.debug(`Fetching indexed torrents for ${imdbId}`);

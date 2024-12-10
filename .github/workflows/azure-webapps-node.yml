@@ -57,6 +57,7 @@ jobs:
         path: |
           dist/
           package.json
+          views/
 
   deploy:
     permissions:

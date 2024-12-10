@@ -1,3 +1,5 @@
+import { AppError } from "./error";
+
 export function padZero(n: number, digits: number): string {
     return n.toString().padStart(digits, "0");
 }
@@ -30,4 +32,22 @@ export function parseBytes(value: string): number {
     }
 
     return Math.floor(parseFloat(input) * multiplier);
+}
+
+export function parseImdbId(imdbCode: string): number {
+    if (!imdbCode.startsWith("tt")) {
+        throw new AppError(400, `invalid imdbCode: ${imdbCode}`);
+    }
+
+    return parseInt(imdbCode.substring(2), 10);
+}
+
+export function formatFileSize(filesize: number): string {
+    if (filesize < 1 << 20) {
+        return `${(filesize / (1 << 10)).toFixed(2)}KB`;
+    } else if (filesize < 1 << 30) {
+        return `${(filesize / (1 << 20)).toFixed(2)}MB`;
+    } else {
+        return `${(filesize / (1 << 30)).toFixed(2)}GB`;
+    }
 }
