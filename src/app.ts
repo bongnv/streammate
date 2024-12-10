@@ -68,6 +68,7 @@ const appBaseUrl = process.env.WEBSITE_HOSTNAME
 const CACHE_CONTROL_HEADER = "Cache-Control";
 
 app.get("/:secretKey/manifest.json", (req, resp) => {
+    throw new Error("Test error");
     authService.validate(req.params.secretKey);
     resp.json(addonService.getManifest());
 });
