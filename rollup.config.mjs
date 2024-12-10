@@ -9,7 +9,7 @@ export default {
     output: {
         file: "dist/app.bundle.js",
         format: "cjs",
-        sourceMap: false,
+        sourcemap: false,
     },
     plugins: [
         typescript(), // translate typescript
