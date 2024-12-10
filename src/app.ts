@@ -29,7 +29,7 @@ import { TPBProvider } from "./provider/tpb";
 import { LimeSearchProvider } from "./provider/lime";
 import { TorrentZ9SearchProvider } from "./provider/torrentz9";
 import { YTSProvider } from "./provider/yts";
-import { formatFileSize, parseBytes, parseImdbId } from "./common/utils";
+import { AdminService } from "./service/admin-service";
 
 const app = express();
 const indexService = new IndexService({
@@ -63,6 +63,7 @@ const addonService = new AddonService({
     debridService: torBoxService,
     torrentService,
 });
+const adminService = new AdminService(indexService);
 const authService = new AuthService();
 const appBaseUrl = process.env.WEBSITE_HOSTNAME
     ? `https://${process.env.WEBSITE_HOSTNAME}`
@@ -74,21 +75,16 @@ app.set("view engine", "ejs");
 
 app.get("/:secretKey/torrents/:hash([a-f0-9]{40})/view", async (req, resp) => {
     authService.validate(req.params.secretKey);
-    const torrent = (await indexService.getIndexedTorrent(req.params.hash)) || {
-        _id: req.params.hash,
-        name: "",
-        size: 0,
-        seeders: 0,
-        imdbId: undefined,
-    };
-    resp.render("updateTorrent", {
-        hash: torrent._id,
-        name: torrent.name,
-        size: formatFileSize(torrent.size),
-        seeds: torrent.seeders,
-        imdbCode: torrent.imdbId
-            ? "tt" + `${torrent.imdbId}`.padStart(7, "0")
-            : "",
+    resp.render(
+        "updateTorrent",
+        await adminService.getTorrent(req.params.hash),
+    );
+});
+
+app.get("/:secretKey/torrents/:imdbCode(tt[0-9]+)/list", async (req, resp) => {
+    authService.validate(req.params.secretKey);
+    resp.render("listTorrents", {
+        torrents: await adminService.listTorrents(req.params.imdbCode),
     });
 });
 
@@ -98,13 +94,9 @@ app.post(
     async (req, resp) => {
         authService.validate(req.params.secretKey);
         console.debug(`Updating: `, req.body);
-        indexService.indexTorrent({
-            _id: req.params.hash,
-            name: req.body.name,
-            size: parseBytes(req.body.size),
-            seeders: parseInt(req.body.seeds),
-            imdbId: parseImdbId(req.body.imdbCode),
-            updatedAt: new Date(),
+        await adminService.updateTorrent({
+            ...req.body,
+            hash: req.params.hash,
         });
         resp.redirect("./view");
     },

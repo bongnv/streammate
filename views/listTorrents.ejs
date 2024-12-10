@@ -1,0 +1,16 @@
+<html lang="en">
+
+<head>
+    <meta charset="ISO-8859-1" />
+    <title>Update torrent</title>
+</head>
+
+<body>
+    <ul>
+        <% torrents.forEach(function(torrent){ %>
+        <li> <a href="../<%= torrent.hash %>/view"><%= torrent.name %> (size: <%= torrent.size %>, seeds: <%= torrent.seeds %>)</a> </li>
+        <% }); %>
+    </ul>
+</body>
+
+</html>

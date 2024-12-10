@@ -140,15 +140,7 @@ function compareBool(first: boolean, second: boolean): number {
 }
 
 function compareInt(first: number, second: number): number {
-    if (first < second) {
-        return -1;
-    }
-
-    if (first > second) {
-        return 1;
-    }
-
-    return 0;
+    return first - second;
 }
 
 function isTorrentOk(torrent: EnrichedTorrent): boolean {
