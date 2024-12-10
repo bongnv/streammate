@@ -34,4 +34,12 @@ test("should parse series", () => {
         "House M.D. (2004) The Complete Series [1080p] [BD] [x265] [pseudo]",
     );
     expect(result.source).toBe(TorrentSource.BLURAY);
+
+    result = parseMetadata(
+        "Love Your Enemy (Korean: 사랑은 외나무다리에서) - 2024 - S01-E04",
+    );
+    expect(result.title).toBe("Love Your Enemy");
+    expect(result.fromSeason).toBe(1);
+    expect(result.fromEpisode).toBe(4);
+    expect(result.fromYear).toBe(2024);
 });
