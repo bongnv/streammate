@@ -73,26 +73,35 @@ const CACHE_CONTROL_HEADER = "Cache-Control";
 app.engine("ejs", ejs.renderFile);
 app.set("view engine", "ejs");
 
-app.get("/:secretKey/torrents/:hash([a-f0-9]{40})/view", async (req, resp) => {
-    authService.validate(req.params.secretKey);
-    resp.render(
-        "updateTorrent",
-        await adminService.getTorrent(req.params.hash),
-    );
-});
-
-app.get("/:secretKey/torrents/:imdbCode(tt[0-9]+)/list", async (req, resp) => {
-    authService.validate(req.params.secretKey);
-    resp.render("listTorrents", {
-        torrents: await adminService.listTorrents(req.params.imdbCode),
-    });
-});
-
-app.post(
-    "/:secretKey/torrents/:hash([a-f0-9]{40})/update",
-    express.urlencoded({ extended: true }),
+app.get(
+    "/torrents/:hash([a-f0-9]{40})/view",
+    authService.authenticate,
     async (req, resp) => {
         authService.validate(req.params.secretKey);
+
+        resp.render(
+            "updateTorrent",
+            await adminService.getTorrent(req.params.hash),
+        );
+    },
+);
+
+app.get(
+    "/torrents/:imdbCode(tt[0-9]+)/list",
+    authService.authenticate,
+    async (req, resp) => {
+        authService.validate(req.params.secretKey);
+        resp.render("listTorrents", {
+            torrents: await adminService.listTorrents(req.params.imdbCode),
+        });
+    },
+);
+
+app.post(
+    "/torrents/:hash([a-f0-9]{40})/update",
+    authService.authenticate,
+    express.urlencoded({ extended: true }),
+    async (req, resp) => {
         console.debug(`Updating: `, req.body);
         await adminService.updateTorrent({
             ...req.body,

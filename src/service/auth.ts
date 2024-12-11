@@ -1,4 +1,5 @@
 import { AppError } from "../common/error";
+import { Request, Response, NextFunction } from "express";
 
 export class AuthService {
     private readonly secretKeys: Set<string>;
@@ -11,5 +12,16 @@ export class AuthService {
         if (!this.secretKeys.has(secret)) {
             throw new AppError(403, "Invalid secret key");
         }
+    }
+
+    public authenticate(req: Request, res: Response, next: NextFunction): void {
+        if (!req.header("X-ZUMO-AUTH")) {
+            console.info(`Request isn't authenticated`);
+            res.redirect("/.auth/login/aad");
+            return;
+        }
+
+        console.info(`Request is authenticated`, req.header("X-ZUMO-AUTH"));
+        next();
     }
 }
