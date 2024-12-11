@@ -18,6 +18,7 @@ export enum TorrentSource {
     CAM,
     TS,
     SCR,
+    HDTV,
     DVD,
     WEB,
     BLURAY,

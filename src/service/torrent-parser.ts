@@ -74,6 +74,9 @@ const PARSERS: TorrentParser[] = [
     createSetParser(/\bDVDScr\b/i, (metadata) => {
         metadata.source = TorrentSource.SCR;
     }),
+    createSetParser(/\bHDTV\b/, (metadata) => {
+        metadata.source = TorrentSource.HDTV;
+    }),
     ...createSetParsers(
         [/\bBlu-?ray\b/i, /\b(BR|BD)Rip\b/i, /\bBD\b/],
         (metadata) => {
@@ -133,7 +136,7 @@ const PARSERS: TorrentParser[] = [
     // Parse seasons
     ...createIntParsers(
         [
-            /\b(?:season|Temporada)[- ]*(\d{1,2})\b/i,
+            /\b(?:season|Temporada|Saison)[- ]*(\d{1,2})\b/i,
             /(?:\b|_|\[|\()s(\d{1,2})(?:\b|_|\]|\))/i,
         ],
         (val, metadata) => {

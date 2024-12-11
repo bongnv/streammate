@@ -49,4 +49,9 @@ test("should parse series", () => {
     expect(result.fromEpisode).toBe(7);
     expect(result.toEpisode).toBe(8);
     expect(result.fromYear).toBe(2024);
+
+    result = parseMetadata("Dr House Saison 1 FRENCH HDTV");
+    expect(result.fromSeason).toBe(1);
+    expect(result.title).toBe("Dr House");
+    expect(result.source).toBe(TorrentSource.HDTV);
 });

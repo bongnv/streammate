@@ -93,6 +93,8 @@ function getSourceText(source: TorrentSource): string | undefined {
             return "Web";
         case TorrentSource.DVD:
             return "DVD";
+        case TorrentSource.HDTV:
+            return "HDTV";
     }
 }
 
