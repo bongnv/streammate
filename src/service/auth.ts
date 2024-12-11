@@ -1,6 +1,8 @@
 import { AppError } from "../common/error";
 import { Request, Response, NextFunction } from "express";
 
+const X_PRINCIPAL_HEADER = "x-ms-client-principal-name";
+
 export class AuthService {
     private readonly secretKeys: Set<string>;
 
@@ -15,17 +17,18 @@ export class AuthService {
     }
 
     public authenticate(req: Request, res: Response, next: NextFunction): void {
-        console.info("Request headers", req.headers);
-        if (!req.header("X-ZUMO-AUTH")) {
-            console.info(`Request isn't authenticated`);
+        if (!req.header(X_PRINCIPAL_HEADER)) {
+            console.info("Request headers", req.headers);
             res.redirect(
-                `/.auth/login/aad`,
-                // `/.auth/login/aad?post_login_redirect_uri=${req.originalUrl}`,
+                `/.auth/login/aad?post_login_redirect_uri=${req.originalUrl}`,
             );
             return;
         }
 
-        console.info(`Request is authenticated`, req.header("X-ZUMO-AUTH"));
+        console.info(
+            `Request is authenticated with`,
+            req.header(X_PRINCIPAL_HEADER),
+        );
         next();
     }
 }
