@@ -17,7 +17,9 @@ export class AuthService {
     public authenticate(req: Request, res: Response, next: NextFunction): void {
         if (!req.header("X-ZUMO-AUTH")) {
             console.info(`Request isn't authenticated`);
-            res.redirect("/.auth/login/aad");
+            res.redirect(
+                `/.auth/login/aad?post_login_redirect_uri=${req.originalUrl}`,
+            );
             return;
         }
 
