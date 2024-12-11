@@ -64,7 +64,7 @@ const addonService = new AddonService({
     torrentService,
 });
 const adminService = new AdminService(indexService);
-const authService = new AuthService();
+const authService = new AuthService(process.env.NODE_ENV == "development");
 const appBaseUrl = process.env.WEBSITE_HOSTNAME
     ? `https://${process.env.WEBSITE_HOSTNAME}`
     : `http://localhost:${process.env.PORT}`;
@@ -75,10 +75,8 @@ app.set("view engine", "ejs");
 
 app.get(
     "/torrents/:hash([a-f0-9]{40})/view",
-    authService.authenticate,
+    authService.authenticator(),
     async (req, resp) => {
-        authService.validate(req.params.secretKey);
-
         resp.render(
             "updateTorrent",
             await adminService.getTorrent(req.params.hash),
@@ -88,9 +86,8 @@ app.get(
 
 app.get(
     "/torrents/:imdbCode(tt[0-9]+)/list",
-    authService.authenticate,
+    authService.authenticator(),
     async (req, resp) => {
-        authService.validate(req.params.secretKey);
         resp.render("listTorrents", {
             torrents: await adminService.listTorrents(req.params.imdbCode),
         });
@@ -99,7 +96,7 @@ app.get(
 
 app.post(
     "/torrents/:hash([a-f0-9]{40})/update",
-    authService.authenticate,
+    authService.authenticator(),
     express.urlencoded({ extended: true }),
     async (req, resp) => {
         console.debug(`Updating: `, req.body);
