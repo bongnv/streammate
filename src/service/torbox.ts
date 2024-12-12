@@ -103,6 +103,7 @@ export class TorBoxService implements DebridService {
             {
                 magnet: `magnet:?xt=urn:btih:${hash}`,
                 allow_zip: "false",
+                seed: "3",
             },
         );
 
