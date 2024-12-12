@@ -1,5 +1,6 @@
-import path from "path";
-import { fileURLToPath } from "url";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { spawn } from "node:child_process";
 
 const __filename = fileURLToPath(import.meta.url); // get the resolved path to the file
 const __dirname = path.dirname(__filename); // get the name of the directory
@@ -39,4 +40,20 @@ export default {
     target: "node20",
     externalsType: "commonjs",
     externals: externalModules,
+    plugins: [
+        {
+            apply: (compiler) => {
+                let isStarted = false;
+                compiler.hooks.done.tap("SpawnNodemon", () => {
+                    if (!isStarted) {
+                        isStarted = true;
+                        spawn("nodemon dist/app.bundle.js --watch dist", {
+                            stdio: "inherit",
+                            shell: true,
+                        });
+                    }
+                });
+            },
+        },
+    ],
 };

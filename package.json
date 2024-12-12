@@ -2,6 +2,7 @@
     "scripts": {
         "build": "webpack --mode=production --config webpack.config.mjs",
         "dev": "dotenv -- nodemon src/index.ts",
+        "watch": "dotenv -- webpack --watch --config webpack.config.mjs",
         "format": "prettier --ignore-path .gitignore --write \"**/*.+(js|ts|json)\"",
         "lint": "eslint",
         "lint:fix": "eslint --fix",
