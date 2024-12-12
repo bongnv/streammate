@@ -89,6 +89,7 @@ export class IndexService {
                     imdbId: torrent.imdbId,
                 },
             },
+            { upsert: true },
         );
     }
 
