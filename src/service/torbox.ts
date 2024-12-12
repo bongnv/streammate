@@ -4,11 +4,12 @@ import {
     FILE_SIZE_MAX,
     FILE_SIZE_MIN,
 } from "../common/constants";
-import { EnrichedTorrent } from "../model/enriched-torrent";
+import { EnrichedTorrent, Torrent } from "../model/enriched-torrent";
 import { CachedFile, StreamInfo } from "../model/stream";
 import { parseMetadata } from "./torrent-parser";
 import { DebridService } from "./types";
 import { TorrentDownloadingError } from "../common/error";
+import { TorrentSearchProvider } from "../provider/types";
 
 const MEDIA_CONTAINERS: string[] = ["mkv", "mk3d", "mp4", "m4v", "mov", "avi"];
 const EPISODE_PATTERNS: RegExp[] = [
@@ -20,15 +21,19 @@ const EPISODE_PATTERNS: RegExp[] = [
 type TorBoxTorrent = {
     id: number;
     hash: string;
-    state: string;
-    downloadFinished: boolean;
-    downloadPresent: boolean;
+    name: string;
+    size: number;
+    download_state: string;
+    download_finished: boolean;
+    download_present: boolean;
     files: CachedFile[];
 };
 
-export class TorBoxService implements DebridService {
+export class TorBoxService implements DebridService, TorrentSearchProvider {
     private readonly torBoxClient: AxiosInstance;
     private readonly apiToken: string;
+
+    private cachedTorrents: TorBoxTorrent[] | undefined = undefined;
 
     constructor(apiToken: string) {
         this.apiToken = apiToken;
@@ -42,6 +47,20 @@ export class TorBoxService implements DebridService {
                 indexes: null, // no brackets at all
             },
         });
+    }
+
+    public async searchTorrents(): Promise<Torrent[]> {
+        const torrents: Torrent[] = (await this.getCachedTorrents()).map(
+            (torrent) => ({
+                hash: torrent.hash.toLowerCase(),
+                size: torrent.size,
+                seeds: 1,
+                name: torrent.name,
+            }),
+        );
+        console.log(`Got ${torrents.length} from TorBox list`);
+
+        return torrents;
     }
 
     public async buildDownloadLink({
@@ -75,9 +94,15 @@ export class TorBoxService implements DebridService {
             .filter((torrent) => !!torrent);
     }
 
-    private async getExistingTorrent(
-        hash: string,
-    ): Promise<TorBoxTorrent | undefined> {
+    private async getCachedTorrents(): Promise<TorBoxTorrent[]> {
+        if (!this.cachedTorrents) {
+            return await this.getMyTorrents();
+        }
+
+        return this.cachedTorrents;
+    }
+
+    private async getMyTorrents(): Promise<TorBoxTorrent[]> {
         const response = await this.torBoxClient.get("/torrents/mylist", {
             params: {
                 limit: 200,
@@ -88,9 +113,18 @@ export class TorBoxService implements DebridService {
             throw new Error("Unexpected response from TorBox");
         }
 
-        for (const item of response.data.data) {
-            if (item.hash.toLowerCase() == hash) {
-                return this.toTorBoxTorrent(item);
+        this.cachedTorrents = response.data.data as TorBoxTorrent[];
+        return this.cachedTorrents;
+    }
+
+    private async getExistingTorrent(
+        hash: string,
+    ): Promise<TorBoxTorrent | undefined> {
+        const torrents = await this.getMyTorrents();
+
+        for (const torrent of torrents) {
+            if (torrent.hash.toLowerCase() == hash) {
+                return torrent;
             }
         }
 
@@ -131,32 +165,7 @@ export class TorBoxService implements DebridService {
             throw new Error("Failed to fetch torrent info");
         }
 
-        return this.toTorBoxTorrent(response.data.data);
-    }
-
-    private toTorBoxTorrent({
-        id,
-        hash,
-        download_state,
-        download_finished,
-        download_present,
-        files,
-    }: {
-        id: number;
-        hash: string;
-        download_state: string;
-        download_finished: boolean;
-        download_present: boolean;
-        files: CachedFile[];
-    }): TorBoxTorrent {
-        return {
-            id,
-            hash: hash.toLowerCase(),
-            state: download_state.toLowerCase(),
-            downloadPresent: download_present,
-            downloadFinished: download_finished,
-            files: files,
-        };
+        return response.data.data;
     }
 
     private async generateDownloadLink({
@@ -168,14 +177,14 @@ export class TorBoxService implements DebridService {
         season: number;
         episode: number;
     }): Promise<string> {
-        if (!torrent.downloadFinished) {
+        if (!torrent.download_finished) {
             console.debug(
-                `Torrent ${torrent.hash} is still in ${torrent.state}`,
+                `Torrent ${torrent.hash} is still in ${torrent.download_state}`,
             );
             throw new TorrentDownloadingError();
         }
 
-        if (!torrent.downloadPresent) {
+        if (!torrent.download_present) {
             console.info(
                 `Torrent ${torrent.hash} is not available for downloading`,
             );
@@ -304,7 +313,7 @@ export class TorBoxService implements DebridService {
             metadata: {
                 ...oldMetadata,
                 color: Math.max(metadata.color, oldMetadata.color),
-                source: Math.max(metadata.source, oldMetadata.color),
+                source: Math.max(metadata.source, oldMetadata.source),
                 videoCodec: Math.max(
                     metadata.videoCodec,
                     oldMetadata.videoCodec,

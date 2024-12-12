@@ -17,6 +17,11 @@ test("should parse movies", () => {
     expect(result.fromYear).toBe(2024);
     expect(result.title).toBe("Furiosa.A.Mad.Max.Saga");
     expect(result.color).toBe(VideoColor.HDR);
+
+    result = parseMetadata(
+        "The Wild Robot (2024) 2160p H265 HDR10 DV EAC3 iTA EnG sub EnG AsPiDe MIRCrew.mkv",
+    );
+    expect(result.source).toBe(TorrentSource.UNKNOWN);
 });
 
 test("should parse series", () => {

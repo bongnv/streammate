@@ -36,6 +36,7 @@ const indexService = new IndexService({
     dbConnStr: process.env.DB_CONN_STRING || "",
     dbName: process.env.DB_NAME || "",
 });
+const torBoxService = new TorBoxService(process.env.TORBOX_API_TOKEN || "");
 const searchProviders: TorrentSearchProvider[] = [
     new TPBSearch(keywordBySeason),
     new TPBSearch(keywordByEpisode),
@@ -46,6 +47,7 @@ const searchProviders: TorrentSearchProvider[] = [
     new TorrentZ9SearchProvider(keywordByNameOnly),
     new TorrentZ9SearchProvider(keywordBySeason),
     new TorrentZ9SearchProvider(keywordByEpisode),
+    torBoxService,
 ];
 const metaSearchProvider = new MetaSearchProvider(searchProviders);
 const providers: TorrentProvider[] = [
@@ -56,7 +58,6 @@ const providers: TorrentProvider[] = [
     new YTSProvider(),
     metaSearchProvider,
 ];
-const torBoxService = new TorBoxService(process.env.TORBOX_API_TOKEN || "");
 const torrentService = new TorrentService(providers);
 const addonService = new AddonService({
     indexService,
