@@ -4,6 +4,8 @@ import { spawn } from "node:child_process";
 
 const __filename = fileURLToPath(import.meta.url); // get the resolved path to the file
 const __dirname = path.dirname(__filename); // get the name of the directory
+const OUTPUT_FILE_NAME = "app.bundle.js";
+const OUTPUT_DIR = path.resolve(__dirname, "dist");
 
 const externalModules = [
     "@aws-sdk/credential-providers",
@@ -31,8 +33,8 @@ export default {
         extensions: [".tsx", ".ts", ".js"],
     },
     output: {
-        filename: "app.bundle.js",
-        path: path.resolve(__dirname, "dist"),
+        filename: OUTPUT_FILE_NAME,
+        path: OUTPUT_DIR,
         library: {
             type: "commonjs",
         },
@@ -43,14 +45,20 @@ export default {
     plugins: [
         {
             apply: (compiler) => {
-                let isStarted = false;
-                compiler.hooks.done.tap("SpawnNodemon", () => {
-                    if (!isStarted) {
-                        isStarted = true;
-                        spawn("nodemon dist/app.bundle.js --watch dist", {
+                let sp = null;
+                compiler.hooks.done.tap("SpawnDevServer", () => {
+                    sp = spawn(
+                        `node ${path.join(OUTPUT_DIR, OUTPUT_FILE_NAME)}`,
+                        {
                             stdio: "inherit",
                             shell: true,
-                        });
+                        },
+                    );
+                });
+                compiler.hooks.beforeCompile.tap("SpawnDevServer", () => {
+                    if (sp) {
+                        sp.kill();
+                        sp = null;
                     }
                 });
             },
