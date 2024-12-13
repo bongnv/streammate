@@ -7,9 +7,10 @@ import {
 } from "../model/enriched-torrent";
 
 export function parseMetadata(name: string): Metadata {
+    const normalisedName = normalise(name);
     let smallestIndex = name.length - 1;
     const metadata: Metadata = {
-        title: name,
+        title: normalisedName,
         isRemux: false,
         is3D: false,
         source: TorrentSource.UNKNOWN,
@@ -26,10 +27,13 @@ export function parseMetadata(name: string): Metadata {
     };
 
     for (const parser of PARSERS) {
-        smallestIndex = Math.min(smallestIndex, parser(name, metadata));
+        smallestIndex = Math.min(
+            smallestIndex,
+            parser(normalisedName, metadata),
+        );
     }
 
-    metadata.title = name
+    metadata.title = normalisedName
         .substring(0, smallestIndex)
         .replaceAll(/[[(].*[\])]/g, "")
         .replaceAll(/[-.]\s*$/g, "")
@@ -48,7 +52,7 @@ const PARSERS: TorrentParser[] = [
         metadata.toYear = val;
     }),
     createBiIntParser(
-        /\(?\b((?:19[4-9]|20[0-5])[0-9])\s*(?:[- –]|to)\s*((?:19[4-9]|20[0-5])[0-9])\b/,
+        /\(?\b((?:19[4-9]|20[0-5])[0-9])\s*(?:[- ]|to)\s*((?:19[4-9]|20[0-5])[0-9])\b/,
         (val1, val2, metadata) => {
             metadata.fromYear = val1;
             metadata.toYear = val2;
@@ -259,4 +263,8 @@ function createBiIntParsers(
     callback: (val1: number, val2: number, metadata: Metadata) => void,
 ): TorrentParser[] {
     return regexes.map((regex) => createBiIntParser(regex, callback));
+}
+
+function normalise(name: string): string {
+    return name.replaceAll("р", "p").replaceAll("–", "-");
 }

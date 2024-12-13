@@ -26,6 +26,11 @@ test("should parse movies", () => {
         "The Wild Robot (2024) 2160p H265 HDR10 DV EAC3 iTA EnG sub EnG AsPiDe MIRCrew.mkv",
     );
     expect(result.source).toBe(TorrentSource.UNKNOWN);
+
+    result = parseMetadata(
+        "Как отделаться от парня за 10 дней / How to Lose a Guy in 10 Days (2003) BDRip 1080р | D P P2",
+    );
+    expect(result.resolution).toBe(1080);
 });
 
 test("should parse series", () => {
