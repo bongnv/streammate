@@ -31,6 +31,13 @@ test("should parse movies", () => {
         "Как отделаться от парня за 10 дней / How to Lose a Guy in 10 Days (2003) BDRip 1080р | D P P2",
     );
     expect(result.resolution).toBe(1080);
+
+    result = parseMetadata(
+        "Venom.The.Last.Dance.2024.DUAL-AUDiO.SPA-ENG.2160p.WEB-DL.DV.DDP5.1.Atmos.HDR10Plus.H.265-DMnT",
+    );
+    expect(result.videoCodec).toBe(VideoCodec.X265);
+    expect(result.color).toBe(VideoColor.DV);
+    expect(result.source).toBe(TorrentSource.WEB);
 });
 
 test("should parse series", () => {
