@@ -115,10 +115,10 @@ const PARSERS: TorrentParser[] = [
     createSetParser(/\bxvid\b/i, (metadata) => {
         metadata.videoCodec = VideoCodec.XVID;
     }),
-    createSetParser(/\b[xh]264\b/i, (metadata) => {
+    createSetParser(/\b[xh]\s?264\b/i, (metadata) => {
         metadata.videoCodec = VideoCodec.X264;
     }),
-    createSetParser(/\b([xh]265|hevc)\b/i, (metadata) => {
+    createSetParser(/\b([xh]\s?265|hevc)\b/i, (metadata) => {
         metadata.videoCodec = VideoCodec.X265;
     }),
 

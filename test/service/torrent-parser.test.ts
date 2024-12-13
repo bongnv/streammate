@@ -1,4 +1,8 @@
-import { TorrentSource, VideoColor } from "../../src/model/enriched-torrent";
+import {
+    TorrentSource,
+    VideoCodec,
+    VideoColor,
+} from "../../src/model/enriched-torrent";
 import { parseMetadata } from "../../src/service/torrent-parser";
 
 test("should parse movies", () => {
@@ -59,4 +63,12 @@ test("should parse series", () => {
     expect(result.fromSeason).toBe(1);
     expect(result.title).toBe("Dr House");
     expect(result.source).toBe(TorrentSource.HDTV);
+
+    result = parseMetadata(
+        "Agatha All Along S01 2160p DSNP WEB-DL DV HDR H 265",
+    );
+    expect(result.title).toBe("Agatha All Along");
+    expect(result.videoCodec).toBe(VideoCodec.X265);
+    expect(result.color).toBe(VideoColor.DV);
+    expect(result.fromSeason).toBe(1);
 });
