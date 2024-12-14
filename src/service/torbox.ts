@@ -61,7 +61,7 @@ export class TorBoxService implements DebridService, TorrentSearchProvider {
                 name: torrent.name,
             }),
         );
-        console.log(`Got ${torrents.length} from TorBox list`);
+        console.debug(`Got ${torrents.length} from TorBox list`);
 
         return torrents;
     }
