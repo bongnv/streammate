@@ -3,6 +3,7 @@ import {
     CACHE_CHECK_BATCH_SIZE,
     FILE_SIZE_MAX,
     FILE_SIZE_MIN,
+    MY_TORRENTS_CACHE_DURATION,
 } from "../common/constants";
 import { EnrichedTorrent, Torrent } from "../model/enriched-torrent";
 import { CachedFile, StreamInfo } from "../model/stream";
@@ -33,7 +34,9 @@ export class TorBoxService implements DebridService, TorrentSearchProvider {
     private readonly torBoxClient: AxiosInstance;
     private readonly apiToken: string;
 
-    private cachedTorrents: TorBoxTorrent[] | undefined = undefined;
+    private cachedTorrents: TorBoxTorrent[] = [];
+    private lastCachedAt: Date | undefined;
+    private cachedTorrentsPromise: Promise<TorBoxTorrent[]> | undefined;
 
     constructor(apiToken: string) {
         this.apiToken = apiToken;
@@ -95,8 +98,18 @@ export class TorBoxService implements DebridService, TorrentSearchProvider {
     }
 
     private async getCachedTorrents(): Promise<TorBoxTorrent[]> {
-        if (!this.cachedTorrents) {
-            return await this.getMyTorrents();
+        if (
+            !this.lastCachedAt ||
+            this.lastCachedAt <
+                new Date(new Date().getTime() - MY_TORRENTS_CACHE_DURATION)
+        ) {
+            if (!this.cachedTorrentsPromise) {
+                console.debug("Cached is expired or empty, fetch my torrents.");
+                this.cachedTorrentsPromise = this.getMyTorrents();
+            }
+            this.cachedTorrents = await this.cachedTorrentsPromise;
+            this.cachedTorrentsPromise = undefined;
+            this.lastCachedAt = new Date();
         }
 
         return this.cachedTorrents;
@@ -113,14 +126,13 @@ export class TorBoxService implements DebridService, TorrentSearchProvider {
             throw new Error("Unexpected response from TorBox");
         }
 
-        this.cachedTorrents = response.data.data as TorBoxTorrent[];
-        return this.cachedTorrents;
+        return response.data.data;
     }
 
     private async getExistingTorrent(
         hash: string,
     ): Promise<TorBoxTorrent | undefined> {
-        const torrents = await this.getMyTorrents();
+        const torrents = await this.getCachedTorrents();
 
         for (const torrent of torrents) {
             if (torrent.download_finished && !torrent.download_present) {
@@ -133,11 +145,16 @@ export class TorBoxService implements DebridService, TorrentSearchProvider {
         return undefined;
     }
 
+    private invalidateCachedTorrents() {
+        this.lastCachedAt = undefined;
+    }
+
     private async deleteTorrent(torrent: TorBoxTorrent): Promise<void> {
         try {
             console.debug(
                 `Delete ${torrent.id}, ${torrent.hash} because it's inactive`,
             );
+            this.invalidateCachedTorrents();
             const response = await this.torBoxClient.post(
                 "/torrents/controltorrent",
                 {
@@ -162,6 +179,7 @@ export class TorBoxService implements DebridService, TorrentSearchProvider {
     }
 
     private async addNewTorrent(hash: string): Promise<TorBoxTorrent> {
+        this.invalidateCachedTorrents();
         const response = await this.torBoxClient.postForm(
             "/torrents/createtorrent",
             {
@@ -218,6 +236,7 @@ export class TorBoxService implements DebridService, TorrentSearchProvider {
             console.info(
                 `Torrent ${torrent.hash} is not available for downloading`,
             );
+            this.deleteTorrent(torrent);
             throw new Error("Torrent isn't ready for downloading");
         }
 
