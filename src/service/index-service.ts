@@ -107,35 +107,39 @@ export class IndexService {
         torrents: EnrichedTorrent[],
         indexedTorrents: IndexedTorrent[],
     ): Promise<void> {
-        await this.init();
-        console.debug(
-            `Processing ${torrents.length} with the existing of ${indexedTorrents.length} torrents`,
-        );
-        const indexedTorrentsByHash = new Map<string, IndexedTorrent>(
-            indexedTorrents.map((torrent) => [torrent._id, torrent]),
-        );
-        const newTorrents = torrents.filter(
-            (torrent) => !indexedTorrentsByHash.has(torrent.hash),
-        );
-        const hashes = newTorrents.map((torrent) => torrent.hash);
-        const existingTorrents = await this.indexedTorrentCollection!.find({
-            _id: {
-                $in: hashes,
-            },
-        }).toArray();
-        const existingTorrentsByHash = new Map<string, IndexedTorrent>(
-            existingTorrents.map((torrent) => [torrent._id, torrent]),
-        );
+        try {
+            await this.init();
+            console.debug(
+                `Processing ${torrents.length} with the existing of ${indexedTorrents.length} torrents`,
+            );
+            const indexedTorrentsByHash = new Map<string, IndexedTorrent>(
+                indexedTorrents.map((torrent) => [torrent._id, torrent]),
+            );
+            const newTorrents = torrents.filter(
+                (torrent) => !indexedTorrentsByHash.has(torrent.hash),
+            );
+            const hashes = newTorrents.map((torrent) => torrent.hash);
+            const existingTorrents = await this.indexedTorrentCollection!.find({
+                _id: {
+                    $in: hashes,
+                },
+            }).toArray();
+            const existingTorrentsByHash = new Map<string, IndexedTorrent>(
+                existingTorrents.map((torrent) => [torrent._id, torrent]),
+            );
 
-        const operations = [
-            ...this.updateOutDatedTorrents(torrents, indexedTorrentsByHash),
-            ...this.updateImdbTorrents(newTorrents, existingTorrentsByHash),
-            ...this.upsertTorrents(newTorrents, existingTorrentsByHash),
-        ];
+            const operations = [
+                ...this.updateOutDatedTorrents(torrents, indexedTorrentsByHash),
+                ...this.updateImdbTorrents(newTorrents, existingTorrentsByHash),
+                ...this.upsertTorrents(newTorrents, existingTorrentsByHash),
+            ];
 
-        if (operations.length > 0) {
-            await this.indexedTorrentCollection!.bulkWrite(operations);
-            console.debug(`Executed ${operations.length} operations to DB`);
+            if (operations.length > 0) {
+                await this.indexedTorrentCollection!.bulkWrite(operations);
+                console.debug(`Executed ${operations.length} operations to DB`);
+            }
+        } catch (err) {
+            console.log("Failed to index torrents:", err);
         }
     }
 
