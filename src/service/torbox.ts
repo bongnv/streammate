@@ -58,7 +58,7 @@ export class TorBoxService implements DebridService, TorrentSearchProvider {
                 name: torrent.name,
             }),
         );
-        console.debug(`Got ${torrents.length} from TorBox list`);
+        console.log(`Got ${torrents.length} from TorBox list`);
 
         return torrents;
     }
@@ -123,12 +123,42 @@ export class TorBoxService implements DebridService, TorrentSearchProvider {
         const torrents = await this.getMyTorrents();
 
         for (const torrent of torrents) {
-            if (torrent.hash.toLowerCase() == hash) {
+            if (torrent.download_finished && !torrent.download_present) {
+                this.deleteTorrent(torrent);
+            } else if (torrent.hash.toLowerCase() == hash) {
                 return torrent;
             }
         }
 
         return undefined;
+    }
+
+    private async deleteTorrent(torrent: TorBoxTorrent): Promise<void> {
+        try {
+            console.debug(
+                `Delete ${torrent.id}, ${torrent.hash} because it's inactive`,
+            );
+            const response = await this.torBoxClient.post(
+                "/torrents/controltorrent",
+                {
+                    torrent_id: torrent.id,
+                    operation: "delete",
+                },
+            );
+
+            if (!response.data.success) {
+                console.info(
+                    `Unable to delete torrent ${torrent.id}:`,
+                    response.data,
+                );
+                throw new Error("Unexpected response from TorBox");
+            }
+        } catch (err) {
+            console.debug(
+                `Unable to delete file ${torrent.id}, ${torrent.hash}`,
+                err,
+            );
+        }
     }
 
     private async addNewTorrent(hash: string): Promise<TorBoxTorrent> {
