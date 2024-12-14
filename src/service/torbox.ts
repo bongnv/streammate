@@ -168,7 +168,6 @@ export class TorBoxService implements DebridService, TorrentSearchProvider {
                     `Unable to delete torrent ${torrent.id}:`,
                     response.data,
                 );
-                throw new Error("Unexpected response from TorBox");
             }
         } catch (err) {
             console.debug(
