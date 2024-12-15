@@ -1,7 +1,7 @@
 import { MediaInfo } from "../model/media-info";
 import { EnrichedTorrent } from "../model/enriched-torrent";
 import { TorrentProvider } from "../provider/types";
-import { FILE_SIZE_MIN } from "../common/constants";
+import { FILE_SIZE_MIN, SEEDS_MAX } from "../common/constants";
 
 export class TorrentService {
     private readonly providers: TorrentProvider[];
@@ -41,7 +41,11 @@ export class TorrentService {
                 );
                 torrentsByHash.set(torrent.hash, {
                     ...existingTorrent,
-                    seeds: Math.max(existingTorrent.seeds, torrent.seeds),
+                    seeds: Math.max(
+                        existingTorrent.seeds,
+                        torrent.seeds,
+                        SEEDS_MAX,
+                    ),
                     size: Math.max(existingTorrent.size, torrent.size),
                     name:
                         existingTorrent.name.length > torrent.name.length
