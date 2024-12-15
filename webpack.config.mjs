@@ -45,6 +45,14 @@ export default {
     plugins: [
         {
             apply: (compiler) => {
+                if (
+                    compiler.options.mode != "development" ||
+                    !compiler.options.watch
+                ) {
+                    return;
+                }
+
+                console.log(`Start the server`);
                 let sp = null;
                 compiler.hooks.done.tap("SpawnDevServer", () => {
                     sp = spawn(
