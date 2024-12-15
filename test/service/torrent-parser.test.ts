@@ -82,5 +82,7 @@ test("should parse series", () => {
     expect(result.title).toBe("Agatha All Along");
     expect(result.videoCodec).toBe(VideoCodec.X265);
     expect(result.color).toBe(VideoColor.DV);
+    expect(result.source).toBe(TorrentSource.WEB);
+    expect(result.isRemux).toBe(true);
     expect(result.fromSeason).toBe(1);
 });

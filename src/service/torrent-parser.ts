@@ -94,8 +94,12 @@ const PARSERS: TorrentParser[] = [
             metadata.isRemux = true;
         },
     ),
-    createSetParser(/\bWEB-?(?:DL|Rip)?\b/i, (metadata) => {
+    createSetParser(/\bWEB-?Rip?\b/i, (metadata) => {
         metadata.source = TorrentSource.WEB;
+    }),
+    createSetParser(/\bWEB-?(Mux|DL)?\b/i, (metadata) => {
+        metadata.source = TorrentSource.WEB;
+        metadata.isRemux = true;
     }),
     createSetParser(/\b(DL|Web)Mux\b/i, (metadata) => {
         metadata.source = TorrentSource.WEB;

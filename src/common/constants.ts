@@ -1,6 +1,7 @@
 import { TorrentSource } from "../model/enriched-torrent";
 
 export const RESOLUTION_4K = 2160;
+export const TORRENT_SIZE_MAX: number = 200 * (1 << 30); // 200GB
 export const FILE_SIZE_MAX: number = 20 * (1 << 30);
 export const FILE_SIZE_MIN: number = 100 * (1 << 20);
 export const EXCLUDED_SOURCES: Set<TorrentSource> = new Set([

@@ -6,6 +6,7 @@ import {
     MAX_4K_RESULTS,
     MAX_RESULTS,
     RESOLUTION_4K,
+    TORRENT_SIZE_MAX,
 } from "../common/constants";
 import {
     EnrichedTorrent,
@@ -153,6 +154,7 @@ function isTorrentOk(torrent: EnrichedTorrent): boolean {
 
     if (
         torrent.size < FILE_SIZE_MIN ||
+        torrent.size > TORRENT_SIZE_MAX ||
         (torrent.mediaInfo.contentType == ContentType.MOVIE &&
             torrent.size > FILE_SIZE_MAX)
     ) {
@@ -168,13 +170,6 @@ function isTorrentOk(torrent: EnrichedTorrent): boolean {
 export function isMetadataOk(torrent: EnrichedTorrent): boolean {
     if (torrent.metadata.is3D) {
         console.debug(`Excluded ${torrent.name}, ${torrent.hash} due to 3D.`);
-        return false;
-    }
-
-    if (torrent.metadata.isRemux) {
-        console.debug(
-            `Excluded ${torrent.name}, ${torrent.hash} due to Remux.`,
-        );
         return false;
     }
 
