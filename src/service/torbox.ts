@@ -107,9 +107,13 @@ export class TorBoxService implements DebridService, TorrentSearchProvider {
                 console.debug("Cached is expired or empty, fetch my torrents.");
                 this.cachedTorrentsPromise = this.getMyTorrents();
             }
-            this.cachedTorrents = await this.cachedTorrentsPromise;
-            this.cachedTorrentsPromise = undefined;
-            this.lastCachedAt = new Date();
+
+            try {
+                this.cachedTorrents = await this.cachedTorrentsPromise;
+                this.lastCachedAt = new Date();
+            } finally {
+                this.cachedTorrentsPromise = undefined;
+            }
         }
 
         return this.cachedTorrents;
