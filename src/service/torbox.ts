@@ -142,6 +142,19 @@ export class TorBoxService implements DebridService, TorrentSearchProvider {
             if (torrent.download_finished && !torrent.download_present) {
                 this.deleteTorrent(torrent);
             } else if (torrent.hash.toLowerCase() == hash) {
+                if (!torrent.download_finished) {
+                    console.debug(
+                        `Found torrent which is downloading, so try to get a fresh update.`,
+                    );
+                    const refreshedTorrent = await this.getTorrentInfo(
+                        torrent.id,
+                    );
+                    if (refreshedTorrent.download_finished) {
+                        this.invalidateCachedTorrents();
+                    }
+                    return refreshedTorrent;
+                }
+
                 return torrent;
             }
         }
