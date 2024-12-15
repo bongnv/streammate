@@ -3,7 +3,7 @@ import { Collection, MongoClient, Db } from "mongodb";
 import { IndexedImdb } from "../model/indexed-imdb";
 import { IndexedTorrent } from "../model/indexed-torrent";
 import { EnrichedTorrent } from "../model/enriched-torrent";
-import { TORRENT_FRESH_DURATION } from "../common/constants";
+import { SEEDS_MAX, TORRENT_FRESH_DURATION } from "../common/constants";
 
 type UpsertTorrentOperation = {
     updateOne: {
@@ -117,10 +117,10 @@ export class IndexService {
         const newTorrents = torrents.filter(
             (torrent) => !indexedTorrentsByHash.has(torrent.hash),
         );
-        const hashes = newTorrents.map((torrent) => torrent.hash);
+        const newHashes = newTorrents.map((torrent) => torrent.hash);
         const existingTorrents = await this.indexedTorrentCollection!.find({
             _id: {
-                $in: hashes,
+                $in: newHashes,
             },
         }).toArray();
         const existingTorrentsByHash = new Map<string, IndexedTorrent>(
@@ -236,6 +236,17 @@ export class IndexService {
             .filter((torrent) => {
                 const indexedTorrent = indexedTorrentsByHash.get(torrent.hash);
                 if (!indexedTorrent) {
+                    return false;
+                }
+
+                if (
+                    indexedTorrent.seeders < 0 ||
+                    indexedTorrent.seeders > SEEDS_MAX
+                ) {
+                    console.debug(
+                        `Skip indexing ${indexedTorrent.name}, ${indexedTorrent._id} due to invalid seeds ${indexedTorrent.seeders}`,
+                    );
+
                     return false;
                 }
 
