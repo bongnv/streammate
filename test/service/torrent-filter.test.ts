@@ -27,6 +27,14 @@ test("should filter out invalid seeds", () => {
             metadata: mockMetadata(),
         },
         {
+            hash: "mock hash 1",
+            name: "mock torrent",
+            seeds: -1,
+            size: 1000000000,
+            mediaInfo: mockMediaInfo(),
+            metadata: mockMetadata(),
+        },
+        {
             hash: "mock hash 2",
             name: "mock torrent",
             seeds: 9999,

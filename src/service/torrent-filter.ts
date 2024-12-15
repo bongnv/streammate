@@ -146,7 +146,7 @@ function compareInt(first: number, second: number): number {
 }
 
 function isTorrentOk(torrent: EnrichedTorrent): boolean {
-    if (torrent.seeds == 0) {
+    if (torrent.seeds <= 0) {
         console.debug(
             `Excluded ${torrent.hash}, ${torrent.name} due to no seeds`,
         );
