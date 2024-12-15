@@ -144,6 +144,10 @@ app.get(
     },
 );
 
+app.head("/:secretKey/download/*", (req, resp) => {
+    resp.sendStatus(405);
+});
+
 app.get(
     "/:secretKey/download/:hash([a-f0-9]{40})/:season(\\d+)::episode(\\d+)",
     async (req, resp) => {

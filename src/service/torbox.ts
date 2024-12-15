@@ -150,6 +150,7 @@ export class TorBoxService implements DebridService, TorrentSearchProvider {
     }
 
     private invalidateCachedTorrents() {
+        console.debug(`Invalid cache of torrents.`);
         this.lastCachedAt = undefined;
     }
 
