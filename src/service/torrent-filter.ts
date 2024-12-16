@@ -7,6 +7,7 @@ import {
     MAX_RESULTS,
     RESOLUTION_4K,
     SEEDS_MAX,
+    SEEDS_MIN,
     TORRENT_SIZE_MAX,
 } from "../common/constants";
 import {
@@ -146,7 +147,7 @@ function compareInt(first: number, second: number): number {
 }
 
 function isTorrentOk(torrent: EnrichedTorrent): boolean {
-    if (torrent.seeds <= 0) {
+    if (torrent.seeds < SEEDS_MIN) {
         console.debug(
             `Excluded ${torrent.hash}, ${torrent.name} due to no seeds`,
         );
