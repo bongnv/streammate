@@ -4,6 +4,7 @@ import {
     FILE_SIZE_MAX,
     FILE_SIZE_MIN,
     MY_TORRENTS_CACHE_DURATION,
+    TORBOX_REQUEST_TIMEOUT,
 } from "../common/constants";
 import { EnrichedTorrent, Torrent } from "../model/enriched-torrent";
 import { CachedFile, StreamInfo } from "../model/stream";
@@ -42,7 +43,7 @@ export class TorBoxService implements DebridService, TorrentSearchProvider {
         this.apiToken = apiToken;
         this.torBoxClient = axios.create({
             baseURL: "https://api.torbox.app/v1/api",
-            timeout: 5000,
+            timeout: TORBOX_REQUEST_TIMEOUT,
             headers: {
                 Authorization: `Bearer ${apiToken}`,
             },

@@ -19,6 +19,7 @@ export const TORRENT_FRESH_DURATION = 3 * 30 * 24 * 60 * 60 * 1000; // 3 months
 export const MY_TORRENTS_CACHE_DURATION = 24 * 60 * 60 * 1000; // 1 day
 export const INDEX_FRESH_DURATION = 4 * 60 * 60 * 1000; // 4 hours
 export const REQUEST_TIMEOUT = 8000; // 8s
+export const TORBOX_REQUEST_TIMEOUT = 10000; // 10s
 
 const STATIC_HOST = "https://torrentio.strem.fun/videos/";
 export const DOWNLOADING_ERROR_URL = STATIC_HOST + "downloading_v2.mp4";
