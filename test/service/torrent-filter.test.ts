@@ -1,14 +1,7 @@
 import { EnrichedTorrent, Metadata } from "../../src/model/enriched-torrent";
-import { ContentType, MediaInfo } from "../../src/model/media-info";
 import { filterTorrents } from "../../src/service/torrent-filter";
 import { parseMetadata } from "../../src/service/torrent-parser";
-
-function mockMediaInfo(): MediaInfo {
-    return new MediaInfo({
-        contentType: ContentType.MOVIE,
-        imdbCode: "tt12345",
-    });
-}
+import { mockMediaInfo } from "./test-utils";
 
 function mockMetadata(): Metadata {
     return parseMetadata(
