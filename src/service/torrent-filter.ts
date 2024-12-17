@@ -6,7 +6,6 @@ import {
     MAX_4K_RESULTS,
     MAX_RESULTS,
     RESOLUTION_4K,
-    SEEDS_MAX,
     SEEDS_MIN,
     TORRENT_SIZE_MAX,
 } from "../common/constants";
@@ -150,13 +149,6 @@ function isTorrentOk(torrent: EnrichedTorrent): boolean {
     if (torrent.seeds < SEEDS_MIN) {
         console.debug(
             `Excluded ${torrent.hash}, ${torrent.name} due to no seeds`,
-        );
-        return false;
-    }
-
-    if (torrent.seeds > SEEDS_MAX) {
-        console.debug(
-            `Excluded ${torrent.hash}, ${torrent.name} due to invalid seeds`,
         );
         return false;
     }

@@ -19,14 +19,6 @@ function mockMetadata(): Metadata {
 test("should filter out invalid seeds", () => {
     const torrents: EnrichedTorrent[] = [
         {
-            hash: "mock hash",
-            name: "mock torrent",
-            seeds: 10000,
-            size: 1000000000,
-            mediaInfo: mockMediaInfo(),
-            metadata: mockMetadata(),
-        },
-        {
             hash: "mock hash 1",
             name: "mock torrent",
             seeds: -1,

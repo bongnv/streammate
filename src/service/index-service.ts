@@ -3,7 +3,7 @@ import { Collection, MongoClient, Db } from "mongodb";
 import { IndexedImdb } from "../model/indexed-imdb";
 import { IndexedTorrent } from "../model/indexed-torrent";
 import { EnrichedTorrent } from "../model/enriched-torrent";
-import { SEEDS_MAX, TORRENT_FRESH_DURATION } from "../common/constants";
+import { TORRENT_FRESH_DURATION } from "../common/constants";
 
 type UpsertTorrentOperation = {
     updateOne: {
@@ -239,10 +239,7 @@ export class IndexService {
                     return false;
                 }
 
-                if (
-                    indexedTorrent.seeders < 0 ||
-                    indexedTorrent.seeders > SEEDS_MAX
-                ) {
+                if (indexedTorrent.seeders < 0) {
                     console.debug(
                         `Skip indexing ${indexedTorrent.name}, ${indexedTorrent._id} due to invalid seeds ${indexedTorrent.seeders}`,
                     );
