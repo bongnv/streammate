@@ -41,9 +41,8 @@ export class TorrentService {
                 );
                 torrentsByHash.set(torrent.hash, {
                     ...existingTorrent,
-                    seeds: Math.max(
-                        existingTorrent.seeds,
-                        torrent.seeds,
+                    seeds: Math.min(
+                        Math.max(existingTorrent.seeds, torrent.seeds),
                         SEEDS_MAX,
                     ),
                     size: Math.max(existingTorrent.size, torrent.size),
