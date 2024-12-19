@@ -1,10 +1,10 @@
-import express, { Request, Response, NextFunction } from "express";
+import { Context, Hono } from "hono";
 import ejs from "ejs";
 
 import { AppError, TorrentDownloadingError } from "./common/error";
 import { AddonService } from "./service/addon";
 import { AuthService } from "./service/auth";
-import { ContentType, MediaInfo } from "./model/media-info";
+import { ContentType } from "./model/media-info";
 import { IndexService } from "./service/index-service";
 import { TorBoxService } from "./service/torbox";
 import { TorrentService } from "./service/torrent-service";
@@ -30,8 +30,10 @@ import { LimeSearchProvider } from "./provider/lime";
 import { TorrentZ9SearchProvider } from "./provider/torrentz9";
 import { YTSProvider } from "./provider/yts";
 import { AdminService } from "./service/admin-service";
+import { StatusCode } from "hono/utils/http-status";
+import { parseMediaInfo } from "./common/utils";
 
-const app = express();
+const app = new Hono();
 const indexService = new IndexService({
     dbConnStr: process.env.DB_CONN_STRING || "",
     dbName: process.env.DB_NAME || "",
@@ -71,131 +73,119 @@ const appBaseUrl = process.env.WEBSITE_HOSTNAME
     : `http://localhost:${process.env.PORT}`;
 const CACHE_CONTROL_HEADER = "Cache-Control";
 
-app.engine("ejs", ejs.renderFile);
-app.set("view engine", "ejs");
-
 app.get(
-    "/torrents/:hash([a-f0-9]{40})/view",
+    "/torrents/:hash{[a-f0-9]{40}}/view",
     authService.authenticator(),
-    async (req, resp) => {
-        resp.render(
-            "updateTorrent",
-            await adminService.getTorrent(req.params.hash),
+    async (ctx: Context) => {
+        return ctx.html(
+            ejs.renderFile(
+                "./views/updateTorrent.ejs",
+                await adminService.getTorrent(ctx.req.param("hash")),
+            ),
         );
     },
 );
 
 app.get(
-    "/torrents/:imdbCode(tt[0-9]+)/list",
+    "/torrents/:imdbCode{tt[0-9]+}/list",
     authService.authenticator(),
-    async (req, resp) => {
-        resp.render("listTorrents", {
-            torrents: await adminService.listTorrents(req.params.imdbCode),
-        });
+    async (ctx: Context) => {
+        return ctx.html(
+            ejs.renderFile("./views/listTorrents.ejs", {
+                torrents: await adminService.listTorrents(
+                    ctx.req.param("imdbCode"),
+                ),
+            }),
+        );
     },
 );
 
 app.post(
-    "/torrents/:hash([a-f0-9]{40})/update",
+    "/torrents/:hash{[a-f0-9]{40}}/update",
     authService.authenticator(),
-    express.urlencoded({ extended: true }),
-    async (req, resp) => {
-        console.debug(`Updating: `, req.body);
+    async (ctx: Context) => {
+        const body = await ctx.req.parseBody();
+        console.debug(`Updating: `, body);
         await adminService.updateTorrent({
-            ...req.body,
-            hash: req.params.hash,
+            name: body["name"] as string,
+            size: body["size"] as string,
+            seeds: body["seeds"] as string,
+            imdbCode: body["imdbCode"] as string,
+            hash: ctx.req.param("hash"),
         });
-        resp.redirect("./view");
+        return ctx.redirect("./view");
     },
 );
 
-app.get("/:secretKey/manifest.json", (req, resp) => {
-    authService.validate(req.params.secretKey);
-    resp.json(addonService.getManifest());
-});
+app.get(
+    "/:secretKey/manifest.json",
+    authService.secretKeyAuthenticator(),
+    async (ctx: Context) => {
+        return ctx.json(addonService.getManifest());
+    },
+);
 
 app.get(
-    "/:secretKey/stream/movie/:imdbCode(tt\\d+).json",
-    async (req, resp) => {
-        handleGetStreams(
-            req.params.secretKey,
-            new MediaInfo({
-                contentType: ContentType.MOVIE,
-                imdbCode: req.params.imdbCode,
-            }),
-            resp,
+    "/:secretKey/stream/:contentType{(movie|series)}/:imdbCodeFile{tt[\\d:]+\\.json}",
+    authService.secretKeyAuthenticator(),
+    async (ctx: Context) => {
+        const { contentType, secretKey, imdbCodeFile } = ctx.req.param();
+        const streamsResponse = await addonService.getStreams(
+            `${appBaseUrl}/${secretKey}`,
+            parseMediaInfo(contentType as ContentType, imdbCodeFile),
         );
+        if (streamsResponse.streams.length > 0) {
+            ctx.header(CACHE_CONTROL_HEADER, STREAMS_CACHE_CONTROL);
+        }
+        return ctx.json(streamsResponse);
     },
 );
 
 app.get(
-    "/:secretKey/stream/series/:imdbCode(tt\\d+)::season(\\d+)::episode(\\d+).json",
-    async (req, resp) => {
-        handleGetStreams(
-            req.params.secretKey,
-            new MediaInfo({
-                contentType: ContentType.SERIES,
-                imdbCode: req.params.imdbCode,
-                season: req.params.season,
-                episode: req.params.episode,
-            }),
-            resp,
-        );
-    },
-);
+    "/:secretKey/download/:hash{[a-f0-9]{40}}/:seasonAndEpisode{\\d+:\\d+}",
+    authService.secretKeyAuthenticator(),
+    async (ctx: Context) => {
+        if (ctx.req.method == "HEAD") {
+            throw new AppError(405, "Not Allowed");
+        }
 
-app.head("/:secretKey/download/*", (req, resp) => {
-    resp.sendStatus(405);
-});
-
-app.get(
-    "/:secretKey/download/:hash([a-f0-9]{40})/:season(\\d+)::episode(\\d+)",
-    async (req, resp) => {
-        authService.validate(req.params.secretKey);
-        const hash = req.params.hash;
+        const { hash, seasonAndEpisode } = ctx.req.param();
+        const tokens = seasonAndEpisode.split(":");
         try {
             const downloadLink = await addonService.getDownloadLink({
                 hash: hash,
-                season: parseInt(req.params.season, 10),
-                episode: parseInt(req.params.episode, 10),
+                season: parseInt(tokens[0], 10),
+                episode: parseInt(tokens[1], 10),
             });
-            resp.setHeader(CACHE_CONTROL_HEADER, DOWNLOAD_LINK_CACHE_CONTROL);
-            resp.redirect(downloadLink);
+            ctx.header(CACHE_CONTROL_HEADER, DOWNLOAD_LINK_CACHE_CONTROL);
+            return ctx.redirect(downloadLink);
         } catch (e) {
             if (e instanceof TorrentDownloadingError) {
-                resp.redirect(DOWNLOADING_ERROR_URL);
+                return ctx.redirect(DOWNLOADING_ERROR_URL);
             } else {
                 console.log(`Got error when generating link for ${hash}`, e);
-                resp.redirect(SYSTEM_ERROR_URL);
+                return ctx.redirect(SYSTEM_ERROR_URL);
             }
         }
     },
 );
 
-app.use((err: Error, req: Request, res: Response, next: NextFunction) => {
+app.onError(async (err: Error, ctx: Context) => {
     if (err instanceof AppError) {
-        res.status(err.status).json({
-            message: err.message,
-        });
+        return ctx.json(
+            {
+                message: err.message,
+            },
+            err.status as StatusCode,
+        );
     } else {
-        next(err);
+        return ctx.json(
+            {
+                message: err.message,
+            },
+            500,
+        );
     }
 });
-
-async function handleGetStreams(
-    secretKey: string,
-    mediaInfo: MediaInfo,
-    resp: Response,
-): Promise<void> {
-    authService.validate(secretKey);
-    const streamsResponse = await addonService.getStreams(
-        `${appBaseUrl}/${secretKey}`,
-        mediaInfo,
-    );
-    if (streamsResponse.streams.length > 0) {
-        resp.setHeader(CACHE_CONTROL_HEADER, STREAMS_CACHE_CONTROL);
-    }
-    resp.json(streamsResponse);
-}
 
 export default app;

@@ -1,3 +1,4 @@
+import { ContentType, MediaInfo } from "../model/media-info";
 import { AppError } from "./error";
 
 export function padZero(n: number, digits: number): string {
@@ -50,4 +51,31 @@ export function formatFileSize(filesize: number): string {
     } else {
         return `${(filesize / (1 << 30)).toFixed(2)}GB`;
     }
+}
+
+export function parseMediaInfo(
+    contentType: ContentType,
+    imdbCodeFile: string,
+): MediaInfo {
+    switch (contentType) {
+        case ContentType.MOVIE:
+            return new MediaInfo({
+                contentType,
+                imdbCode: imdbCodeFile.replaceAll(".json", ""),
+            });
+        case ContentType.SERIES: {
+            const match = imdbCodeFile.match(/^(tt\d+):(\d+):(\d+)\.json$/);
+            if (match) {
+                return new MediaInfo({
+                    contentType,
+                    imdbCode: match[1],
+                    season: match[2],
+                    episode: match[3],
+                });
+            } else {
+                console.debug(`Path doesn't match ${imdbCodeFile}`);
+            }
+        }
+    }
+    throw new AppError(400, "invalid imdbCode");
 }

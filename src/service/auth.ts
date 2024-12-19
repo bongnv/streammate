@@ -1,5 +1,5 @@
 import { AppError } from "../common/error";
-import { Request, Response, NextFunction } from "express";
+import { Context, MiddlewareHandler, Next } from "hono";
 
 const X_PRINCIPAL_HEADER = "x-ms-client-principal-name";
 
@@ -12,38 +12,37 @@ export class AuthService {
         this.skipAuthentication = skipAuthentication;
     }
 
-    public validate(secret: string) {
-        if (!this.secretKeys.has(secret)) {
-            throw new AppError(403, "Invalid secret key");
-        }
+    public secretKeyAuthenticator(): MiddlewareHandler {
+        return async (ctx: Context, next: Next): Promise<void | Response> => {
+            const secretKey = ctx.req.param("secretKey");
+            if (!this.secretKeys.has(secretKey)) {
+                throw new AppError(403, "Invalid secret key");
+            }
+
+            await next();
+        };
     }
 
-    public authenticator(): (
-        req: Request,
-        res: Response,
-        next: NextFunction,
-    ) => void {
+    public authenticator(): MiddlewareHandler {
         return this.skipAuthentication
-            ? (_req, _res, next) => {
-                  next();
+            ? async (ctx: Context, next: Next): Promise<void> => {
+                  await next();
               }
-            : (req, res, next) => {
+            : async (ctx: Context, next: Next): Promise<void | Response> => {
                   if (
-                      !req.header(X_PRINCIPAL_HEADER) &&
+                      !ctx.req.header(X_PRINCIPAL_HEADER) &&
                       !this.skipAuthentication
                   ) {
-                      console.info("Request headers", req.headers);
-                      res.redirect(
-                          `/.auth/login/aad?post_login_redirect_uri=${req.originalUrl}`,
+                      return ctx.redirect(
+                          `/.auth/login/aad?post_login_redirect_uri=${ctx.req.path}`,
                       );
-                      return;
                   }
 
                   console.info(
                       `Request is authenticated with`,
-                      req.header(X_PRINCIPAL_HEADER),
+                      ctx.req.header(X_PRINCIPAL_HEADER),
                   );
-                  next();
+                  await next();
               };
     }
 }
