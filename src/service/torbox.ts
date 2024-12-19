@@ -91,11 +91,18 @@ export class TorBoxService implements DebridService, TorrentSearchProvider {
     ): Promise<StreamInfo[]> {
         const cachedFiles = await this.getCachedFiles(torrents);
         console.debug(`Found ${cachedFiles.size} cached torrents`);
-        return torrents
-            .map((torrent) =>
-                this.buildStream(torrent, cachedFiles.get(torrent.hash) || []),
-            )
-            .filter((torrent) => !!torrent);
+        const streams: StreamInfo[] = [];
+        for (const torrent of torrents) {
+            const stream = await this.buildStream(
+                torrent,
+                cachedFiles.get(torrent.hash) || [],
+            );
+
+            if (stream) {
+                streams.push(stream);
+            }
+        }
+        return streams;
     }
 
     private async getCachedTorrents(): Promise<TorBoxTorrent[]> {
@@ -131,7 +138,20 @@ export class TorBoxService implements DebridService, TorrentSearchProvider {
             throw new Error("Unexpected response from TorBox");
         }
 
-        return response.data.data;
+        const torrents: TorBoxTorrent[] = response.data.data;
+
+        for (const torrent of torrents) {
+            if (torrent.download_finished && !torrent.download_present) {
+                console.info(
+                    `Got invalid torrent ${torrent.hash}, deleting it.`,
+                );
+                this.deleteTorrent(torrent);
+            }
+        }
+
+        return torrents.filter(
+            (torrent) => !torrent.download_finished || torrent.download_present,
+        );
     }
 
     private async getExistingTorrent(
@@ -140,9 +160,7 @@ export class TorBoxService implements DebridService, TorrentSearchProvider {
         const torrents = await this.getCachedTorrents();
 
         for (const torrent of torrents) {
-            if (torrent.download_finished && !torrent.download_present) {
-                this.deleteTorrent(torrent);
-            } else if (torrent.hash.toLowerCase() == hash) {
+            if (torrent.hash.toLowerCase() == hash) {
                 if (!torrent.download_finished) {
                     console.debug(
                         `Found torrent which is downloading, so try to get a fresh update.`,
@@ -173,7 +191,6 @@ export class TorBoxService implements DebridService, TorrentSearchProvider {
             console.debug(
                 `Delete ${torrent.id}, ${torrent.hash} because it's inactive`,
             );
-            this.invalidateCachedTorrents();
             const response = await this.torBoxClient.post(
                 "/torrents/controltorrent",
                 {
@@ -189,7 +206,7 @@ export class TorBoxService implements DebridService, TorrentSearchProvider {
                 );
             }
         } catch (err) {
-            console.debug(
+            console.info(
                 `Unable to delete file ${torrent.id}, ${torrent.hash}`,
                 err,
             );
@@ -254,7 +271,8 @@ export class TorBoxService implements DebridService, TorrentSearchProvider {
             console.info(
                 `Torrent ${torrent.hash} is not available for downloading`,
             );
-            this.deleteTorrent(torrent);
+            await this.deleteTorrent(torrent);
+            this.invalidateCachedTorrents();
             throw new Error("Torrent isn't ready for downloading");
         }
 
@@ -340,13 +358,14 @@ export class TorBoxService implements DebridService, TorrentSearchProvider {
         return cachedFiles;
     }
 
-    private buildStream(
+    private async buildStream(
         torrent: EnrichedTorrent,
         cachedFiles: CachedFile[],
-    ): StreamInfo | undefined {
+    ): Promise<StreamInfo | undefined> {
         if (cachedFiles.length == 0) {
             return {
                 ...torrent,
+                isDownloaded: false,
             };
         }
 
@@ -391,7 +410,21 @@ export class TorBoxService implements DebridService, TorrentSearchProvider {
                 ),
             },
             cachedFile: cachedFile,
+            isDownloaded: await this.isDownloaded(torrent.hash),
         };
+    }
+
+    private async isDownloaded(hash: string): Promise<boolean> {
+        const torrents = await this.getCachedTorrents();
+        for (const torrent of torrents) {
+            if (torrent.hash == hash) {
+                console.debug(`${hash} is downloaded`);
+                return true;
+            }
+        }
+
+        console.debug(`${hash} is not downloaded`);
+        return false;
     }
 
     private findCachedMediaFile({

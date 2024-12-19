@@ -69,6 +69,7 @@ export function filterTorrents(torrents: EnrichedTorrent[]): EnrichedTorrent[] {
 export function compareStream(first: StreamInfo, second: StreamInfo): number {
     return (
         compareBool(!!second.cachedFile, !!first.cachedFile) ||
+        compareBool(!!second.isDownloaded, !!first.isDownloaded) ||
         compareMetadata(first.metadata, second.metadata) ||
         compareSeries(first, second) ||
         (first.cachedFile

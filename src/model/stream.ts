@@ -8,4 +8,5 @@ export type CachedFile = {
 
 export type StreamInfo = EnrichedTorrent & {
     cachedFile?: CachedFile;
+    isDownloaded: boolean;
 };
