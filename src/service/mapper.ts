@@ -71,7 +71,8 @@ function toBehaviorHints(stream: StreamInfo): StreamBehaviorHints | undefined {
 function toStreamName(stream: StreamInfo): string {
     const videoColorText = getColorName(stream.metadata.color);
     const resolutionText = getResolutionName(stream.metadata.resolution);
-    return `[${stream.cachedFile ? "⚡" : "⌛"}]${resolutionText ? " " + resolutionText : ""}${videoColorText ? " " + videoColorText : ""}`;
+    const icon = stream.isDownloaded ? "⭐" : stream.cachedFile ? "⚡" : "⌛";
+    return `[${icon}]${resolutionText ? " " + resolutionText : ""}${videoColorText ? " " + videoColorText : ""}`;
 }
 
 function getResolutionName(resolution: number): string | undefined {
