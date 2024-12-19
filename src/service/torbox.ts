@@ -128,30 +128,40 @@ export class TorBoxService implements DebridService, TorrentSearchProvider {
     }
 
     private async getMyTorrents(): Promise<TorBoxTorrent[]> {
-        const response = await this.torBoxClient.get("/torrents/mylist", {
-            params: {
-                limit: 200,
-            },
-        });
-        if (!response.data.success) {
-            console.info("Unable to fetch torrents:", response.data);
-            throw new Error("Unexpected response from TorBox");
-        }
-
-        const torrents: TorBoxTorrent[] = response.data.data;
-
-        for (const torrent of torrents) {
-            if (torrent.download_finished && !torrent.download_present) {
-                console.info(
-                    `Got invalid torrent ${torrent.hash}, deleting it.`,
-                );
-                this.deleteTorrent(torrent);
+        const torrents: TorBoxTorrent[] = [];
+        const limit = 200;
+        let offset = 0;
+        while (true) {
+            const response = await this.torBoxClient.get("/torrents/mylist", {
+                params: {
+                    limit,
+                    bypass_cache: true,
+                    offset,
+                },
+            });
+            if (!response.data.success) {
+                console.info("Unable to fetch torrents:", response.data);
+                throw new Error("Unexpected response from TorBox");
             }
+
+            for (const torrent of response.data.data as TorBoxTorrent[]) {
+                if (torrent.download_finished && !torrent.download_present) {
+                    console.info(
+                        `Got invalid torrent ${torrent.hash}, deleting it.`,
+                    );
+                    this.deleteTorrent(torrent);
+                } else {
+                    torrents.push(torrent);
+                }
+            }
+
+            if (response.data.data.length < limit) {
+                break;
+            }
+            offset += limit;
         }
 
-        return torrents.filter(
-            (torrent) => !torrent.download_finished || torrent.download_present,
-        );
+        return torrents;
     }
 
     private async getExistingTorrent(
