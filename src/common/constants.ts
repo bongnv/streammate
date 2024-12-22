@@ -24,9 +24,9 @@ export const TORBOX_REQUEST_TIMEOUT = 10000; // 10s
 const STATIC_HOST = "https://torrentio.strem.fun/videos/";
 export const DOWNLOADING_ERROR_URL = STATIC_HOST + "downloading_v2.mp4";
 export const SYSTEM_ERROR_URL = STATIC_HOST + "failed_unexpected_v2.mp4";
-export const STREAMS_CACHE_DURATION = 4 * 60 * 60 * 1000; // 4 hours
-export const STREAMS_CACHE_STALE_DURATION = 7 * 24 * 60 * 60 * 1000; // 1 week
-export const DOWNLOAD_LINK_CACHE_DURATION = 24 * 60 * 60 * 1000; // 1 day
+export const STREAMS_CACHE_DURATION = 4 * 60 * 60; // 4 hours
+export const STREAMS_CACHE_STALE_DURATION = 7 * 24 * 60 * 60; // 1 week
+export const DOWNLOAD_LINK_CACHE_DURATION = 24 * 60 * 60; // 1 day
 export const STREAMS_CACHE_CONTROL = `public, max-age=${STREAMS_CACHE_DURATION}, stale-if-error=${STREAMS_CACHE_STALE_DURATION}`;
 export const DOWNLOAD_LINK_CACHE_CONTROL = `public, max-age=${DOWNLOAD_LINK_CACHE_DURATION}`;
 export const CLIENT_USER_AGENT =
