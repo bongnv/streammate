@@ -16,6 +16,7 @@ export type StreamItem = {
 
 export type GetStreamsResponse = {
     streams: StreamItem[];
+    shouldCache: boolean;
 };
 
 export interface DebridService {

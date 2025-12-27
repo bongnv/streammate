@@ -57,14 +57,20 @@ export class AddonService {
         mediaInfo: MediaInfo,
     ): Promise<GetStreamsResponse> {
         console.debug("mediaInfo: ", mediaInfo);
-        const candidates = filterTorrents(
-            await this.fetchCandidates(mediaInfo),
-        );
-        console.debug(`Got ${candidates.length} candidates`);
-        const streams = (await this.debridService.buildStreams(candidates))
+        const { candidates, isDataFresh } =
+            await this.fetchCandidates(mediaInfo);
+
+        const filteredCandidates = filterTorrents(candidates);
+        console.debug(`Got ${filteredCandidates.length} candidates`);
+        const streams = (
+            await this.debridService.buildStreams(filteredCandidates)
+        )
             .filter((stream) => isMetadataOk(stream))
             .sort(compareStream);
-        return toGetStreamsResponse(appBaseUrl, streams);
+
+        // Only cache if there are results AND data is fresh
+        const shouldCache = streams.length > 0 && isDataFresh;
+        return toGetStreamsResponse(appBaseUrl, streams, shouldCache);
     }
 
     public async getDownloadLink({
@@ -81,7 +87,7 @@ export class AddonService {
 
     private async fetchCandidates(
         mediaInfo: MediaInfo,
-    ): Promise<EnrichedTorrent[]> {
+    ): Promise<{ candidates: EnrichedTorrent[]; isDataFresh: boolean }> {
         const indexedTorrentsPromise = this.indexService.getIndexedTorrents(
             mediaInfo.imdbId,
         );
@@ -98,18 +104,27 @@ export class AddonService {
             const torrents = await this.torrentService.fetchTorrents(mediaInfo);
             const indexedTorrents = await indexedTorrentsPromise;
             this.indexService.indexTorrents(torrents, indexedTorrents);
-            return [
-                ...torrents,
-                ...this.indexedToEnrichedTorrents(indexedTorrents, mediaInfo),
-            ];
+            return {
+                candidates: [
+                    ...torrents,
+                    ...this.indexedToEnrichedTorrents(
+                        indexedTorrents,
+                        mediaInfo,
+                    ),
+                ],
+                isDataFresh: false,
+            };
         }
 
         if (lastIndexedAt > freshCutOff) {
             console.debug(`Indexed data is still new: ${lastIndexedAt}`);
-            return this.indexedToEnrichedTorrents(
-                await indexedTorrentsPromise,
-                mediaInfo,
-            );
+            return {
+                candidates: this.indexedToEnrichedTorrents(
+                    await indexedTorrentsPromise,
+                    mediaInfo,
+                ),
+                isDataFresh: true,
+            };
         }
 
         console.debug(`index torrents async`);
@@ -120,7 +135,13 @@ export class AddonService {
         fetchTorrentsPromise.then((torrents) => {
             this.indexService.indexTorrents(torrents, indexedTorrents);
         });
-        return this.indexedToEnrichedTorrents(indexedTorrents, mediaInfo);
+        return {
+            candidates: this.indexedToEnrichedTorrents(
+                indexedTorrents,
+                mediaInfo,
+            ),
+            isDataFresh: false,
+        };
     }
 
     private indexedToEnrichedTorrents(

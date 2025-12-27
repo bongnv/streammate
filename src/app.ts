@@ -134,7 +134,7 @@ app.get(
             `${appBaseUrl}/${secretKey}`,
             parseMediaInfo(contentType as ContentType, imdbCodeFile),
         );
-        if (streamsResponse.streams.length > 0) {
+        if (streamsResponse.shouldCache) {
             ctx.header(CACHE_CONTROL_HEADER, STREAMS_CACHE_CONTROL);
         }
         return ctx.json(streamsResponse);

@@ -18,9 +18,11 @@ import { formatFileSize } from "../common/utils";
 export function toGetStreamsResponse(
     baseUrl: string,
     streams: StreamInfo[],
+    shouldCache: boolean,
 ): GetStreamsResponse {
     return {
         streams: streams.map((stream) => toStreamResponseItem(baseUrl, stream)),
+        shouldCache,
     };
 }
 
