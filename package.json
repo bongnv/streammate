@@ -11,11 +11,11 @@
     },
     "devDependencies": {
         "@eslint/js": "^9.16.0",
-        "@tsconfig/node20": "^20.1.4",
+        "@tsconfig/node24": "^24.0.3",
         "@types/cheerio": "^0.22.35",
         "@types/ejs": "^3.1.5",
         "@types/jest": "^29.5.14",
-        "@types/node": "^20.10.2",
+        "@types/node": "^24.0.0",
         "dotenv-cli": "^7.4.4",
         "eslint": "^9.16.0",
         "eslint-config-prettier": "^9.1.0",
