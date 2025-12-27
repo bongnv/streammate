@@ -98,12 +98,16 @@ export class AddonService {
             new Date().getTime() - INDEX_FRESH_DURATION,
         );
 
+        // First load - no previous index exists, fetch fresh torrents and trigger async indexing
         if (!lastIndexedAt) {
-            console.debug(`Load all torrents and index`);
-            this.indexService.markIndexed(mediaInfo.imdbId);
+            console.debug(
+                `First load for ${mediaInfo.imdbId} - fetching torrents and scheduling async indexing`,
+            );
             const torrents = await this.torrentService.fetchTorrents(mediaInfo);
             const indexedTorrents = await indexedTorrentsPromise;
-            this.indexService.indexTorrents(torrents, indexedTorrents);
+
+            this.scheduleAsyncIndexing(mediaInfo, indexedTorrents, torrents);
+
             return {
                 candidates: [
                     ...torrents,
@@ -116,8 +120,9 @@ export class AddonService {
             };
         }
 
+        // Fresh data - index is recent enough, use cached torrents
         if (lastIndexedAt > freshCutOff) {
-            console.debug(`Indexed data is still new: ${lastIndexedAt}`);
+            console.debug(`Indexed data is still fresh: ${lastIndexedAt}`);
             return {
                 candidates: this.indexedToEnrichedTorrents(
                     await indexedTorrentsPromise,
@@ -127,14 +132,12 @@ export class AddonService {
             };
         }
 
-        console.debug(`index torrents async`);
-        this.indexService.markIndexed(mediaInfo.imdbId);
-        const fetchTorrentsPromise =
-            this.torrentService.fetchTorrents(mediaInfo);
+        // Stale data - index is outdated, refresh in background
+        console.debug(
+            `Stale index for ${mediaInfo.imdbId} - scheduling async refresh`,
+        );
         const indexedTorrents = await indexedTorrentsPromise;
-        fetchTorrentsPromise.then((torrents) => {
-            this.indexService.indexTorrents(torrents, indexedTorrents);
-        });
+        this.scheduleAsyncIndexing(mediaInfo, indexedTorrents);
         return {
             candidates: this.indexedToEnrichedTorrents(
                 indexedTorrents,
@@ -142,6 +145,40 @@ export class AddonService {
             ),
             isDataFresh: false,
         };
+    }
+
+    /**
+     * Schedules asynchronous indexing of torrents in the background.
+     * Marks the content as indexed, fetches fresh torrents (if not provided),
+     * and updates the index without blocking the response to the user.
+     */
+    private scheduleAsyncIndexing(
+        mediaInfo: MediaInfo,
+        indexedTorrents: IndexedTorrent[],
+        torrents?: EnrichedTorrent[],
+    ): void {
+        (async () => {
+            await this.indexService.markIndexed(mediaInfo.imdbId);
+
+            // If torrents are already fetched, use them; otherwise fetch them
+            const fetchedTorrents = torrents
+                ? torrents
+                : await this.torrentService.fetchTorrents(mediaInfo);
+
+            console.debug(
+                `Async indexing completed for ${mediaInfo.imdbId}: ${fetchedTorrents.length} torrents fetched`,
+            );
+
+            await this.indexService.indexTorrents(
+                fetchedTorrents,
+                indexedTorrents,
+            );
+        })().catch((error) => {
+            console.error(
+                `Failed to index torrents for ${mediaInfo.imdbId}:`,
+                error,
+            );
+        });
     }
 
     private indexedToEnrichedTorrents(
