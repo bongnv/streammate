@@ -30,21 +30,46 @@ export class MetaSearchProvider implements TorrentProvider {
     ): Promise<EnrichedTorrent[]> {
         const metaInfo = await this.fetchMetaInfo(mediaInfo);
         console.debug("Found metaInfo:", metaInfo);
-        const searchPromises = this.searchProviders.map((searchProvider) =>
-            searchProvider.searchTorrents(metaInfo),
+        const searchPromises = this.searchProviders.map(
+            (searchProvider, index) =>
+                searchProvider
+                    .searchTorrents(metaInfo)
+                    .then((torrents) => ({
+                        searchProvider,
+                        index,
+                        torrents,
+                        success: true as const,
+                    }))
+                    .catch((error) => ({
+                        searchProvider,
+                        index,
+                        error,
+                        success: false as const,
+                    })),
         );
-        const allTorrents: Torrent[] = (
-            await Promise.allSettled(searchPromises)
-        )
-            .map((result) => {
-                if (result.status == "fulfilled") {
-                    return result.value;
-                }
 
-                console.info(`Failed to search torrents: ${result.reason}`);
-                return [];
-            })
-            .flat();
+        const results = await Promise.all(searchPromises);
+        const allTorrents: Torrent[] = results.flatMap((result) => {
+            if (result.success) {
+                return result.torrents;
+            }
+
+            const providerName =
+                result.searchProvider.constructor.name ||
+                `SearchProvider ${result.index}`;
+            console.error(
+                `Failed to search torrents from ${providerName} (${mediaInfo.imdbCode}, ${metaInfo.name}):`,
+                result.error?.message || result.error,
+            );
+            if (result.error?.stack) {
+                console.debug(
+                    `${providerName} stack trace:`,
+                    result.error.stack,
+                );
+            }
+            return [];
+        });
+
         return allTorrents
             .map((torrent) => ({
                 ...torrent,

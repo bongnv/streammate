@@ -13,19 +13,44 @@ export class TorrentService {
     public async fetchTorrents(
         mediaInfo: MediaInfo,
     ): Promise<EnrichedTorrent[]> {
-        const allPromises = this.providers.map((provider) =>
-            provider.fetchTorrents(mediaInfo),
+        const allPromises = this.providers.map((provider, index) =>
+            provider
+                .fetchTorrents(mediaInfo)
+                .then((torrents) => ({
+                    provider,
+                    index,
+                    torrents,
+                    success: true as const,
+                }))
+                .catch((error) => ({
+                    provider,
+                    index,
+                    error,
+                    success: false as const,
+                })),
         );
-        const allTorrents = (await Promise.allSettled(allPromises))
-            .map((result) => {
-                if (result.status == "fulfilled") {
-                    return result.value;
-                }
 
-                console.info(`Failed to load torrents: ${result.reason}`);
-                return [];
-            })
-            .flat();
+        const results = await Promise.all(allPromises);
+        const allTorrents = results.flatMap((result) => {
+            if (result.success) {
+                return result.torrents;
+            }
+
+            const providerName =
+                result.provider.constructor.name || `Provider ${result.index}`;
+            console.error(
+                `Failed to load torrents from ${providerName} (${mediaInfo.imdbCode}):`,
+                result.error?.message || result.error,
+            );
+            if (result.error?.stack) {
+                console.debug(
+                    `${providerName} stack trace:`,
+                    result.error.stack,
+                );
+            }
+            return [];
+        });
+
         return this.mergeTorrents(allTorrents).filter((torrent) =>
             this.isTorrentOk(torrent),
         );
