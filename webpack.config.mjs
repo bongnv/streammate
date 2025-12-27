@@ -7,17 +7,6 @@ const __dirname = path.dirname(__filename); // get the name of the directory
 const OUTPUT_FILE_NAME = "app.bundle.js";
 const OUTPUT_DIR = path.resolve(__dirname, "dist");
 
-const externalModules = [
-    "@aws-sdk/credential-providers",
-    "@mongodb-js/zstd",
-    "gcp-metadata",
-    "kerberos",
-    "mongodb-client-encryption",
-    "snappy",
-    "socks",
-    "aws4",
-];
-
 export default {
     entry: "./src/index.ts",
     module: {
@@ -41,7 +30,7 @@ export default {
     },
     target: "node24",
     externalsType: "commonjs",
-    externals: externalModules,
+    externalsPresets: { node: true },
     plugins: [
         {
             apply: (compiler) => {
