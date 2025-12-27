@@ -39,7 +39,7 @@ export default {
             type: "commonjs",
         },
     },
-    target: "node20",
+    target: "node24",
     externalsType: "commonjs",
     externals: externalModules,
     plugins: [
