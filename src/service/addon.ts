@@ -149,8 +149,8 @@ export class AddonService {
 
     /**
      * Schedules asynchronous indexing of torrents in the background.
-     * Marks the content as indexed, fetches fresh torrents (if not provided),
-     * and updates the index without blocking the response to the user.
+     * Fetches fresh torrents (if not provided), updates the index, and marks as indexed
+     * when complete. Safe for concurrent runs - MongoDB upserts handle race conditions.
      */
     private scheduleAsyncIndexing(
         mediaInfo: MediaInfo,
@@ -158,21 +158,24 @@ export class AddonService {
         torrents?: EnrichedTorrent[],
     ): void {
         (async () => {
-            await this.indexService.markIndexed(mediaInfo.imdbId);
-
             // If torrents are already fetched, use them; otherwise fetch them
             const fetchedTorrents = torrents
                 ? torrents
                 : await this.torrentService.fetchTorrents(mediaInfo);
 
             console.debug(
-                `Async indexing completed for ${mediaInfo.imdbId}: ${fetchedTorrents.length} torrents fetched`,
+                `Async indexing for ${mediaInfo.imdbId}: fetched ${fetchedTorrents.length} torrents`,
             );
 
             await this.indexService.indexTorrents(
                 fetchedTorrents,
                 indexedTorrents,
             );
+
+            // Mark as indexed AFTER indexing completes to prevent race conditions
+            await this.indexService.markIndexed(mediaInfo.imdbId);
+
+            console.debug(`Completed indexing for ${mediaInfo.imdbId}`);
         })().catch((error) => {
             console.error(
                 `Failed to index torrents for ${mediaInfo.imdbId}:`,

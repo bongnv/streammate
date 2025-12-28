@@ -490,7 +490,7 @@ describe("AddonService", () => {
     });
 
     describe("async indexing sequencing", () => {
-        test("should wait for markIndexed before fetching torrents in stale scenario", async () => {
+        test("should complete indexing before marking as indexed in stale scenario", async () => {
             const mediaInfo = mockMediaInfo();
             const staleDate = new Date(
                 Date.now() - INDEX_FRESH_DURATION - 1000,
@@ -517,13 +517,13 @@ describe("AddonService", () => {
             await new Promise((resolve) => setTimeout(resolve, 50));
 
             expect(callOrder).toEqual([
-                "markIndexed",
                 "fetchTorrents",
                 "indexTorrents",
+                "markIndexed",
             ]);
         });
 
-        test("should wait for markIndexed before indexing in first load scenario", async () => {
+        test("should complete indexing before marking as indexed in first load scenario", async () => {
             const mediaInfo = mockMediaInfo();
             const callOrder: string[] = [];
             const freshTorrents = [
@@ -553,7 +553,7 @@ describe("AddonService", () => {
             // Wait for async operations
             await new Promise((resolve) => setTimeout(resolve, 50));
 
-            expect(callOrder).toEqual(["markIndexed", "indexTorrents"]);
+            expect(callOrder).toEqual(["indexTorrents", "markIndexed"]);
         });
     });
 });
