@@ -10,6 +10,7 @@ import {
 } from "../common/constants";
 import { TorrentService } from "./torrent-service";
 import { parseMetadata } from "./torrent-parser";
+import { IndexingQueue, IndexingJob } from "./indexing-queue";
 
 type UpsertTorrentOperation = {
     updateOne: {
@@ -53,6 +54,7 @@ type IndexTorrentOperation =
 export class IndexService {
     private readonly connectPromise: Promise<void>;
     private readonly torrentService: TorrentService;
+    private readonly indexingQueue: IndexingQueue;
 
     private connected: boolean = false;
     private indexedImdbCollection: Collection<IndexedImdb> | undefined;
@@ -68,7 +70,46 @@ export class IndexService {
         torrentService: TorrentService;
     }) {
         this.torrentService = torrentService;
+        this.indexingQueue = new IndexingQueue();
         this.connectPromise = this.connect({ dbConnStr, dbName });
+        this.setupQueueHandler();
+    }
+
+    /**
+     * Sets up the queue handler to process indexing jobs.
+     * This handler will be called for each job in the queue.
+     */
+    private setupQueueHandler(): void {
+        this.indexingQueue.onJob(async (job: IndexingJob) => {
+            console.debug(`Queue handler: Processing ${job.indexKey}`);
+
+            // Check if this job was already completed by another request
+            const lastIndexedAt = await this.getLastIndexedAt(job.indexKey);
+            if (lastIndexedAt) {
+                console.debug(
+                    `Job for ${job.indexKey} already indexed at ${lastIndexedAt}, skipping`,
+                );
+                return;
+            }
+
+            const fetchedTorrents = await this.fetchForIndexKey(
+                job.indexKey,
+                job.mediaInfo,
+            );
+
+            console.debug(
+                `Queue handler: Processing ${job.indexKey} with ${fetchedTorrents.length} torrents`,
+            );
+
+            await this.indexTorrents(fetchedTorrents, job.indexedTorrents);
+
+            // Mark as indexed AFTER indexing completes to prevent race conditions
+            await this.markIndexed(job.indexKey);
+
+            console.debug(
+                `Queue handler: Completed indexing for ${job.indexKey}`,
+            );
+        });
     }
 
     /**
@@ -128,67 +169,9 @@ export class IndexService {
         mediaInfo: MediaInfo,
     ): Promise<{ candidates: EnrichedTorrent[]; isDataFresh: boolean }> {
         const indexKey = this.getCompleteSeriesIndexKey(mediaInfo.imdbId);
-        const indexedTorrentsPromise = this.getIndexedTorrents(
-            mediaInfo.imdbId,
+        return this.getCandidatesForSearchType(indexKey, mediaInfo, () =>
+            this.torrentService.fetchMovieTorrents(mediaInfo),
         );
-        const lastIndexedAt = await this.getLastIndexedAt(indexKey);
-        const freshCutOff = new Date(
-            new Date().getTime() - INDEX_FRESH_DURATION,
-        );
-
-        // First load - no previous index exists, fetch fresh torrents and trigger async indexing
-        if (!lastIndexedAt) {
-            console.debug(
-                `First load for ${mediaInfo.imdbId} - fetching torrents and scheduling async indexing`,
-            );
-            const torrents =
-                await this.torrentService.fetchMovieTorrents(mediaInfo);
-            const indexedTorrents = await indexedTorrentsPromise;
-
-            this.scheduleAsyncIndexing(
-                indexKey,
-                mediaInfo,
-                indexedTorrents,
-                torrents,
-            );
-
-            return {
-                candidates: [
-                    ...torrents,
-                    ...this.indexedToEnrichedTorrents(
-                        indexedTorrents,
-                        mediaInfo,
-                    ),
-                ],
-                isDataFresh: false,
-            };
-        }
-
-        // Fresh data - index is recent enough, use cached torrents
-        if (lastIndexedAt > freshCutOff) {
-            console.debug(`Indexed data is still fresh: ${lastIndexedAt}`);
-            return {
-                candidates: this.indexedToEnrichedTorrents(
-                    await indexedTorrentsPromise,
-                    mediaInfo,
-                ),
-                isDataFresh: true,
-            };
-        }
-
-        // Stale data - index is outdated, refresh in background
-        console.debug(
-            `Stale index for ${mediaInfo.imdbId} - scheduling async refresh`,
-        );
-        const indexedTorrents = await indexedTorrentsPromise;
-        this.scheduleAsyncIndexing(indexKey, mediaInfo, indexedTorrents);
-        return {
-            candidates: this.indexedToEnrichedTorrents(
-                indexedTorrents,
-                mediaInfo,
-            ),
-            isDataFresh: false,
-        };
     }
 
     /**
@@ -275,7 +258,8 @@ export class IndexService {
     private async getCandidatesForSearchType(
         indexKey: string,
         mediaInfo: MediaInfo,
-        fetchFn: () => Promise<EnrichedTorrent[]>,
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+        _fetchFn: () => Promise<EnrichedTorrent[]>,
     ): Promise<{ candidates: EnrichedTorrent[]; isDataFresh: boolean }> {
         const indexedTorrentsPromise = this.getIndexedTorrents(
             mediaInfo.imdbId,
@@ -285,29 +269,26 @@ export class IndexService {
             new Date().getTime() - INDEX_FRESH_DURATION,
         );
 
-        // First load - no previous index exists, fetch fresh torrents and trigger async indexing
+        // First load - no previous index exists, queue indexing and wait for it
         if (!lastIndexedAt) {
-            console.debug(
-                `First load for ${indexKey} - fetching torrents and scheduling async indexing`,
-            );
-            const torrents = await fetchFn();
+            console.debug(`First load for ${indexKey} - queueing indexing job`);
             const indexedTorrents = await indexedTorrentsPromise;
 
-            this.scheduleAsyncIndexing(
-                indexKey,
-                mediaInfo,
-                indexedTorrents,
-                torrents,
+            this.scheduleAsyncIndexing(indexKey, mediaInfo, indexedTorrents);
+
+            // Wait for this specific indexing job to complete
+            await this.indexingQueue.waitForJob(indexKey);
+
+            // Fetch the newly indexed torrents
+            const freshIndexedTorrents = await this.getIndexedTorrents(
+                mediaInfo.imdbId,
             );
 
             return {
-                candidates: [
-                    ...torrents,
-                    ...this.indexedToEnrichedTorrents(
-                        indexedTorrents,
-                        mediaInfo,
-                    ),
-                ],
+                candidates: this.indexedToEnrichedTorrents(
+                    freshIndexedTorrents,
+                    mediaInfo,
+                ),
                 isDataFresh: false,
             };
         }
@@ -573,34 +554,25 @@ export class IndexService {
     }
 
     /**
-     * Schedules asynchronous indexing of torrents in the background.
-     * Fetches fresh torrents (if not provided), updates the index, and marks as indexed
-     * when complete. Safe for concurrent runs - MongoDB upserts handle race conditions.
+     * Schedules asynchronous indexing of torrents in the background using the indexing queue.
+     * The queue ensures:
+     * - Only one job per indexKey runs at a time
+     * - Duplicate jobs for the same indexKey are merged (latest data wins)
+     * - Proper sequencing and error handling
+     * - No race conditions during concurrent requests
      */
     private scheduleAsyncIndexing(
         indexKey: string,
         mediaInfo: MediaInfo,
         indexedTorrents: IndexedTorrent[],
-        torrents?: EnrichedTorrent[],
     ): void {
-        (async () => {
-            // If torrents are already fetched, use them; otherwise fetch them based on content type
-            const fetchedTorrents =
-                torrents || (await this.fetchForIndexKey(indexKey, mediaInfo));
+        const job: IndexingJob = {
+            indexKey,
+            mediaInfo,
+            indexedTorrents,
+        };
 
-            console.debug(
-                `Async indexing for ${indexKey}: fetched ${fetchedTorrents.length} torrents`,
-            );
-
-            await this.indexTorrents(fetchedTorrents, indexedTorrents);
-
-            // Mark as indexed AFTER indexing completes to prevent race conditions
-            await this.markIndexed(indexKey);
-
-            console.debug(`Completed indexing for ${indexKey}`);
-        })().catch((error) => {
-            console.error(`Failed to index torrents for ${indexKey}:`, error);
-        });
+        this.indexingQueue.enqueue(job);
     }
 
     /**
