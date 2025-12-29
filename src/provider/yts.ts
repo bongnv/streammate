@@ -4,9 +4,9 @@ import { REQUEST_TIMEOUT } from "../common/constants";
 import { EnrichedTorrent } from "../model/enriched-torrent";
 import { ContentType, MediaInfo } from "../model/media-info";
 import { parseMetadata } from "../service/torrent-parser";
-import { TorrentProvider } from "./types";
+import { MovieTorrentProvider } from "./types";
 
-export class YTSProvider implements TorrentProvider {
+export class YTSProvider implements MovieTorrentProvider {
     private readonly httpClient = axios.create({
         baseURL: "https://yts.mx/api/v2",
         timeout: REQUEST_TIMEOUT,
@@ -16,13 +16,9 @@ export class YTSProvider implements TorrentProvider {
         return "YTS";
     }
 
-    public async fetchTorrents(
+    public async fetchMovieTorrents(
         mediaInfo: MediaInfo,
     ): Promise<EnrichedTorrent[]> {
-        if (mediaInfo.contentType != ContentType.MOVIE) {
-            return [];
-        }
-
         const response = await this.httpClient.get(
             `/movie_details.json?imdb_id=${mediaInfo.imdbCode}`,
         );

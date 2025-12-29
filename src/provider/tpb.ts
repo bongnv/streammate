@@ -2,12 +2,17 @@ import axios from "axios";
 
 import { MediaInfo } from "../model/media-info";
 import { EnrichedTorrent } from "../model/enriched-torrent";
-import { TorrentProvider } from "./types";
+import {
+    MovieTorrentProvider,
+    CompleteSeriesTorrentProvider,
+} from "./types";
 import { REQUEST_TIMEOUT } from "../common/constants";
 import { safeParseInt } from "../common/utils";
 import { parseMetadata } from "../service/torrent-parser";
 
-export class TPBProvider implements TorrentProvider {
+export class TPBProvider
+    implements MovieTorrentProvider, CompleteSeriesTorrentProvider
+{
     private readonly tpbClient = axios.create({
         baseURL: "https://apibay.org",
         timeout: REQUEST_TIMEOUT,
@@ -17,7 +22,7 @@ export class TPBProvider implements TorrentProvider {
         return "TPB";
     }
 
-    public async fetchTorrents(
+    private async fetchAllTorrents(
         mediaInfo: MediaInfo,
     ): Promise<EnrichedTorrent[]> {
         const response = await this.tpbClient.get(
@@ -43,7 +48,23 @@ export class TPBProvider implements TorrentProvider {
                 metadata: parseMetadata(name),
             }),
         );
-        console.debug(`Found ${torrents.length} from TPB`);
         return torrents;
     }
+
+    public async fetchMovieTorrents(
+        mediaInfo: MediaInfo,
+    ): Promise<EnrichedTorrent[]> {
+        const torrents = await this.fetchAllTorrents(mediaInfo);
+        console.debug(`Found ${torrents.length} movies from TPB`);
+        return torrents;
+    }
+
+    public async fetchCompleteSeriesTorrents(
+        mediaInfo: MediaInfo,
+    ): Promise<EnrichedTorrent[]> {
+        const torrents = await this.fetchAllTorrents(mediaInfo);
+        console.debug(`Found ${torrents.length} torrents from TPB`);
+        return torrents;
+    }
+
 }

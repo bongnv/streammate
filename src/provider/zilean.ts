@@ -1,11 +1,16 @@
 import axios, { AxiosInstance } from "axios";
-import { TorrentProvider } from "./types";
+import {
+    MovieTorrentProvider,
+    CompleteSeriesTorrentProvider,
+} from "./types";
 import { EnrichedTorrent } from "../model/enriched-torrent";
 import { MediaInfo } from "../model/media-info";
 import { parseMetadata } from "../service/torrent-parser";
 import { REQUEST_TIMEOUT } from "../common/constants";
 
-export class ZileanProvider implements TorrentProvider {
+export class ZileanProvider
+    implements MovieTorrentProvider, CompleteSeriesTorrentProvider
+{
     private readonly zileanClient: AxiosInstance;
 
     constructor() {
@@ -19,7 +24,7 @@ export class ZileanProvider implements TorrentProvider {
         return "Zilean";
     }
 
-    public async fetchTorrents(
+    private async fetchAllTorrents(
         mediaInfo: MediaInfo,
     ): Promise<EnrichedTorrent[]> {
         const response = await this.zileanClient.get(
@@ -44,7 +49,23 @@ export class ZileanProvider implements TorrentProvider {
                 mediaInfo,
             }),
         );
-        console.debug(`Loaded ${torrents.length} from Zilean`);
         return torrents;
     }
+
+    public async fetchMovieTorrents(
+        mediaInfo: MediaInfo,
+    ): Promise<EnrichedTorrent[]> {
+        const torrents = await this.fetchAllTorrents(mediaInfo);
+        console.debug(`Loaded ${torrents.length} movies from Zilean`);
+        return torrents;
+    }
+
+    public async fetchCompleteSeriesTorrents(
+        mediaInfo: MediaInfo,
+    ): Promise<EnrichedTorrent[]> {
+        const torrents = await this.fetchAllTorrents(mediaInfo);
+        console.debug(`Loaded ${torrents.length} torrents from Zilean`);
+        return torrents;
+    }
+
 }

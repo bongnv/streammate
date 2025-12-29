@@ -1,7 +1,13 @@
 import axios, { AxiosInstance } from "axios";
 
 import { MediaInfo, MediaMetaInfo, ContentType } from "../model/media-info";
-import { TorrentProvider, TorrentSearchProvider } from "./types";
+import {
+    MovieTorrentProvider,
+    CompleteSeriesTorrentProvider,
+    SeasonPackTorrentProvider,
+    EpisodeTorrentProvider,
+    TorrentSearchProvider,
+} from "./types";
 import { EnrichedTorrent, Torrent } from "../model/enriched-torrent";
 import { parseMetadata } from "../service/torrent-parser";
 import { REQUEST_TIMEOUT } from "../common/constants";
@@ -13,7 +19,13 @@ function normalizeTitle(s: string): string {
         .toLowerCase();
 }
 
-export class MetaSearchProvider implements TorrentProvider {
+export class MetaSearchProvider
+    implements
+        MovieTorrentProvider,
+        CompleteSeriesTorrentProvider,
+        SeasonPackTorrentProvider,
+        EpisodeTorrentProvider
+{
     private readonly metaClient: AxiosInstance;
     private readonly searchProviders: TorrentSearchProvider[];
 
@@ -29,7 +41,7 @@ export class MetaSearchProvider implements TorrentProvider {
         return "MetaSearch";
     }
 
-    public async fetchTorrents(
+    private async fetchAllTorrents(
         mediaInfo: MediaInfo,
     ): Promise<EnrichedTorrent[]> {
         const metaInfo = await this.fetchMetaInfo(mediaInfo);
@@ -79,6 +91,38 @@ export class MetaSearchProvider implements TorrentProvider {
                 metadata: parseMetadata(torrent.name),
             }))
             .filter((torrent) => this.isTorrentOk(torrent, metaInfo));
+    }
+
+    public async fetchMovieTorrents(
+        mediaInfo: MediaInfo,
+    ): Promise<EnrichedTorrent[]> {
+        const torrents = await this.fetchAllTorrents(mediaInfo);
+        console.debug(`Found ${torrents.length} movies from MetaSearch`);
+        return torrents;
+    }
+
+    public async fetchCompleteSeriesTorrents(
+        mediaInfo: MediaInfo,
+    ): Promise<EnrichedTorrent[]> {
+        const torrents = await this.fetchAllTorrents(mediaInfo);
+        console.debug(`Found ${torrents.length} torrents from MetaSearch`);
+        return torrents;
+    }
+
+    public async fetchSeasonPackTorrents(
+        mediaInfo: MediaInfo,
+    ): Promise<EnrichedTorrent[]> {
+        const torrents = await this.fetchAllTorrents(mediaInfo);
+        console.debug(`Found ${torrents.length} torrents from MetaSearch`);
+        return torrents;
+    }
+
+    public async fetchEpisodeTorrents(
+        mediaInfo: MediaInfo,
+    ): Promise<EnrichedTorrent[]> {
+        const torrents = await this.fetchAllTorrents(mediaInfo);
+        console.debug(`Found ${torrents.length} torrents from MetaSearch`);
+        return torrents;
     }
 
     private isTorrentOk(

@@ -1,11 +1,16 @@
 import axios, { AxiosInstance } from "axios";
 import { EnrichedTorrent } from "../model/enriched-torrent";
 import { MediaInfo } from "../model/media-info";
-import { TorrentProvider } from "./types";
+import {
+    MovieTorrentProvider,
+    CompleteSeriesTorrentProvider,
+} from "./types";
 import { parseMetadata } from "../service/torrent-parser";
 import { REQUEST_TIMEOUT } from "../common/constants";
 
-export class TorBoxProvider implements TorrentProvider {
+export class TorBoxProvider
+    implements MovieTorrentProvider, CompleteSeriesTorrentProvider
+{
     private readonly torBoxClient: AxiosInstance;
 
     constructor(apiToken: string) {
@@ -22,7 +27,7 @@ export class TorBoxProvider implements TorrentProvider {
         return "TorBox";
     }
 
-    public async fetchTorrents(
+    private async fetchAllTorrents(
         mediaInfo: MediaInfo,
     ): Promise<EnrichedTorrent[]> {
         const response = await this.torBoxClient.get(
@@ -49,7 +54,23 @@ export class TorBoxProvider implements TorrentProvider {
                 mediaInfo,
             }),
         );
-        console.debug(`Loaded ${torrents.length} from TorBox`);
         return torrents;
     }
+
+    public async fetchMovieTorrents(
+        mediaInfo: MediaInfo,
+    ): Promise<EnrichedTorrent[]> {
+        const torrents = await this.fetchAllTorrents(mediaInfo);
+        console.debug(`Loaded ${torrents.length} movies from TorBox`);
+        return torrents;
+    }
+
+    public async fetchCompleteSeriesTorrents(
+        mediaInfo: MediaInfo,
+    ): Promise<EnrichedTorrent[]> {
+        const torrents = await this.fetchAllTorrents(mediaInfo);
+        console.debug(`Loaded ${torrents.length} torrents from TorBox`);
+        return torrents;
+    }
+
 }

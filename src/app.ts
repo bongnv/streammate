@@ -11,7 +11,7 @@ import { TorrentService } from "./service/torrent-service";
 import { MetaSearchProvider } from "./provider/meta-search";
 import { TorBoxProvider } from "./provider/torbox";
 import { ZileanProvider } from "./provider/zilean";
-import { TorrentProvider, TorrentSearchProvider } from "./provider/types";
+import { TorrentSearchProvider } from "./provider/types";
 import { TPBSearch } from "./provider/tpb-search";
 import {
     keywordByEpisode,
@@ -52,15 +52,43 @@ const searchProviders: TorrentSearchProvider[] = [
     torBoxService,
 ];
 const metaSearchProvider = new MetaSearchProvider(searchProviders);
-const providers: TorrentProvider[] = [
-    new TorBoxProvider(process.env.TORBOX_API_TOKEN || ""),
-    new ZileanProvider(),
-    new TorrentioProvider(),
-    new TPBProvider(),
-    new YTSProvider(),
+
+// Initialize providers once
+const torBoxProvider = new TorBoxProvider(process.env.TORBOX_API_TOKEN || "");
+const zileanProvider = new ZileanProvider();
+const torrentioProvider = new TorrentioProvider();
+const ytsProvider = new YTSProvider();
+const tpbProvider = new TPBProvider();
+
+// Movie providers
+const movieProviders = [
+    torBoxProvider,
+    zileanProvider,
+    torrentioProvider,
+    ytsProvider,
     metaSearchProvider,
 ];
-const torrentService = new TorrentService(providers);
+
+// Complete series providers
+const completeSeriesProviders = [
+    torBoxProvider,
+    zileanProvider,
+    tpbProvider,
+    metaSearchProvider,
+];
+
+// Season pack providers
+const seasonPackProviders = [metaSearchProvider];
+
+// Episode providers
+const episodeProviders = [torrentioProvider, metaSearchProvider];
+
+const torrentService = new TorrentService(
+    movieProviders,
+    completeSeriesProviders,
+    seasonPackProviders,
+    episodeProviders,
+);
 const addonService = new AddonService({
     indexService,
     debridService: torBoxService,

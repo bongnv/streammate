@@ -1,8 +1,8 @@
 import axios, { AxiosInstance } from "axios";
 
 import { EnrichedTorrent } from "../model/enriched-torrent";
-import { ContentType, MediaInfo } from "../model/media-info";
-import { TorrentProvider } from "./types";
+import { MediaInfo } from "../model/media-info";
+import { MovieTorrentProvider, EpisodeTorrentProvider } from "./types";
 import { REQUEST_TIMEOUT } from "../common/constants";
 import { parseMetadata } from "../service/torrent-parser";
 import { parseBytes } from "../common/utils";
@@ -31,7 +31,9 @@ function parseTorrentioItem({
     };
 }
 
-export class TorrentioProvider implements TorrentProvider {
+export class TorrentioProvider
+    implements MovieTorrentProvider, EpisodeTorrentProvider
+{
     private readonly torrentioClient: AxiosInstance = axios.create({
         baseURL: "https://torrentio.strem.fun",
         timeout: REQUEST_TIMEOUT,
@@ -41,15 +43,11 @@ export class TorrentioProvider implements TorrentProvider {
         return "Torrentio";
     }
 
-    public async fetchTorrents(
+    public async fetchMovieTorrents(
         mediaInfo: MediaInfo,
     ): Promise<EnrichedTorrent[]> {
-        const movieToken =
-            mediaInfo.contentType == ContentType.MOVIE
-                ? `movie/${mediaInfo.imdbCode}`
-                : `series/${mediaInfo.imdbCode}:${mediaInfo.season}:${mediaInfo.episode}`;
         const response = await this.torrentioClient.get(
-            `/qualityfilter=threed,scr,cam/stream/${movieToken}.json`,
+            `/qualityfilter=threed,scr,cam/stream/movie/${mediaInfo.imdbCode}.json`,
         );
         const torrents = response.data.streams.map(
             (item: { infoHash: string; title: string }) =>
@@ -59,7 +57,25 @@ export class TorrentioProvider implements TorrentProvider {
                     mediaInfo: mediaInfo,
                 }),
         );
-        console.debug(`Found ${torrents.length} from Torrentio`);
+        console.debug(`Found ${torrents.length} movies from Torrentio`);
+        return torrents;
+    }
+
+    public async fetchEpisodeTorrents(
+        mediaInfo: MediaInfo,
+    ): Promise<EnrichedTorrent[]> {
+        const response = await this.torrentioClient.get(
+            `/qualityfilter=threed,scr,cam/stream/series/${mediaInfo.imdbCode}:${mediaInfo.season}:${mediaInfo.episode}.json`,
+        );
+        const torrents = response.data.streams.map(
+            (item: { infoHash: string; title: string }) =>
+                parseTorrentioItem({
+                    hash: item.infoHash,
+                    title: item.title,
+                    mediaInfo: mediaInfo,
+                }),
+        );
+        console.debug(`Found ${torrents.length} episodes from Torrentio`);
         return torrents;
     }
 }

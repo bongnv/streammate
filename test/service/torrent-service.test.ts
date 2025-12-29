@@ -1,11 +1,14 @@
-import { TorrentProvider } from "../../src/provider/types";
+import { MovieTorrentProvider } from "../../src/provider/types";
 import { TorrentService } from "../../src/service/torrent-service";
 import { EnrichedTorrent, VideoColor } from "../../src/model/enriched-torrent";
 import { mockEnrichedTorrent, mockMediaInfo } from "./test-utils";
 import { FILE_SIZE_MIN, SEEDS_MAX } from "../../src/common/constants";
 
-const mockProvider: TorrentProvider = {
-    async fetchTorrents(): Promise<EnrichedTorrent[]> {
+const mockMovieProvider: MovieTorrentProvider = {
+    getName(): string {
+        return "MockMovieProvider";
+    },
+    async fetchMovieTorrents(): Promise<EnrichedTorrent[]> {
         return [
             mockEnrichedTorrent({
                 name: "Mad Max Fury Road 2015 2160P",
@@ -30,7 +33,7 @@ const mockProvider: TorrentProvider = {
 describe("TorrentService", () => {
     describe("fetchTorrents", () => {
         test("should filter and merge torrents", async () => {
-            const torrentService = new TorrentService([mockProvider]);
+            const torrentService = new TorrentService([mockMovieProvider]);
             const torrents =
                 await torrentService.fetchTorrents(mockMediaInfo());
             expect(torrents).toHaveLength(1);
@@ -41,8 +44,11 @@ describe("TorrentService", () => {
         });
 
         test("should handle multiple providers", async () => {
-            const provider1: TorrentProvider = {
-                async fetchTorrents() {
+            const provider1: MovieTorrentProvider = {
+                getName(): string {
+                    return "Provider1";
+                },
+                async fetchMovieTorrents() {
                     return [
                         mockEnrichedTorrent({
                             hash: "hash1",
@@ -54,8 +60,11 @@ describe("TorrentService", () => {
                 },
             };
 
-            const provider2: TorrentProvider = {
-                async fetchTorrents() {
+            const provider2: MovieTorrentProvider = {
+                getName(): string {
+                    return "Provider2";
+                },
+                async fetchMovieTorrents() {
                     return [
                         mockEnrichedTorrent({
                             hash: "hash2",
@@ -77,8 +86,11 @@ describe("TorrentService", () => {
         });
 
         test("should handle provider errors gracefully", async () => {
-            const workingProvider: TorrentProvider = {
-                async fetchTorrents() {
+            const workingProvider: MovieTorrentProvider = {
+                getName(): string {
+                    return "WorkingProvider";
+                },
+                async fetchMovieTorrents() {
                     return [
                         mockEnrichedTorrent({
                             name: "Working Provider Movie 2023",
@@ -89,8 +101,11 @@ describe("TorrentService", () => {
                 },
             };
 
-            const failingProvider: TorrentProvider = {
-                async fetchTorrents() {
+            const failingProvider: MovieTorrentProvider = {
+                getName(): string {
+                    return "FailingProvider";
+                },
+                async fetchMovieTorrents() {
                     throw new Error("Network timeout");
                 },
             };
@@ -117,8 +132,11 @@ describe("TorrentService", () => {
         });
 
         test("should log provider name when provider fails", async () => {
-            class CustomProvider implements TorrentProvider {
-                async fetchTorrents(): Promise<EnrichedTorrent[]> {
+            class CustomProvider implements MovieTorrentProvider {
+                getName(): string {
+                    return "CustomProvider";
+                }
+                async fetchMovieTorrents(): Promise<EnrichedTorrent[]> {
                     throw new Error("Custom error");
                 }
             }
@@ -139,8 +157,11 @@ describe("TorrentService", () => {
         });
 
         test("should filter out torrents below minimum size", async () => {
-            const provider: TorrentProvider = {
-                async fetchTorrents() {
+            const provider: MovieTorrentProvider = {
+                getName(): string {
+                    return "SizeTestProvider";
+                },
+                async fetchMovieTorrents() {
                     return [
                         mockEnrichedTorrent({
                             hash: "small",
@@ -167,8 +188,11 @@ describe("TorrentService", () => {
         });
 
         test("should return empty array when all providers fail", async () => {
-            const failingProvider: TorrentProvider = {
-                async fetchTorrents() {
+            const failingProvider: MovieTorrentProvider = {
+                getName(): string {
+                    return "FailingProvider";
+                },
+                async fetchMovieTorrents() {
                     throw new Error("Connection failed");
                 },
             };
@@ -196,8 +220,11 @@ describe("TorrentService", () => {
 
     describe("mergeTorrents", () => {
         test("should merge torrents with same hash, taking max seeds and size", async () => {
-            const provider: TorrentProvider = {
-                async fetchTorrents() {
+            const provider: MovieTorrentProvider = {
+                getName(): string {
+                    return "MergeTestProvider";
+                },
+                async fetchMovieTorrents() {
                     return [
                         mockEnrichedTorrent({
                             hash: "samehash",
@@ -227,8 +254,11 @@ describe("TorrentService", () => {
         });
 
         test("should cap seeds at SEEDS_MAX when merging", async () => {
-            const provider: TorrentProvider = {
-                async fetchTorrents() {
+            const provider: MovieTorrentProvider = {
+                getName(): string {
+                    return "SeedsCapProvider";
+                },
+                async fetchMovieTorrents() {
                     return [
                         mockEnrichedTorrent({
                             hash: "samehash",
@@ -255,8 +285,11 @@ describe("TorrentService", () => {
         });
 
         test("should keep longer name when merging torrents", async () => {
-            const provider: TorrentProvider = {
-                async fetchTorrents() {
+            const provider: MovieTorrentProvider = {
+                getName(): string {
+                    return "LongerNameProvider";
+                },
+                async fetchMovieTorrents() {
                     return [
                         mockEnrichedTorrent({
                             hash: "samehash",
@@ -281,8 +314,11 @@ describe("TorrentService", () => {
         });
 
         test("should merge metadata from longer name", async () => {
-            const provider: TorrentProvider = {
-                async fetchTorrents() {
+            const provider: MovieTorrentProvider = {
+                getName(): string {
+                    return "MetadataProvider";
+                },
+                async fetchMovieTorrents() {
                     return [
                         mockEnrichedTorrent({
                             hash: "samehash",
@@ -310,8 +346,11 @@ describe("TorrentService", () => {
 
     describe("error handling", () => {
         test("should include IMDB code in error message", async () => {
-            const failingProvider: TorrentProvider = {
-                async fetchTorrents() {
+            const failingProvider: MovieTorrentProvider = {
+                getName(): string {
+                    return "FailingProvider";
+                },
+                async fetchMovieTorrents() {
                     throw new Error("Provider error");
                 },
             };
@@ -333,11 +372,14 @@ describe("TorrentService", () => {
         });
 
         test("should log stack trace at debug level", async () => {
-            const failingProvider: TorrentProvider = {
-                async fetchTorrents() {
+            const failingProvider: MovieTorrentProvider = {
+                getName(): string {
+                    return "FailingProvider";
+                },
+                async fetchMovieTorrents() {
                     const error = new Error("Provider error");
                     error.stack =
-                        "Error: Provider error\n    at failingProvider";
+                        "Error: Provider error\\n    at failingProvider";
                     throw error;
                 },
             };
