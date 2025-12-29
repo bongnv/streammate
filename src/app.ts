@@ -32,6 +32,11 @@ import { YTSProvider } from "./provider/yts";
 import { AdminService } from "./service/admin-service";
 import { StatusCode } from "hono/utils/http-status";
 import { parseMediaInfo } from "./common/utils";
+import { connectToDatabase } from "./service/db-initialization";
+import {
+    IndexedImdbRepository,
+    IndexedTorrentRepository,
+} from "./service/repository";
 
 const app = new Hono();
 
@@ -88,10 +93,15 @@ const torrentService = new TorrentService(
     seasonPackProviders,
     episodeProviders,
 );
+
+const dbPromise = connectToDatabase(
+    process.env.DB_CONN_STRING || "",
+    process.env.DB_NAME || "",
+);
 const indexService = new IndexService({
-    dbConnStr: process.env.DB_CONN_STRING || "",
-    dbName: process.env.DB_NAME || "",
     torrentService,
+    torrentRepository: new IndexedTorrentRepository(dbPromise),
+    imdbRepository: new IndexedImdbRepository(dbPromise),
 });
 const addonService = new AddonService({
     indexService,
