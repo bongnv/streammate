@@ -2,13 +2,11 @@ import axios from "axios";
 
 import { CLIENT_USER_AGENT, REQUEST_TIMEOUT } from "../common/constants";
 import { Torrent } from "../model/enriched-torrent";
-import { MediaMetaInfo } from "../model/media-info";
-import { keywordByNameAndYear, KeyworkStrategy } from "./keyword-generator";
+import { MediaInfo } from "../model/media-info";
 import { TorrentSearchProvider } from "./types";
 import { scrapeTorrents } from "./scrape-helper";
 
 export class TorrentZ9SearchProvider implements TorrentSearchProvider {
-    private readonly keywordGenerator: KeyworkStrategy;
     private readonly torrentZ9Client = axios.create({
         baseURL: "https://torrentz9.org",
         timeout: REQUEST_TIMEOUT,
@@ -17,30 +15,16 @@ export class TorrentZ9SearchProvider implements TorrentSearchProvider {
         },
     });
 
-    constructor(keywordGenerator: KeyworkStrategy = keywordByNameAndYear) {
-        this.keywordGenerator = keywordGenerator;
-    }
-
     public getName(): string {
-        return `TorrentZ9 (${this.keywordGenerator.name})`;
+        return "TorrentZ9";
     }
 
     public async searchTorrents(
-        mediaMetaInfo: MediaMetaInfo,
+        keyword: string,
+        _mediaInfo: MediaInfo,
     ): Promise<Torrent[]> {
-        if (
-            !this.keywordGenerator.isSupported(
-                mediaMetaInfo.mediaInfo.contentType,
-            )
-        ) {
-            console.debug(
-                `Skipped TorrentZ9 because ${mediaMetaInfo.mediaInfo.contentType}, ${this.keywordGenerator.name} is not supported`,
-            );
-            return [];
-        }
-
         const response = await this.torrentZ9Client.get(
-            `search?keyword=${this.keywordGenerator.generate(mediaMetaInfo)}`,
+            `search?keyword=${keyword}`,
         );
         const torrents = scrapeTorrents({
             rawDocument: response.data,
@@ -51,9 +35,7 @@ export class TorrentZ9SearchProvider implements TorrentSearchProvider {
             sizeSelector: "td:nth-of-type(2)",
         });
 
-        console.debug(
-            `Found ${torrents.length} from TorrentZ9, ${this.keywordGenerator.name}`,
-        );
+        console.debug(`Found ${torrents.length} from TorrentZ9`);
         return torrents;
     }
 }

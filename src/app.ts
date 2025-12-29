@@ -14,11 +14,6 @@ import { ZileanProvider } from "./provider/zilean";
 import { TorrentSearchProvider } from "./provider/types";
 import { TPBSearch } from "./provider/tpb-search";
 import {
-    keywordByEpisode,
-    keywordByNameOnly,
-    keywordBySeason,
-} from "./provider/keyword-generator";
-import {
     DOWNLOAD_LINK_CACHE_CONTROL,
     DOWNLOADING_ERROR_URL,
     STREAMS_CACHE_CONTROL,
@@ -42,15 +37,9 @@ const app = new Hono();
 // Initialize torbox service and search providers
 const torBoxService = new TorBoxService(process.env.TORBOX_API_TOKEN || "");
 const searchProviders: TorrentSearchProvider[] = [
-    new TPBSearch(keywordBySeason),
-    new TPBSearch(keywordByEpisode),
-    new TPBSearch(keywordByNameOnly),
-    new LimeSearchProvider(keywordByNameOnly),
-    new LimeSearchProvider(keywordBySeason),
-    new LimeSearchProvider(keywordByEpisode),
-    new TorrentZ9SearchProvider(keywordByNameOnly),
-    new TorrentZ9SearchProvider(keywordBySeason),
-    new TorrentZ9SearchProvider(keywordByEpisode),
+    new TPBSearch(),
+    new LimeSearchProvider(),
+    new TorrentZ9SearchProvider(),
     torBoxService,
 ];
 const metaSearchProvider = new MetaSearchProvider(searchProviders);

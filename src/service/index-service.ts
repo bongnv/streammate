@@ -251,7 +251,7 @@ export class IndexService {
     private async getCandidatesForSearchType(
         indexKey: string,
         mediaInfo: MediaInfo,
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+
         _fetchFn: () => Promise<EnrichedTorrent[]>,
     ): Promise<{ candidates: EnrichedTorrent[]; isDataFresh: boolean }> {
         const indexedTorrentsPromise = this.getIndexedTorrents(

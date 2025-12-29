@@ -16,5 +16,15 @@ export default tseslint.config(
                 ...globals.node,
             },
         },
+        rules: {
+            // Allow unused parameters that start with underscore (convention for intentionally unused params)
+            "@typescript-eslint/no-unused-vars": [
+                "error",
+                {
+                    argsIgnorePattern: "^_",
+                    varsIgnorePattern: "^_",
+                },
+            ],
+        },
     },
 );

@@ -11,6 +11,12 @@ import {
 import { EnrichedTorrent, Torrent } from "../model/enriched-torrent";
 import { parseMetadata } from "../service/torrent-parser";
 import { REQUEST_TIMEOUT } from "../common/constants";
+import {
+    keywordByNameAndYear,
+    keywordByNameOnly,
+    keywordBySeason,
+    keywordByEpisode,
+} from "./keyword-generator";
 
 function normalizeTitle(s: string): string {
     return s
@@ -43,25 +49,34 @@ export class MetaSearchProvider
 
     private async fetchAllTorrents(
         mediaInfo: MediaInfo,
+        keywordStrategies: Array<typeof keywordByNameAndYear>,
     ): Promise<EnrichedTorrent[]> {
         const metaInfo = await this.fetchMetaInfo(mediaInfo);
         console.debug("Found metaInfo:", metaInfo);
-        const searchPromises = this.searchProviders.map(
-            (searchProvider, index) =>
+
+        // Generate keywords using provided strategies
+        const keywords = keywordStrategies.map((strategy) =>
+            strategy.generate(metaInfo),
+        );
+
+        // Search with each provider using all keywords
+        const searchPromises = this.searchProviders.flatMap((searchProvider) =>
+            keywords.map((keyword) =>
                 searchProvider
-                    .searchTorrents(metaInfo)
+                    .searchTorrents(keyword, mediaInfo)
                     .then((torrents) => ({
                         searchProvider,
-                        index,
+                        keyword,
                         torrents,
                         success: true as const,
                     }))
                     .catch((error) => ({
                         searchProvider,
-                        index,
+                        keyword,
                         error,
                         success: false as const,
                     })),
+            ),
         );
 
         const results = await Promise.all(searchPromises);
@@ -72,7 +87,7 @@ export class MetaSearchProvider
 
             const providerName = result.searchProvider.getName();
             console.error(
-                `Failed to search torrents from ${providerName} (${mediaInfo.imdbCode}, ${metaInfo.name}):`,
+                `Failed to search torrents from ${providerName} with keyword "${result.keyword}" (${mediaInfo.imdbCode}, ${metaInfo.name}):`,
                 result.error?.message || result.error,
             );
             if (result.error?.stack) {
@@ -96,7 +111,10 @@ export class MetaSearchProvider
     public async fetchMovieTorrents(
         mediaInfo: MediaInfo,
     ): Promise<EnrichedTorrent[]> {
-        const torrents = await this.fetchAllTorrents(mediaInfo);
+        const torrents = await this.fetchAllTorrents(mediaInfo, [
+            keywordByNameAndYear,
+            keywordByNameOnly,
+        ]);
         console.debug(`Found ${torrents.length} movies from MetaSearch`);
         return torrents;
     }
@@ -104,24 +122,37 @@ export class MetaSearchProvider
     public async fetchCompleteSeriesTorrents(
         mediaInfo: MediaInfo,
     ): Promise<EnrichedTorrent[]> {
-        const torrents = await this.fetchAllTorrents(mediaInfo);
-        console.debug(`Found ${torrents.length} torrents from MetaSearch`);
+        const torrents = await this.fetchAllTorrents(mediaInfo, [
+            keywordByNameAndYear,
+            keywordByNameOnly,
+        ]);
+        console.debug(
+            `Found ${torrents.length} complete series torrents from MetaSearch`,
+        );
         return torrents;
     }
 
     public async fetchSeasonPackTorrents(
         mediaInfo: MediaInfo,
     ): Promise<EnrichedTorrent[]> {
-        const torrents = await this.fetchAllTorrents(mediaInfo);
-        console.debug(`Found ${torrents.length} torrents from MetaSearch`);
+        const torrents = await this.fetchAllTorrents(mediaInfo, [
+            keywordBySeason,
+        ]);
+        console.debug(
+            `Found ${torrents.length} season pack torrents from MetaSearch`,
+        );
         return torrents;
     }
 
     public async fetchEpisodeTorrents(
         mediaInfo: MediaInfo,
     ): Promise<EnrichedTorrent[]> {
-        const torrents = await this.fetchAllTorrents(mediaInfo);
-        console.debug(`Found ${torrents.length} torrents from MetaSearch`);
+        const torrents = await this.fetchAllTorrents(mediaInfo, [
+            keywordByEpisode,
+        ]);
+        console.debug(
+            `Found ${torrents.length} episode torrents from MetaSearch`,
+        );
         return torrents;
     }
 

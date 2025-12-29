@@ -2,13 +2,11 @@ import axios from "axios";
 
 import { TorrentSearchProvider } from "./types";
 import { Torrent } from "../model/enriched-torrent";
-import { MediaMetaInfo } from "../model/media-info";
+import { MediaInfo } from "../model/media-info";
 import { scrapeTorrents } from "./scrape-helper";
 import { REQUEST_TIMEOUT, CLIENT_USER_AGENT } from "../common/constants";
-import { keywordByNameAndYear, KeyworkStrategy } from "./keyword-generator";
 
 export class LimeSearchProvider implements TorrentSearchProvider {
-    private readonly keywordGenerator: KeyworkStrategy;
     private readonly limeClient = axios.create({
         baseURL: "https://www.limetorrents.lol",
         timeout: REQUEST_TIMEOUT,
@@ -17,30 +15,16 @@ export class LimeSearchProvider implements TorrentSearchProvider {
         },
     });
 
-    constructor(keywordGenerator: KeyworkStrategy = keywordByNameAndYear) {
-        this.keywordGenerator = keywordGenerator;
-    }
-
     public getName(): string {
-        return `Lime (${this.keywordGenerator.name})`;
+        return "Lime";
     }
 
     public async searchTorrents(
-        mediaMetaInfo: MediaMetaInfo,
+        keyword: string,
+        _mediaInfo: MediaInfo,
     ): Promise<Torrent[]> {
-        if (
-            !this.keywordGenerator.isSupported(
-                mediaMetaInfo.mediaInfo.contentType,
-            )
-        ) {
-            console.debug(
-                `Skipped Lime because ${mediaMetaInfo.mediaInfo.contentType}, ${this.keywordGenerator.name} is not supported`,
-            );
-            return [];
-        }
-
         const response = await this.limeClient.get(
-            `/search/all/${this.keywordGenerator.generate(mediaMetaInfo)}/seeds/`,
+            `/search/all/${keyword}/seeds/`,
         );
         const torrents = scrapeTorrents({
             rawDocument: response.data,
@@ -51,9 +35,7 @@ export class LimeSearchProvider implements TorrentSearchProvider {
             sizeSelector: "td:nth-of-type(3)",
         });
 
-        console.debug(
-            `Got ${torrents.length} from Lime, ${this.keywordGenerator.name}`,
-        );
+        console.debug(`Got ${torrents.length} from Lime`);
         return torrents;
     }
 }

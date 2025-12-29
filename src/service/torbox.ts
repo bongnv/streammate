@@ -12,6 +12,7 @@ import { parseMetadata } from "./torrent-parser";
 import { DebridService } from "./types";
 import { TorrentDownloadingError } from "../common/error";
 import { TorrentSearchProvider } from "../provider/types";
+import { MediaInfo } from "../model/media-info";
 
 const MEDIA_CONTAINERS: string[] = ["mkv", "mk3d", "mp4", "m4v", "mov", "avi"];
 const EPISODE_PATTERNS: RegExp[] = [
@@ -57,7 +58,10 @@ export class TorBoxService implements DebridService, TorrentSearchProvider {
         return "TorBox (list)";
     }
 
-    public async searchTorrents(): Promise<Torrent[]> {
+    public async searchTorrents(
+        _keyword: string,
+        _mediaInfo: MediaInfo,
+    ): Promise<Torrent[]> {
         const torrents: Torrent[] = (await this.getCachedTorrents()).map(
             (torrent) => ({
                 hash: torrent.hash.toLowerCase(),
