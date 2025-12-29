@@ -94,7 +94,6 @@ export class IndexingQueue {
                     if (callback) {
                         console.debug(`Processing job for ${job.indexKey}`);
                         await callback(job);
-                        console.debug(`Completed job for ${job.indexKey}`);
                     }
                 } catch (error) {
                     console.error(
