@@ -2,8 +2,14 @@ import { Collection, MongoClient, Db } from "mongodb";
 
 import { IndexedImdb } from "../model/indexed-imdb";
 import { IndexedTorrent } from "../model/indexed-torrent";
-import { EnrichedTorrent } from "../model/enriched-torrent";
-import { TORRENT_FRESH_DURATION } from "../common/constants";
+import { EnrichedTorrent, Torrent } from "../model/enriched-torrent";
+import { ContentType, MediaInfo } from "../model/media-info";
+import {
+    TORRENT_FRESH_DURATION,
+    INDEX_FRESH_DURATION,
+} from "../common/constants";
+import { TorrentService } from "./torrent-service";
+import { parseMetadata } from "./torrent-parser";
 
 type UpsertTorrentOperation = {
     updateOne: {
@@ -46,22 +52,289 @@ type IndexTorrentOperation =
 
 export class IndexService {
     private readonly connectPromise: Promise<void>;
+    private readonly torrentService: TorrentService;
 
     private connected: boolean = false;
     private indexedImdbCollection: Collection<IndexedImdb> | undefined;
     private indexedTorrentCollection: Collection<IndexedTorrent> | undefined;
 
-    constructor({ dbConnStr, dbName }: { dbConnStr: string; dbName: string }) {
+    constructor({
+        dbConnStr,
+        dbName,
+        torrentService,
+    }: {
+        dbConnStr: string;
+        dbName: string;
+        torrentService: TorrentService;
+    }) {
+        this.torrentService = torrentService;
         this.connectPromise = this.connect({ dbConnStr, dbName });
     }
 
-    public async getLastIndexedAt(imdbId: number): Promise<Date | undefined> {
+    /**
+     * Generates index key for complete series or movies
+     */
+    private getCompleteSeriesIndexKey(imdbId: number): string {
+        return `${imdbId}`;
+    }
+
+    /**
+     * Generates index key for season pack
+     */
+    private getSeasonIndexKey(imdbId: number, season: number): string {
+        return `${imdbId}:${season}`;
+    }
+
+    /**
+     * Generates index key for episode
+     */
+    private getEpisodeIndexKey(
+        imdbId: number,
+        season: number,
+        episode: number,
+    ): string {
+        return `${imdbId}:${season}:${episode}`;
+    }
+
+    public async getLastIndexedAt(indexKey: string): Promise<Date | undefined> {
         await this.init();
         const indexImdb = await this.indexedImdbCollection!.findOne({
-            _id: imdbId,
+            _id: indexKey,
         });
-        console.debug(`Fetched last index time for ${imdbId}`);
+        console.debug(`Fetched last index time for ${indexKey}`);
         return indexImdb?.lastIndexedAt;
+    }
+
+    /**
+     * Gets enriched torrent candidates for the given media.
+     * Handles fetching from providers, caching, and background indexing.
+     * Returns both the candidates and whether the data is fresh.
+     */
+    public async getCandidates(
+        mediaInfo: MediaInfo,
+    ): Promise<{ candidates: EnrichedTorrent[]; isDataFresh: boolean }> {
+        if (mediaInfo.contentType === ContentType.MOVIE) {
+            return this.getCandidatesForMovie(mediaInfo);
+        } else {
+            return this.getCandidatesForSeries(mediaInfo);
+        }
+    }
+
+    /**
+     * Gets candidates for movies or complete series.
+     * Uses a single index key based on imdbId.
+     */
+    private async getCandidatesForMovie(
+        mediaInfo: MediaInfo,
+    ): Promise<{ candidates: EnrichedTorrent[]; isDataFresh: boolean }> {
+        const indexKey = this.getCompleteSeriesIndexKey(mediaInfo.imdbId);
+        const indexedTorrentsPromise = this.getIndexedTorrents(
+            mediaInfo.imdbId,
+        );
+        const lastIndexedAt = await this.getLastIndexedAt(indexKey);
+        const freshCutOff = new Date(
+            new Date().getTime() - INDEX_FRESH_DURATION,
+        );
+
+        // First load - no previous index exists, fetch fresh torrents and trigger async indexing
+        if (!lastIndexedAt) {
+            console.debug(
+                `First load for ${mediaInfo.imdbId} - fetching torrents and scheduling async indexing`,
+            );
+            const torrents =
+                await this.torrentService.fetchMovieTorrents(mediaInfo);
+            const indexedTorrents = await indexedTorrentsPromise;
+
+            this.scheduleAsyncIndexing(
+                indexKey,
+                mediaInfo,
+                indexedTorrents,
+                torrents,
+            );
+
+            return {
+                candidates: [
+                    ...torrents,
+                    ...this.indexedToEnrichedTorrents(
+                        indexedTorrents,
+                        mediaInfo,
+                    ),
+                ],
+                isDataFresh: false,
+            };
+        }
+
+        // Fresh data - index is recent enough, use cached torrents
+        if (lastIndexedAt > freshCutOff) {
+            console.debug(`Indexed data is still fresh: ${lastIndexedAt}`);
+            return {
+                candidates: this.indexedToEnrichedTorrents(
+                    await indexedTorrentsPromise,
+                    mediaInfo,
+                ),
+                isDataFresh: true,
+            };
+        }
+
+        // Stale data - index is outdated, refresh in background
+        console.debug(
+            `Stale index for ${mediaInfo.imdbId} - scheduling async refresh`,
+        );
+        const indexedTorrents = await indexedTorrentsPromise;
+        this.scheduleAsyncIndexing(indexKey, mediaInfo, indexedTorrents);
+        return {
+            candidates: this.indexedToEnrichedTorrents(
+                indexedTorrents,
+                mediaInfo,
+            ),
+            isDataFresh: false,
+        };
+    }
+
+    /**
+     * Gets candidates for series by fetching from all three search types concurrently.
+     * Each search type has its own index marker and is managed independently.
+     */
+    private async getCandidatesForSeries(
+        mediaInfo: MediaInfo,
+    ): Promise<{ candidates: EnrichedTorrent[]; isDataFresh: boolean }> {
+        // Run all three search types concurrently
+        const [completeSeriesResult, seasonPackResult, episodeResult] =
+            await Promise.all([
+                this.getCandidatesForCompleteSeries(mediaInfo),
+                this.getCandidatesForSeasonPack(mediaInfo),
+                this.getCandidatesForEpisode(mediaInfo),
+            ]);
+
+        // Combine all candidates
+        const allCandidates = [
+            ...completeSeriesResult.candidates,
+            ...seasonPackResult.candidates,
+            ...episodeResult.candidates,
+        ];
+
+        // Data is fresh only if ALL sources are fresh
+        const isDataFresh =
+            completeSeriesResult.isDataFresh &&
+            seasonPackResult.isDataFresh &&
+            episodeResult.isDataFresh;
+
+        return {
+            candidates: allCandidates,
+            isDataFresh,
+        };
+    }
+
+    /**
+     * Gets candidates for complete series search.
+     */
+    private async getCandidatesForCompleteSeries(
+        mediaInfo: MediaInfo,
+    ): Promise<{ candidates: EnrichedTorrent[]; isDataFresh: boolean }> {
+        const indexKey = this.getCompleteSeriesIndexKey(mediaInfo.imdbId);
+        return this.getCandidatesForSearchType(indexKey, mediaInfo, () =>
+            this.torrentService.fetchCompleteSeriesTorrents(mediaInfo),
+        );
+    }
+
+    /**
+     * Gets candidates for season pack search.
+     */
+    private async getCandidatesForSeasonPack(
+        mediaInfo: MediaInfo,
+    ): Promise<{ candidates: EnrichedTorrent[]; isDataFresh: boolean }> {
+        const indexKey = this.getSeasonIndexKey(
+            mediaInfo.imdbId,
+            mediaInfo.season,
+        );
+        return this.getCandidatesForSearchType(indexKey, mediaInfo, () =>
+            this.torrentService.fetchSeasonPackTorrents(mediaInfo),
+        );
+    }
+
+    /**
+     * Gets candidates for episode search.
+     */
+    private async getCandidatesForEpisode(
+        mediaInfo: MediaInfo,
+    ): Promise<{ candidates: EnrichedTorrent[]; isDataFresh: boolean }> {
+        const indexKey = this.getEpisodeIndexKey(
+            mediaInfo.imdbId,
+            mediaInfo.season,
+            mediaInfo.episode,
+        );
+        return this.getCandidatesForSearchType(indexKey, mediaInfo, () =>
+            this.torrentService.fetchEpisodeTorrents(mediaInfo),
+        );
+    }
+
+    /**
+     * Generic method to get candidates for a specific search type.
+     * Handles caching, freshness checks, and background indexing.
+     */
+    private async getCandidatesForSearchType(
+        indexKey: string,
+        mediaInfo: MediaInfo,
+        fetchFn: () => Promise<EnrichedTorrent[]>,
+    ): Promise<{ candidates: EnrichedTorrent[]; isDataFresh: boolean }> {
+        const indexedTorrentsPromise = this.getIndexedTorrents(
+            mediaInfo.imdbId,
+        );
+        const lastIndexedAt = await this.getLastIndexedAt(indexKey);
+        const freshCutOff = new Date(
+            new Date().getTime() - INDEX_FRESH_DURATION,
+        );
+
+        // First load - no previous index exists, fetch fresh torrents and trigger async indexing
+        if (!lastIndexedAt) {
+            console.debug(
+                `First load for ${indexKey} - fetching torrents and scheduling async indexing`,
+            );
+            const torrents = await fetchFn();
+            const indexedTorrents = await indexedTorrentsPromise;
+
+            this.scheduleAsyncIndexing(
+                indexKey,
+                mediaInfo,
+                indexedTorrents,
+                torrents,
+            );
+
+            return {
+                candidates: [
+                    ...torrents,
+                    ...this.indexedToEnrichedTorrents(
+                        indexedTorrents,
+                        mediaInfo,
+                    ),
+                ],
+                isDataFresh: false,
+            };
+        }
+
+        // Fresh data - index is recent enough, use cached torrents
+        if (lastIndexedAt > freshCutOff) {
+            console.debug(`Indexed data is still fresh: ${lastIndexedAt}`);
+            return {
+                candidates: this.indexedToEnrichedTorrents(
+                    await indexedTorrentsPromise,
+                    mediaInfo,
+                ),
+                isDataFresh: true,
+            };
+        }
+
+        // Stale data - index is outdated, refresh in background
+        console.debug(`Stale index for ${indexKey} - scheduling async refresh`);
+        const indexedTorrents = await indexedTorrentsPromise;
+        this.scheduleAsyncIndexing(indexKey, mediaInfo, indexedTorrents);
+        return {
+            candidates: this.indexedToEnrichedTorrents(
+                indexedTorrents,
+                mediaInfo,
+            ),
+            isDataFresh: false,
+        };
     }
 
     public async getIndexedTorrent(
@@ -139,12 +412,12 @@ export class IndexService {
         }
     }
 
-    public async markIndexed(imdbId: number): Promise<void> {
+    public async markIndexed(indexKey: string): Promise<void> {
         await this.init();
-        console.debug(`Mark ${imdbId} as indexed.`);
+        console.debug(`Mark ${indexKey} as indexed.`);
         await this.indexedImdbCollection!.updateOne(
             {
-                _id: imdbId,
+                _id: indexKey,
             },
             {
                 $set: {
@@ -153,7 +426,7 @@ export class IndexService {
             },
             { upsert: true },
         );
-        console.debug(`Marked ${imdbId} as indexed into DB`);
+        console.debug(`Marked ${indexKey} as indexed into DB`);
     }
 
     private updateImdbTorrents(
@@ -297,5 +570,91 @@ export class IndexService {
         this.indexedTorrentCollection =
             db.collection<IndexedTorrent>("IndexedTorrent");
         console.debug(`Connected to ${dbConnStr} with ${dbName}`);
+    }
+
+    /**
+     * Schedules asynchronous indexing of torrents in the background.
+     * Fetches fresh torrents (if not provided), updates the index, and marks as indexed
+     * when complete. Safe for concurrent runs - MongoDB upserts handle race conditions.
+     */
+    private scheduleAsyncIndexing(
+        indexKey: string,
+        mediaInfo: MediaInfo,
+        indexedTorrents: IndexedTorrent[],
+        torrents?: EnrichedTorrent[],
+    ): void {
+        (async () => {
+            // If torrents are already fetched, use them; otherwise fetch them based on content type
+            const fetchedTorrents =
+                torrents || (await this.fetchForIndexKey(indexKey, mediaInfo));
+
+            console.debug(
+                `Async indexing for ${indexKey}: fetched ${fetchedTorrents.length} torrents`,
+            );
+
+            await this.indexTorrents(fetchedTorrents, indexedTorrents);
+
+            // Mark as indexed AFTER indexing completes to prevent race conditions
+            await this.markIndexed(indexKey);
+
+            console.debug(`Completed indexing for ${indexKey}`);
+        })().catch((error) => {
+            console.error(`Failed to index torrents for ${indexKey}:`, error);
+        });
+    }
+
+    /**
+     * Fetches torrents based on the index key format.
+     * Determines which fetch method to call based on the key structure.
+     */
+    private async fetchForIndexKey(
+        indexKey: string,
+        mediaInfo: MediaInfo,
+    ): Promise<EnrichedTorrent[]> {
+        const parts = indexKey.split(":");
+
+        if (parts.length === 1) {
+            // Complete series or movie (just imdbId)
+            if (mediaInfo.contentType === ContentType.MOVIE) {
+                return this.torrentService.fetchMovieTorrents(mediaInfo);
+            } else {
+                return this.torrentService.fetchCompleteSeriesTorrents(
+                    mediaInfo,
+                );
+            }
+        } else if (parts.length === 2) {
+            // Season pack (imdbId:season)
+            return this.torrentService.fetchSeasonPackTorrents(mediaInfo);
+        } else if (parts.length === 3) {
+            // Episode (imdbId:season:episode)
+            return this.torrentService.fetchEpisodeTorrents(mediaInfo);
+        }
+
+        throw new Error(`Invalid index key format: ${indexKey}`);
+    }
+
+    private indexedToEnrichedTorrents(
+        indexedTorrents: IndexedTorrent[],
+        mediaInfo: MediaInfo,
+    ): EnrichedTorrent[] {
+        return indexedTorrents
+            .map((indexedTorrent) => ({
+                hash: indexedTorrent._id,
+                name: indexedTorrent.name,
+                seeds: indexedTorrent.seeders,
+                size: indexedTorrent.size,
+            }))
+            .map((torrent) => this.toEnrichedTorrent(torrent, mediaInfo));
+    }
+
+    private toEnrichedTorrent(
+        torrent: Torrent,
+        mediaInfo: MediaInfo,
+    ): EnrichedTorrent {
+        return {
+            ...torrent,
+            metadata: parseMetadata(torrent.name),
+            mediaInfo: mediaInfo,
+        };
     }
 }

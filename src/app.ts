@@ -34,10 +34,8 @@ import { StatusCode } from "hono/utils/http-status";
 import { parseMediaInfo } from "./common/utils";
 
 const app = new Hono();
-const indexService = new IndexService({
-    dbConnStr: process.env.DB_CONN_STRING || "",
-    dbName: process.env.DB_NAME || "",
-});
+
+// Initialize torbox service and search providers
 const torBoxService = new TorBoxService(process.env.TORBOX_API_TOKEN || "");
 const searchProviders: TorrentSearchProvider[] = [
     new TPBSearch(keywordBySeason),
@@ -53,7 +51,7 @@ const searchProviders: TorrentSearchProvider[] = [
 ];
 const metaSearchProvider = new MetaSearchProvider(searchProviders);
 
-// Initialize providers once
+// Initialize torrent providers
 const torBoxProvider = new TorBoxProvider(process.env.TORBOX_API_TOKEN || "");
 const zileanProvider = new ZileanProvider();
 const torrentioProvider = new TorrentioProvider();
@@ -83,16 +81,21 @@ const seasonPackProviders = [metaSearchProvider];
 // Episode providers
 const episodeProviders = [torrentioProvider, metaSearchProvider];
 
+// Initialize services in dependency order
 const torrentService = new TorrentService(
     movieProviders,
     completeSeriesProviders,
     seasonPackProviders,
     episodeProviders,
 );
+const indexService = new IndexService({
+    dbConnStr: process.env.DB_CONN_STRING || "",
+    dbName: process.env.DB_NAME || "",
+    torrentService,
+});
 const addonService = new AddonService({
     indexService,
     debridService: torBoxService,
-    torrentService,
 });
 const adminService = new AdminService(indexService);
 const authService = new AuthService(process.env.NODE_ENV == "development");

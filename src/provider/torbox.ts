@@ -1,10 +1,7 @@
 import axios, { AxiosInstance } from "axios";
 import { EnrichedTorrent } from "../model/enriched-torrent";
 import { MediaInfo } from "../model/media-info";
-import {
-    MovieTorrentProvider,
-    CompleteSeriesTorrentProvider,
-} from "./types";
+import { MovieTorrentProvider, CompleteSeriesTorrentProvider } from "./types";
 import { parseMetadata } from "../service/torrent-parser";
 import { REQUEST_TIMEOUT } from "../common/constants";
 
@@ -72,5 +69,4 @@ export class TorBoxProvider
         console.debug(`Loaded ${torrents.length} torrents from TorBox`);
         return torrents;
     }
-
 }

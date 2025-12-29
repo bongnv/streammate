@@ -1,4 +1,4 @@
-import { MediaInfo, ContentType } from "../model/media-info";
+import { MediaInfo } from "../model/media-info";
 import { EnrichedTorrent } from "../model/enriched-torrent";
 import {
     MovieTorrentProvider,
@@ -26,31 +26,65 @@ export class TorrentService {
         this.episodeProviders = episodeProviders;
     }
 
-    public async fetchTorrents(
+    public async fetchMovieTorrents(
         mediaInfo: MediaInfo,
     ): Promise<EnrichedTorrent[]> {
-        const providers =
-            mediaInfo.contentType === ContentType.MOVIE
-                ? this.movieProviders.map((p) => ({
-                      provider: p,
-                      fetchFn: () => p.fetchMovieTorrents(mediaInfo),
-                  }))
-                : [
-                      ...this.completeSeriesProviders.map((p) => ({
-                          provider: p,
-                          fetchFn: () =>
-                              p.fetchCompleteSeriesTorrents(mediaInfo),
-                      })),
-                      ...this.seasonPackProviders.map((p) => ({
-                          provider: p,
-                          fetchFn: () => p.fetchSeasonPackTorrents(mediaInfo),
-                      })),
-                      ...this.episodeProviders.map((p) => ({
-                          provider: p,
-                          fetchFn: () => p.fetchEpisodeTorrents(mediaInfo),
-                      })),
-                  ];
+        return this.fetchFromProviders(
+            this.movieProviders.map((p) => ({
+                provider: p,
+                fetchFn: () => p.fetchMovieTorrents(mediaInfo),
+            })),
+            mediaInfo,
+        );
+    }
 
+    public async fetchCompleteSeriesTorrents(
+        mediaInfo: MediaInfo,
+    ): Promise<EnrichedTorrent[]> {
+        return this.fetchFromProviders(
+            this.completeSeriesProviders.map((p) => ({
+                provider: p,
+                fetchFn: () => p.fetchCompleteSeriesTorrents(mediaInfo),
+            })),
+            mediaInfo,
+        );
+    }
+
+    public async fetchSeasonPackTorrents(
+        mediaInfo: MediaInfo,
+    ): Promise<EnrichedTorrent[]> {
+        return this.fetchFromProviders(
+            this.seasonPackProviders.map((p) => ({
+                provider: p,
+                fetchFn: () => p.fetchSeasonPackTorrents(mediaInfo),
+            })),
+            mediaInfo,
+        );
+    }
+
+    public async fetchEpisodeTorrents(
+        mediaInfo: MediaInfo,
+    ): Promise<EnrichedTorrent[]> {
+        return this.fetchFromProviders(
+            this.episodeProviders.map((p) => ({
+                provider: p,
+                fetchFn: () => p.fetchEpisodeTorrents(mediaInfo),
+            })),
+            mediaInfo,
+        );
+    }
+
+    private async fetchFromProviders(
+        providers: Array<{
+            provider:
+                | MovieTorrentProvider
+                | CompleteSeriesTorrentProvider
+                | SeasonPackTorrentProvider
+                | EpisodeTorrentProvider;
+            fetchFn: () => Promise<EnrichedTorrent[]>;
+        }>,
+        mediaInfo: MediaInfo,
+    ): Promise<EnrichedTorrent[]> {
         const allPromises = providers.map(({ provider, fetchFn }) => {
             return fetchFn()
                 .then((torrents) => ({

@@ -31,11 +31,11 @@ const mockMovieProvider: MovieTorrentProvider = {
 };
 
 describe("TorrentService", () => {
-    describe("fetchTorrents", () => {
+    describe("fetchMovieTorrents", () => {
         test("should filter and merge torrents", async () => {
             const torrentService = new TorrentService([mockMovieProvider]);
             const torrents =
-                await torrentService.fetchTorrents(mockMediaInfo());
+                await torrentService.fetchMovieTorrents(mockMediaInfo());
             expect(torrents).toHaveLength(1);
             const torrent = torrents[0];
             expect(torrent.size).toBe(10 * (1 << 30));
@@ -78,7 +78,7 @@ describe("TorrentService", () => {
 
             const torrentService = new TorrentService([provider1, provider2]);
             const torrents =
-                await torrentService.fetchTorrents(mockMediaInfo());
+                await torrentService.fetchMovieTorrents(mockMediaInfo());
 
             expect(torrents).toHaveLength(2);
             expect(torrents[0].hash).toBe("hash1");
@@ -119,7 +119,7 @@ describe("TorrentService", () => {
                 workingProvider,
             ]);
             const torrents =
-                await torrentService.fetchTorrents(mockMediaInfo());
+                await torrentService.fetchMovieTorrents(mockMediaInfo());
 
             expect(torrents).toHaveLength(1);
             expect(torrents[0].name).toBe("Working Provider Movie 2023");
@@ -146,7 +146,7 @@ describe("TorrentService", () => {
                 .mockImplementation();
 
             const torrentService = new TorrentService([new CustomProvider()]);
-            await torrentService.fetchTorrents(mockMediaInfo());
+            await torrentService.fetchMovieTorrents(mockMediaInfo());
 
             expect(consoleSpy).toHaveBeenCalledWith(
                 expect.stringContaining("CustomProvider"),
@@ -181,7 +181,7 @@ describe("TorrentService", () => {
 
             const torrentService = new TorrentService([provider]);
             const torrents =
-                await torrentService.fetchTorrents(mockMediaInfo());
+                await torrentService.fetchMovieTorrents(mockMediaInfo());
 
             expect(torrents).toHaveLength(1);
             expect(torrents[0].hash).toBe("large");
@@ -203,7 +203,7 @@ describe("TorrentService", () => {
 
             const torrentService = new TorrentService([failingProvider]);
             const torrents =
-                await torrentService.fetchTorrents(mockMediaInfo());
+                await torrentService.fetchMovieTorrents(mockMediaInfo());
 
             expect(torrents).toHaveLength(0);
             consoleSpy.mockRestore();
@@ -212,7 +212,7 @@ describe("TorrentService", () => {
         test("should return empty array with no providers", async () => {
             const torrentService = new TorrentService([]);
             const torrents =
-                await torrentService.fetchTorrents(mockMediaInfo());
+                await torrentService.fetchMovieTorrents(mockMediaInfo());
 
             expect(torrents).toHaveLength(0);
         });
@@ -244,7 +244,7 @@ describe("TorrentService", () => {
 
             const torrentService = new TorrentService([provider]);
             const torrents =
-                await torrentService.fetchTorrents(mockMediaInfo());
+                await torrentService.fetchMovieTorrents(mockMediaInfo());
 
             expect(torrents).toHaveLength(1);
             expect(torrents[0].hash).toBe("samehash");
@@ -278,7 +278,7 @@ describe("TorrentService", () => {
 
             const torrentService = new TorrentService([provider]);
             const torrents =
-                await torrentService.fetchTorrents(mockMediaInfo());
+                await torrentService.fetchMovieTorrents(mockMediaInfo());
 
             expect(torrents).toHaveLength(1);
             expect(torrents[0].seeds).toBe(SEEDS_MAX);
@@ -307,7 +307,7 @@ describe("TorrentService", () => {
 
             const torrentService = new TorrentService([provider]);
             const torrents =
-                await torrentService.fetchTorrents(mockMediaInfo());
+                await torrentService.fetchMovieTorrents(mockMediaInfo());
 
             expect(torrents).toHaveLength(1);
             expect(torrents[0].name).toBe("Much Longer Name With More Details");
@@ -336,7 +336,7 @@ describe("TorrentService", () => {
 
             const torrentService = new TorrentService([provider]);
             const torrents =
-                await torrentService.fetchTorrents(mockMediaInfo());
+                await torrentService.fetchMovieTorrents(mockMediaInfo());
 
             expect(torrents).toHaveLength(1);
             expect(torrents[0].metadata.resolution).toBe(2160);
@@ -361,7 +361,7 @@ describe("TorrentService", () => {
             const mediaInfo = mockMediaInfo();
 
             const torrentService = new TorrentService([failingProvider]);
-            await torrentService.fetchTorrents(mediaInfo);
+            await torrentService.fetchMovieTorrents(mediaInfo);
 
             expect(consoleSpy).toHaveBeenCalledWith(
                 expect.stringContaining(mediaInfo.imdbCode),
@@ -392,7 +392,7 @@ describe("TorrentService", () => {
                 .mockImplementation();
 
             const torrentService = new TorrentService([failingProvider]);
-            await torrentService.fetchTorrents(mockMediaInfo());
+            await torrentService.fetchMovieTorrents(mockMediaInfo());
 
             expect(consoleDebugSpy).toHaveBeenCalledWith(
                 expect.stringContaining("stack trace"),

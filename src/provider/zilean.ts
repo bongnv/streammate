@@ -1,8 +1,5 @@
 import axios, { AxiosInstance } from "axios";
-import {
-    MovieTorrentProvider,
-    CompleteSeriesTorrentProvider,
-} from "./types";
+import { MovieTorrentProvider, CompleteSeriesTorrentProvider } from "./types";
 import { EnrichedTorrent } from "../model/enriched-torrent";
 import { MediaInfo } from "../model/media-info";
 import { parseMetadata } from "../service/torrent-parser";
@@ -67,5 +64,4 @@ export class ZileanProvider
         console.debug(`Loaded ${torrents.length} torrents from Zilean`);
         return torrents;
     }
-
 }

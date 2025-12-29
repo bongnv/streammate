@@ -2,10 +2,7 @@ import axios from "axios";
 
 import { MediaInfo } from "../model/media-info";
 import { EnrichedTorrent } from "../model/enriched-torrent";
-import {
-    MovieTorrentProvider,
-    CompleteSeriesTorrentProvider,
-} from "./types";
+import { MovieTorrentProvider, CompleteSeriesTorrentProvider } from "./types";
 import { REQUEST_TIMEOUT } from "../common/constants";
 import { safeParseInt } from "../common/utils";
 import { parseMetadata } from "../service/torrent-parser";
@@ -66,5 +63,4 @@ export class TPBProvider
         console.debug(`Found ${torrents.length} torrents from TPB`);
         return torrents;
     }
-
 }

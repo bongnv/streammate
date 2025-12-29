@@ -2,7 +2,7 @@ import axios from "axios";
 
 import { REQUEST_TIMEOUT } from "../common/constants";
 import { EnrichedTorrent } from "../model/enriched-torrent";
-import { ContentType, MediaInfo } from "../model/media-info";
+import { MediaInfo } from "../model/media-info";
 import { parseMetadata } from "../service/torrent-parser";
 import { MovieTorrentProvider } from "./types";
 
