@@ -11,7 +11,7 @@ import { CachedFile, StreamInfo } from "../model/stream";
 import { parseMetadata } from "./torrent-parser";
 import { DebridService } from "./types";
 import { TorrentDownloadingError } from "../common/error";
-import { TorrentSearchProvider } from "../provider/types";
+import { TorrentCacheProvider } from "../provider/types";
 import { MediaInfo } from "../model/media-info";
 
 const MEDIA_CONTAINERS: string[] = ["mkv", "mk3d", "mp4", "m4v", "mov", "avi"];
@@ -32,7 +32,7 @@ type TorBoxTorrent = {
     files: CachedFile[];
 };
 
-export class TorBoxService implements DebridService, TorrentSearchProvider {
+export class TorBoxService implements DebridService, TorrentCacheProvider {
     private readonly torBoxClient: AxiosInstance;
     private readonly apiToken: string;
 
@@ -55,14 +55,11 @@ export class TorBoxService implements DebridService, TorrentSearchProvider {
     }
 
     public getName(): string {
-        return "TorBox (list)";
+        return "TorBox (cache)";
     }
 
-    public async searchTorrents(
-        _keyword: string,
-        _mediaInfo: MediaInfo,
-    ): Promise<Torrent[]> {
-        const torrents: Torrent[] = (await this.getCachedTorrents()).map(
+    public async getCachedTorrents(_mediaInfo: MediaInfo): Promise<Torrent[]> {
+        const torrents: Torrent[] = (await this.fetchCachedTorrents()).map(
             (torrent) => ({
                 hash: torrent.hash.toLowerCase(),
                 size: torrent.size,
@@ -70,7 +67,7 @@ export class TorBoxService implements DebridService, TorrentSearchProvider {
                 name: torrent.name,
             }),
         );
-        console.debug(`Got ${torrents.length} from TorBox list`);
+        console.debug(`Got ${torrents.length} from TorBox cache`);
 
         return torrents;
     }
@@ -113,7 +110,7 @@ export class TorBoxService implements DebridService, TorrentSearchProvider {
         return streams;
     }
 
-    private async getCachedTorrents(): Promise<TorBoxTorrent[]> {
+    private async fetchCachedTorrents(): Promise<TorBoxTorrent[]> {
         if (
             !this.lastCachedAt ||
             this.lastCachedAt <
@@ -175,7 +172,7 @@ export class TorBoxService implements DebridService, TorrentSearchProvider {
     private async getExistingTorrent(
         hash: string,
     ): Promise<TorBoxTorrent | undefined> {
-        const torrents = await this.getCachedTorrents();
+        const torrents = await this.fetchCachedTorrents();
 
         for (const torrent of torrents) {
             if (torrent.hash.toLowerCase() == hash) {
@@ -433,7 +430,7 @@ export class TorBoxService implements DebridService, TorrentSearchProvider {
     }
 
     private async isDownloaded(hash: string): Promise<boolean> {
-        const torrents = await this.getCachedTorrents();
+        const torrents = await this.fetchCachedTorrents();
         for (const torrent of torrents) {
             if (torrent.hash == hash) {
                 console.debug(`${hash} is downloaded`);

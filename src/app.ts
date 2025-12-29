@@ -11,7 +11,7 @@ import { TorrentService } from "./service/torrent-service";
 import { MetaSearchProvider } from "./provider/meta-search";
 import { TorBoxProvider } from "./provider/torbox";
 import { ZileanProvider } from "./provider/zilean";
-import { TorrentSearchProvider } from "./provider/types";
+import { TorrentSearchProvider, TorrentCacheProvider } from "./provider/types";
 import { TPBSearch } from "./provider/tpb-search";
 import {
     DOWNLOAD_LINK_CACHE_CONTROL,
@@ -40,9 +40,12 @@ const searchProviders: TorrentSearchProvider[] = [
     new TPBSearch(),
     new LimeSearchProvider(),
     new TorrentZ9SearchProvider(),
-    torBoxService,
 ];
-const metaSearchProvider = new MetaSearchProvider(searchProviders);
+const cacheProviders: TorrentCacheProvider[] = [torBoxService];
+const metaSearchProvider = new MetaSearchProvider(
+    searchProviders,
+    cacheProviders,
+);
 
 // Initialize torrent providers
 const torBoxProvider = new TorBoxProvider(process.env.TORBOX_API_TOKEN || "");

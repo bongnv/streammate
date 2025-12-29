@@ -7,6 +7,7 @@ import {
     SeasonPackTorrentProvider,
     EpisodeTorrentProvider,
     TorrentSearchProvider,
+    TorrentCacheProvider,
 } from "./types";
 import { EnrichedTorrent, Torrent } from "../model/enriched-torrent";
 import { parseMetadata } from "../service/torrent-parser";
@@ -34,13 +35,18 @@ export class MetaSearchProvider
 {
     private readonly metaClient: AxiosInstance;
     private readonly searchProviders: TorrentSearchProvider[];
+    private readonly cacheProviders: TorrentCacheProvider[];
 
-    constructor(searchProviders: TorrentSearchProvider[] = []) {
+    constructor(
+        searchProviders: TorrentSearchProvider[] = [],
+        cacheProviders: TorrentCacheProvider[] = [],
+    ) {
         this.metaClient = axios.create({
             baseURL: "https://v3-cinemeta.strem.io",
             timeout: REQUEST_TIMEOUT,
         });
         this.searchProviders = searchProviders;
+        this.cacheProviders = cacheProviders;
     }
 
     public getName(): string {
@@ -59,19 +65,19 @@ export class MetaSearchProvider
             strategy.generate(metaInfo),
         );
 
-        // Search with each provider using all keywords
+        // Search with each search provider using all keywords
         const searchPromises = this.searchProviders.flatMap((searchProvider) =>
             keywords.map((keyword) =>
                 searchProvider
                     .searchTorrents(keyword, mediaInfo)
                     .then((torrents) => ({
-                        searchProvider,
+                        providerName: searchProvider.getName(),
                         keyword,
                         torrents,
                         success: true as const,
                     }))
                     .catch((error) => ({
-                        searchProvider,
+                        providerName: searchProvider.getName(),
                         keyword,
                         error,
                         success: false as const,
@@ -79,20 +85,41 @@ export class MetaSearchProvider
             ),
         );
 
-        const results = await Promise.all(searchPromises);
+        // Fetch from cache providers (called ONCE per request, not per keyword)
+        const cachePromises = this.cacheProviders.map((cacheProvider) =>
+            cacheProvider
+                .getCachedTorrents(mediaInfo)
+                .then((torrents) => ({
+                    providerName: cacheProvider.getName(),
+                    torrents,
+                    success: true as const,
+                }))
+                .catch((error) => ({
+                    providerName: cacheProvider.getName(),
+                    error,
+                    success: false as const,
+                })),
+        );
+
+        const results = await Promise.all([
+            ...searchPromises,
+            ...cachePromises,
+        ]);
         const allTorrents: Torrent[] = results.flatMap((result) => {
             if (result.success) {
                 return result.torrents;
             }
 
-            const providerName = result.searchProvider.getName();
+            const keyword =
+                "keyword" in result ? ` with keyword "${result.keyword}"` : "";
+
             console.error(
-                `Failed to search torrents from ${providerName} with keyword "${result.keyword}" (${mediaInfo.imdbCode}, ${metaInfo.name}):`,
+                `Failed to get torrents from ${result.providerName}${keyword} (${mediaInfo.imdbCode}, ${metaInfo.name}):`,
                 result.error?.message || result.error,
             );
             if (result.error?.stack) {
                 console.debug(
-                    `${providerName} stack trace:`,
+                    `${result.providerName} stack trace:`,
                     result.error.stack,
                 );
             }

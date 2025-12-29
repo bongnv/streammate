@@ -1,1 +1,2 @@
 - no summary
+- use minimal unit tests to avoid the maintenance cost
