@@ -21,6 +21,10 @@ export class LimeSearchProvider implements TorrentSearchProvider {
         this.keywordGenerator = keywordGenerator;
     }
 
+    public getName(): string {
+        return `Lime (${this.keywordGenerator.name})`;
+    }
+
     public async searchTorrents(
         mediaMetaInfo: MediaMetaInfo,
     ): Promise<Torrent[]> {

@@ -25,6 +25,10 @@ export class MetaSearchProvider implements TorrentProvider {
         this.searchProviders = searchProviders;
     }
 
+    public getName(): string {
+        return "MetaSearch";
+    }
+
     public async fetchTorrents(
         mediaInfo: MediaInfo,
     ): Promise<EnrichedTorrent[]> {
@@ -54,9 +58,7 @@ export class MetaSearchProvider implements TorrentProvider {
                 return result.torrents;
             }
 
-            const providerName =
-                result.searchProvider.constructor.name ||
-                `SearchProvider ${result.index}`;
+            const providerName = result.searchProvider.getName();
             console.error(
                 `Failed to search torrents from ${providerName} (${mediaInfo.imdbCode}, ${metaInfo.name}):`,
                 result.error?.message || result.error,

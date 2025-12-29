@@ -21,6 +21,10 @@ export class TorrentZ9SearchProvider implements TorrentSearchProvider {
         this.keywordGenerator = keywordGenerator;
     }
 
+    public getName(): string {
+        return `TorrentZ9 (${this.keywordGenerator.name})`;
+    }
+
     public async searchTorrents(
         mediaMetaInfo: MediaMetaInfo,
     ): Promise<Torrent[]> {

@@ -22,6 +22,10 @@ export class TPBSearch implements TorrentSearchProvider {
         this.keywordGenerator = keywordGenerator;
     }
 
+    public getName(): string {
+        return `TPBSearch (${this.keywordGenerator.name})`;
+    }
+
     public async searchTorrents(
         mediaMetaInfo: MediaMetaInfo,
     ): Promise<Torrent[]> {

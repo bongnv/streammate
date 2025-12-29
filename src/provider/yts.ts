@@ -12,6 +12,10 @@ export class YTSProvider implements TorrentProvider {
         timeout: REQUEST_TIMEOUT,
     });
 
+    public getName(): string {
+        return "YTS";
+    }
+
     public async fetchTorrents(
         mediaInfo: MediaInfo,
     ): Promise<EnrichedTorrent[]> {

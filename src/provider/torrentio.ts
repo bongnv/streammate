@@ -37,6 +37,10 @@ export class TorrentioProvider implements TorrentProvider {
         timeout: REQUEST_TIMEOUT,
     });
 
+    public getName(): string {
+        return "Torrentio";
+    }
+
     public async fetchTorrents(
         mediaInfo: MediaInfo,
     ): Promise<EnrichedTorrent[]> {

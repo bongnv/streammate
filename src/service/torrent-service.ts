@@ -36,8 +36,7 @@ export class TorrentService {
                 return result.torrents;
             }
 
-            const providerName =
-                result.provider.constructor.name || `Provider ${result.index}`;
+            const providerName = result.provider.getName();
             console.error(
                 `Failed to load torrents from ${providerName} (${mediaInfo.imdbCode}):`,
                 result.error?.message || result.error,

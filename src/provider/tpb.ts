@@ -13,6 +13,10 @@ export class TPBProvider implements TorrentProvider {
         timeout: REQUEST_TIMEOUT,
     });
 
+    public getName(): string {
+        return "TPB";
+    }
+
     public async fetchTorrents(
         mediaInfo: MediaInfo,
     ): Promise<EnrichedTorrent[]> {

@@ -53,6 +53,10 @@ export class TorBoxService implements DebridService, TorrentSearchProvider {
         });
     }
 
+    public getName(): string {
+        return "TorBox (list)";
+    }
+
     public async searchTorrents(): Promise<Torrent[]> {
         const torrents: Torrent[] = (await this.getCachedTorrents()).map(
             (torrent) => ({

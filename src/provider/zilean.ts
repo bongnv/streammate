@@ -14,6 +14,11 @@ export class ZileanProvider implements TorrentProvider {
             timeout: REQUEST_TIMEOUT,
         });
     }
+
+    public getName(): string {
+        return "Zilean";
+    }
+
     public async fetchTorrents(
         mediaInfo: MediaInfo,
     ): Promise<EnrichedTorrent[]> {

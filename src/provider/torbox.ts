@@ -17,6 +17,11 @@ export class TorBoxProvider implements TorrentProvider {
             },
         });
     }
+
+    public getName(): string {
+        return "TorBox";
+    }
+
     public async fetchTorrents(
         mediaInfo: MediaInfo,
     ): Promise<EnrichedTorrent[]> {
