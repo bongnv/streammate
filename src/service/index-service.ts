@@ -321,9 +321,7 @@ export class IndexService {
         await this.torrentRepository.upsert(torrent);
     }
 
-    public async getIndexedTorrents(
-        imdbId: number,
-    ): Promise<IndexedTorrent[]> {
+    public async getIndexedTorrents(imdbId: number): Promise<IndexedTorrent[]> {
         return await this.torrentRepository.findByImdbId(imdbId);
     }
 
