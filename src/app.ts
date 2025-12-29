@@ -30,7 +30,6 @@ import { LimeSearchProvider } from "./provider/lime";
 import { TorrentZ9SearchProvider } from "./provider/torrentz9";
 import { YTSProvider } from "./provider/yts";
 import { AdminService } from "./service/admin-service";
-import { StatusCode } from "hono/utils/http-status";
 import { parseMediaInfo } from "./common/utils";
 import { connectToDatabase } from "./service/db-initialization";
 import {
@@ -213,19 +212,15 @@ app.get(
 
 app.onError(async (err: Error, ctx: Context) => {
     if (err instanceof AppError) {
-        return ctx.json(
-            {
-                message: err.message,
-            },
-            err.status as StatusCode,
-        );
+        ctx.status(err.status as never);
+        return ctx.json({
+            message: err.message,
+        });
     } else {
-        return ctx.json(
-            {
-                message: err.message,
-            },
-            500,
-        );
+        ctx.status(500);
+        return ctx.json({
+            message: err.message,
+        });
     }
 });
 
