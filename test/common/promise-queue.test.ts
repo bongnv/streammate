@@ -168,4 +168,38 @@ describe("KeyedPromiseQueue", () => {
         expect(result1).toBe(1);
         expect(result2).toBe(2);
     });
+
+    test("should wait for currently processing task instead of enqueuing duplicate", async () => {
+        const queue = new KeyedPromiseQueue<string, number>();
+        const executedTasks: string[] = [];
+
+        const task1 = async () => {
+            executedTasks.push("task1");
+            await new Promise((resolve) => setTimeout(resolve, 50));
+            return 1;
+        };
+
+        const task2 = async () => {
+            executedTasks.push("task2");
+            return 2;
+        };
+
+        // Start task1
+        const promise1 = queue.push("key1", task1);
+
+        // Wait a bit to ensure task1 is being processed
+        await new Promise((resolve) => setTimeout(resolve, 10));
+
+        // Push task2 with same key while task1 is processing
+        // This should wait for task1 to complete, not enqueue task2
+        const promise2 = queue.push("key1", task2);
+
+        const [result1, result2] = await Promise.all([promise1, promise2]);
+
+        // Both should get result from task1 (the one that was processing)
+        expect(result1).toBe(1);
+        expect(result2).toBe(1);
+        // Only task1 should have executed
+        expect(executedTasks).toEqual(["task1"]);
+    });
 });

@@ -87,14 +87,21 @@ export class KeyedPromiseQueue<TKey extends string, TResult = void> {
 
     /**
      * Push a task for processing with a key.
-     * If a task with the same key already exists, it will be replaced with the new task.
+     * If a task with the same key already exists or is currently being processed,
+     * it will be replaced with the new task (if pending) or the caller will wait for
+     * the current processing to complete.
      * Returns a promise that resolves with the task result when the task completes.
      */
     public push(key: TKey, task: () => Promise<TResult>): Promise<TResult> {
         return new Promise((resolve, reject) => {
+            const isCurrentlyProcessing = this.processingKey === key;
             const existingTask = this.pendingTasks.get(key);
 
-            if (existingTask) {
+            if (isCurrentlyProcessing) {
+                console.debug(
+                    `Task for ${key} is currently being processed - waiting for result`,
+                );
+            } else if (existingTask) {
                 console.debug(
                     `Deduplicating task for ${key} - replacing with latest task`,
                 );
