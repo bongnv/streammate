@@ -232,14 +232,19 @@ export class IndexService {
             console.debug(`First load for ${indexKey} - queueing indexing job`);
             const indexedTorrents = await indexedTorrentsPromise;
 
-            const candidates = await this.queueIndexing(
+            const fetchedCandidates = await this.queueIndexing(
                 indexKey,
                 mediaInfo,
                 indexedTorrents,
             );
 
+            const existingEnriched = this.indexedToEnrichedTorrents(
+                indexedTorrents,
+                mediaInfo,
+            );
+
             return {
-                candidates,
+                candidates: [...fetchedCandidates, ...existingEnriched],
                 isDataFresh: false,
             };
         }
