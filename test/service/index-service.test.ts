@@ -41,54 +41,6 @@ describe("IndexService", () => {
         });
     });
 
-    describe("getIndexedTorrent", () => {
-        test("should return indexed torrent by hash", async () => {
-            const hash = "abcdef123456";
-            const indexedTorrent: IndexedTorrent = {
-                _id: hash,
-                name: "Test Torrent",
-                size: 1000,
-                seeders: 10,
-                imdbId: 12345,
-                updatedAt: new Date(),
-            };
-
-            mockTorrentRepository.findByHash.mockResolvedValue(indexedTorrent);
-
-            const result = await indexService.getIndexedTorrent(hash);
-
-            expect(result).toEqual(indexedTorrent);
-            expect(mockTorrentRepository.findByHash).toHaveBeenCalledWith(hash);
-        });
-
-        test("should return null if torrent not found", async () => {
-            const hash = "nonexistent";
-
-            mockTorrentRepository.findByHash.mockResolvedValue(null);
-
-            const result = await indexService.getIndexedTorrent(hash);
-
-            expect(result).toBeNull();
-        });
-    });
-
-    describe("indexTorrent", () => {
-        test("should upsert single torrent", async () => {
-            const torrent: IndexedTorrent = {
-                _id: "hash123",
-                name: "Test Torrent",
-                size: 1000,
-                seeders: 15,
-                imdbId: 12345,
-                updatedAt: new Date(),
-            };
-
-            await indexService.indexTorrent(torrent);
-
-            expect(mockTorrentRepository.upsert).toHaveBeenCalledWith(torrent);
-        });
-    });
-
     describe("getCandidates", () => {
         test("should return candidates for movie with fresh data", async () => {
             const mediaInfo = mockMediaInfo();

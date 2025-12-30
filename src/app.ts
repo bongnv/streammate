@@ -99,16 +99,17 @@ const dbPromise = connectToDatabase(
     process.env.DB_CONN_STRING || "",
     process.env.DB_NAME || "",
 );
+const torrentRepository = new IndexedTorrentRepository(dbPromise);
 const indexService = new IndexService({
     torrentService,
-    torrentRepository: new IndexedTorrentRepository(dbPromise),
+    torrentRepository,
     imdbRepository: new IndexedImdbRepository(dbPromise),
 });
 const addonService = new AddonService({
     indexService,
     debridService: torBoxService,
 });
-const adminService = new AdminService(indexService);
+const adminService = new AdminService(torrentRepository);
 const authService = new AuthService(process.env.NODE_ENV == "development");
 const appBaseUrl = process.env.WEBSITE_HOSTNAME
     ? `https://${process.env.WEBSITE_HOSTNAME}`

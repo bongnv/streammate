@@ -219,7 +219,7 @@ export class IndexService {
 
         _fetchFn: () => Promise<EnrichedTorrent[]>,
     ): Promise<{ candidates: EnrichedTorrent[]; isDataFresh: boolean }> {
-        const indexedTorrentsPromise = this.getIndexedTorrents(
+        const indexedTorrentsPromise = this.torrentRepository.findByImdbId(
             mediaInfo.imdbId,
         );
         const lastIndexedAt = await this.getLastIndexedAt(indexKey);
@@ -272,20 +272,6 @@ export class IndexService {
             ),
             isDataFresh: false,
         };
-    }
-
-    public async getIndexedTorrent(
-        hash: string,
-    ): Promise<IndexedTorrent | null> {
-        return await this.torrentRepository.findByHash(hash);
-    }
-
-    public async indexTorrent(torrent: IndexedTorrent): Promise<void> {
-        await this.torrentRepository.upsert(torrent);
-    }
-
-    public async getIndexedTorrents(imdbId: number): Promise<IndexedTorrent[]> {
-        return await this.torrentRepository.findByImdbId(imdbId);
     }
 
     private async indexTorrents(
@@ -463,9 +449,8 @@ export class IndexService {
                     `Job for ${indexKey} already indexed at ${lastIndexedAt}, skipping`,
                 );
                 // Return existing indexed torrents for this imdbId
-                const existingIndexedTorrents = await this.getIndexedTorrents(
-                    mediaInfo.imdbId,
-                );
+                const existingIndexedTorrents =
+                    await this.torrentRepository.findByImdbId(mediaInfo.imdbId);
                 return this.indexedToEnrichedTorrents(
                     existingIndexedTorrents,
                     mediaInfo,

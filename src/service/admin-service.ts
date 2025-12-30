@@ -1,6 +1,6 @@
 import { formatFileSize, parseBytes, parseImdbId } from "../common/utils";
 import { IndexedTorrent } from "../model/indexed-torrent";
-import { IndexService } from "./index-service";
+import { IndexedTorrentRepository } from "./repository";
 
 export type TorrentModel = {
     hash: string;
@@ -11,14 +11,14 @@ export type TorrentModel = {
 };
 
 export class AdminService {
-    private readonly indexService: IndexService;
+    private readonly torrentRepository: IndexedTorrentRepository;
 
-    constructor(indexService: IndexService) {
-        this.indexService = indexService;
+    constructor(torrentRepository: IndexedTorrentRepository) {
+        this.torrentRepository = torrentRepository;
     }
 
     public async getTorrent(hash: string): Promise<TorrentModel> {
-        const torrent = await this.indexService.getIndexedTorrent(hash);
+        const torrent = await this.torrentRepository.findByHash(hash);
         return {
             ...mapToTorrentModel(torrent),
             hash: hash.toLowerCase(),
@@ -27,7 +27,7 @@ export class AdminService {
 
     public async listTorrents(imdbCode: string): Promise<TorrentModel[]> {
         const imdbId = parseImdbId(imdbCode);
-        const torrents = await this.indexService.getIndexedTorrents(imdbId);
+        const torrents = await this.torrentRepository.findByImdbId(imdbId);
         return torrents
             .sort((a, b) => b.seeders - a.seeders)
             .map(mapToTorrentModel);
@@ -54,7 +54,7 @@ export class AdminService {
             imdbId: parseImdbId(imdbCode),
             updatedAt: new Date(),
         };
-        await this.indexService.indexTorrent(indexedTorrent);
+        await this.torrentRepository.upsert(indexedTorrent);
     }
 }
 
