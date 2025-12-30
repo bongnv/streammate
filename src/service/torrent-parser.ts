@@ -144,7 +144,7 @@ const PARSERS: TorrentParser[] = [
     // Parse seasons
     ...createIntParsers(
         [
-            /\b(?:season|Temporada|Saison)[- ]*(\d{1,2})\b/i,
+            /\b(?:season|Temporada|Saison)[.\s-]*(\d{1,2})\b/i,
             /(?:\b|_|\[|\()s(\d{1,2})(?:\b|_|\]|\))/i,
         ],
         (val, metadata) => {
@@ -154,7 +154,7 @@ const PARSERS: TorrentParser[] = [
     ),
     ...createBiIntParsers(
         [
-            /\b(?:season|Temporada|Seasons)\s+(\d{1,2})\s*(?:to|-|\s)\s*(\d{1,2})\b/i,
+            /\b(?:season|Temporada|Seasons)[.\s-]+(\d{1,2})\s*(?:to|-|\s)\s*(\d{1,2})\b/i,
             /(?:\b|\[)S(\d{2})\s*(?:to|-)?\s*S?(\d{2})(?:\b|\])/i,
         ],
         (val1, val2, metadata) => {

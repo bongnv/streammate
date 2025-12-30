@@ -85,4 +85,13 @@ test("should parse series", () => {
     expect(result.source).toBe(TorrentSource.WEB);
     expect(result.isRemux).toBe(true);
     expect(result.fromSeason).toBe(1);
+
+    result = parseMetadata(
+        "Stranger.Things.Season.2.S02.1080p.WEBRip.5.1.HEVC.x265-GIRAYS",
+    );
+    expect(result.title).toBe("Stranger.Things");
+    expect(result.fromSeason).toBe(2);
+    expect(result.resolution).toBe(1080);
+    expect(result.source).toBe(TorrentSource.WEB);
+    expect(result.videoCodec).toBe(VideoCodec.X265);
 });
