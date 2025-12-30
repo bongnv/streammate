@@ -61,3 +61,88 @@ export class PromiseQueue<T> {
         return this.queue.length;
     }
 }
+
+/**
+ * Generic keyed promise queue with deduplication.
+ * Jobs with the same key are deduplicated - only the latest task is kept.
+ * Multiple callers can wait for the same keyed job to complete and receive the result.
+ *
+ * @example
+ * ```typescript
+ * const queue = new KeyedPromiseQueue<string, number>();
+ *
+ * const result = await queue.push("key1", async () => {
+ *   return 42;
+ * });
+ * ```
+ */
+export class KeyedPromiseQueue<TKey extends string, TResult = void> {
+    private pendingTasks = new Map<TKey, () => Promise<TResult>>();
+    private processingQueue = new PromiseQueue<void>(1);
+    private processingKey: TKey | null = null;
+    private completionPromises = new Map<
+        TKey,
+        { resolve: (value: TResult) => void; reject: (error: Error) => void }[]
+    >();
+
+    /**
+     * Push a task for processing with a key.
+     * If a task with the same key already exists, it will be replaced with the new task.
+     * Returns a promise that resolves with the task result when the task completes.
+     */
+    public push(key: TKey, task: () => Promise<TResult>): Promise<TResult> {
+        return new Promise((resolve, reject) => {
+            const existingTask = this.pendingTasks.get(key);
+
+            if (existingTask) {
+                console.debug(
+                    `Deduplicating task for ${key} - replacing with latest task`,
+                );
+                this.pendingTasks.set(key, task);
+            } else {
+                console.debug(`Enqueuing task for ${key}`);
+                this.pendingTasks.set(key, task);
+                this.scheduleTask(key);
+            }
+
+            // Register this caller as a waiter for the task result
+            if (!this.completionPromises.has(key)) {
+                this.completionPromises.set(key, []);
+            }
+            this.completionPromises.get(key)!.push({ resolve, reject });
+        });
+    }
+
+    private scheduleTask(key: TKey): void {
+        this.processingQueue.push(async () => {
+            const task = this.pendingTasks.get(key);
+            if (!task) return;
+
+            this.pendingTasks.delete(key);
+            this.processingKey = key;
+
+            try {
+                console.debug(`Processing task for ${key}`);
+                const result = await task();
+
+                const waiters = this.completionPromises.get(key) || [];
+                waiters.forEach((waiter) => waiter.resolve(result));
+                this.completionPromises.delete(key);
+            } catch (error) {
+                console.error(`Error processing task for ${key}:`, error);
+
+                const waiters = this.completionPromises.get(key) || [];
+                waiters.forEach((waiter) =>
+                    waiter.reject(
+                        error instanceof Error
+                            ? error
+                            : new Error(String(error)),
+                    ),
+                );
+                this.completionPromises.delete(key);
+            } finally {
+                this.processingKey = null;
+            }
+        });
+    }
+}

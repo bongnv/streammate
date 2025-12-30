@@ -7,7 +7,7 @@ import {
 } from "../common/constants";
 import { TorrentService } from "./torrent-service";
 import { parseMetadata } from "./torrent-parser";
-import { IndexingQueue, IndexingJob } from "./indexing-queue";
+import { KeyedPromiseQueue } from "../common/promise-queue";
 import { IndexedTorrentRepository, IndexedImdbRepository } from "./repository";
 
 type UpsertTorrentOperation = {
@@ -51,7 +51,7 @@ type IndexTorrentOperation =
 
 export class IndexService {
     private readonly torrentService: TorrentService;
-    private readonly indexingQueue: IndexingQueue;
+    private readonly indexingQueue: KeyedPromiseQueue<string, IndexedTorrent[]>;
     private readonly torrentRepository: IndexedTorrentRepository;
     private readonly imdbRepository: IndexedImdbRepository;
 
@@ -65,47 +65,9 @@ export class IndexService {
         imdbRepository: IndexedImdbRepository;
     }) {
         this.torrentService = torrentService;
-        this.indexingQueue = new IndexingQueue();
+        this.indexingQueue = new KeyedPromiseQueue<string, IndexedTorrent[]>();
         this.torrentRepository = torrentRepository;
         this.imdbRepository = imdbRepository;
-        this.setupQueueHandler();
-    }
-
-    /**
-     * Sets up the queue handler to process indexing jobs.
-     * This handler will be called for each job in the queue.
-     */
-    private setupQueueHandler(): void {
-        this.indexingQueue.onJob(async (job: IndexingJob) => {
-            console.debug(`Queue handler: Processing ${job.indexKey}`);
-
-            // Check if this job was already completed by another request
-            const lastIndexedAt = await this.getLastIndexedAt(job.indexKey);
-            if (lastIndexedAt) {
-                console.debug(
-                    `Job for ${job.indexKey} already indexed at ${lastIndexedAt}, skipping`,
-                );
-                return;
-            }
-
-            const fetchedTorrents = await this.fetchForIndexKey(
-                job.indexKey,
-                job.mediaInfo,
-            );
-
-            console.debug(
-                `Queue handler: Processing ${job.indexKey} with ${fetchedTorrents.length} torrents`,
-            );
-
-            await this.indexTorrents(fetchedTorrents, job.indexedTorrents);
-
-            // Mark as indexed AFTER indexing completes to prevent race conditions
-            await this.markIndexed(job.indexKey);
-
-            console.debug(
-                `Queue handler: Completed indexing for ${job.indexKey}`,
-            );
-        });
     }
 
     /**
@@ -267,14 +229,10 @@ export class IndexService {
             console.debug(`First load for ${indexKey} - queueing indexing job`);
             const indexedTorrents = await indexedTorrentsPromise;
 
-            this.scheduleAsyncIndexing(indexKey, mediaInfo, indexedTorrents);
-
-            // Wait for this specific indexing job to complete
-            await this.indexingQueue.waitForJob(indexKey);
-
-            // Fetch the newly indexed torrents
-            const freshIndexedTorrents = await this.getIndexedTorrents(
-                mediaInfo.imdbId,
+            const freshIndexedTorrents = await this.queueIndexing(
+                indexKey,
+                mediaInfo,
+                indexedTorrents,
             );
 
             return {
@@ -301,7 +259,7 @@ export class IndexService {
         // Stale data - index is outdated, refresh in background
         console.debug(`Stale index for ${indexKey} - scheduling async refresh`);
         const indexedTorrents = await indexedTorrentsPromise;
-        this.scheduleAsyncIndexing(indexKey, mediaInfo, indexedTorrents);
+        this.queueIndexing(indexKey, mediaInfo, indexedTorrents);
         return {
             candidates: this.indexedToEnrichedTorrents(
                 indexedTorrents,
@@ -477,25 +435,50 @@ export class IndexService {
     }
 
     /**
-     * Schedules asynchronous indexing of torrents in the background using the indexing queue.
+     * Queue indexing of torrents using the indexing queue with deduplication.
      * The queue ensures:
      * - Only one job per indexKey runs at a time
      * - Duplicate jobs for the same indexKey are merged (latest data wins)
      * - Proper sequencing and error handling
      * - No race conditions during concurrent requests
+     * Returns the indexed torrents after processing completes.
      */
-    private scheduleAsyncIndexing(
+    private queueIndexing(
         indexKey: string,
         mediaInfo: MediaInfo,
         indexedTorrents: IndexedTorrent[],
-    ): void {
-        const job: IndexingJob = {
-            indexKey,
-            mediaInfo,
-            indexedTorrents,
-        };
+    ): Promise<IndexedTorrent[]> {
+        return this.indexingQueue.push(indexKey, async () => {
+            console.debug(`Queue handler: Processing ${indexKey}`);
 
-        this.indexingQueue.enqueue(job);
+            // Check if this job was already completed by another request
+            const lastIndexedAt = await this.getLastIndexedAt(indexKey);
+            if (lastIndexedAt) {
+                console.debug(
+                    `Job for ${indexKey} already indexed at ${lastIndexedAt}, skipping`,
+                );
+                // Return existing indexed torrents for this imdbId
+                return await this.getIndexedTorrents(mediaInfo.imdbId);
+            }
+
+            const fetchedTorrents = await this.fetchForIndexKey(
+                indexKey,
+                mediaInfo,
+            );
+
+            console.debug(
+                `Queue handler: Processing ${indexKey} with ${fetchedTorrents.length} torrents`,
+            );
+
+            await this.indexTorrents(fetchedTorrents, indexedTorrents);
+
+            // Mark as indexed AFTER indexing completes to prevent race conditions
+            await this.markIndexed(indexKey);
+
+            console.debug(`Queue handler: Completed indexing for ${indexKey}`);
+
+            return this.enrichedToIndexedTorrents(fetchedTorrents, mediaInfo);
+        });
     }
 
     /**
@@ -526,6 +509,21 @@ export class IndexService {
         }
 
         throw new Error(`Invalid index key format: ${indexKey}`);
+    }
+
+    private enrichedToIndexedTorrents(
+        enrichedTorrents: EnrichedTorrent[],
+        mediaInfo: MediaInfo,
+    ): IndexedTorrent[] {
+        const now = new Date();
+        return enrichedTorrents.map((torrent) => ({
+            _id: torrent.hash,
+            name: torrent.name,
+            seeders: torrent.seeds,
+            size: torrent.size,
+            imdbId: mediaInfo.imdbId,
+            updatedAt: now,
+        }));
     }
 
     private indexedToEnrichedTorrents(
