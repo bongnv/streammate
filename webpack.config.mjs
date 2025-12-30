@@ -31,6 +31,20 @@ export default {
     target: "node24",
     externalsType: "commonjs",
     externalsPresets: { node: true },
+    externals: [
+        // Exclude all node_modules from bundling
+        ({ request }, callback) => {
+            // If it's not a relative or absolute path, it's a node_module
+            if (
+                request &&
+                !request.startsWith(".") &&
+                !request.startsWith("/")
+            ) {
+                return callback(null, `commonjs ${request}`);
+            }
+            callback();
+        },
+    ],
     plugins: [
         {
             apply: (compiler) => {

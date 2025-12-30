@@ -227,6 +227,13 @@ export class MetaSearchProvider
             `/meta/${mediaInfo.contentType}/${mediaInfo.imdbCode}.json`,
         );
         const metaResponse = response.data;
+
+        if (!metaResponse?.meta) {
+            throw new Error(
+                `Invalid meta response for ${mediaInfo.imdbCode}: meta object is missing`,
+            );
+        }
+
         const rawYear: string =
             metaResponse.meta.releaseInfo || metaResponse.meta.year || "";
         let fromYear: number;
@@ -250,10 +257,10 @@ export class MetaSearchProvider
         }
 
         return {
-            name: metaResponse.meta.name,
+            name: metaResponse.meta.name || "Unknown",
             mediaInfo,
-            fromYear,
-            toYear,
+            fromYear: fromYear || 0,
+            toYear: toYear || new Date().getFullYear(),
         };
     }
 }

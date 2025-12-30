@@ -1,18 +1,25 @@
 # streammate
-A addon for Stremio
+A Stremio addon for streaming torrents
 
-## TODO 
+## Quick Start
 
-- [x] Add cache control headers
-- [x] Turn off debug logs
-- [ ] support builds in PRs
-- [x] implement torrent parser
-- [x] add torrent filter
-- [x] Treat blu-ray/web the same when sorting torrents
-- [x] sort streams
-- [x] filter torrents after merging (by seeds, size)
-- [x] Check if we need HEAD method for getting a download link
-- [x] filter streams again after parsing
-- [x] Truncate title if it's too long
-- [ ] Add renovate
-- [ ] Add sourcemap to webpack
+```bash
+npm install
+cp .env.example .env
+# Edit .env and add SCRAPINGANT_API_KEY and TORBOX_API_TOKEN
+docker-compose up -d
+npm run dev
+```
+
+## Usage
+
+**Add to Stremio:**
+```
+http://localhost:3000/my-secret-key/manifest.json
+```
+
+**Test streams:**
+- Movie: `http://localhost:3000/my-secret-key/stream/movie/tt0133093.json`
+- TV: `http://localhost:3000/my-secret-key/stream/series/tt0959621:1:1.json`
+
+Replace `my-secret-key` with your SECRET_KEYS from `.env`
