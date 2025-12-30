@@ -1,27 +1,23 @@
 /**
- * Lightweight Promise-based queue with concurrency control.
+ * Lightweight Promise-based queue with single concurrency.
+ * Processes one task at a time in FIFO order.
  * Replaces the async.queue library to reduce bundle size.
  *
  * @example
  * ```typescript
- * const queue = new PromiseQueue<number>(1);
+ * const queue = new PromiseQueue<number>();
  * const result = await queue.push(async () => {
  *   return await fetchData();
  * });
  * ```
  */
 export class PromiseQueue<T> {
-    private readonly concurrency: number;
-    private running = 0;
+    private processing = false;
     private queue: Array<{
         task: () => Promise<T>;
         resolve: (value: T) => void;
         reject: (error: unknown) => void;
     }> = [];
-
-    constructor(concurrency: number = 1) {
-        this.concurrency = concurrency;
-    }
 
     /**
      * Add a task to the queue and return a promise that resolves when the task completes.
@@ -29,16 +25,16 @@ export class PromiseQueue<T> {
     push(task: () => Promise<T>): Promise<T> {
         return new Promise((resolve, reject) => {
             this.queue.push({ task, resolve, reject });
-            this.process();
+            void this.process();
         });
     }
 
     private async process(): Promise<void> {
-        if (this.running >= this.concurrency || this.queue.length === 0) {
+        if (this.processing || this.queue.length === 0) {
             return;
         }
 
-        this.running++;
+        this.processing = true;
         const item = this.queue.shift();
 
         if (item) {
@@ -48,8 +44,8 @@ export class PromiseQueue<T> {
             } catch (error) {
                 item.reject(error);
             } finally {
-                this.running--;
-                this.process();
+                this.processing = false;
+                void this.process(); // Process next task in queue
             }
         }
     }
@@ -78,7 +74,7 @@ export class PromiseQueue<T> {
  */
 export class KeyedPromiseQueue<TKey extends string, TResult = void> {
     private pendingTasks = new Map<TKey, () => Promise<TResult>>();
-    private processingQueue = new PromiseQueue<void>(1);
+    private processingQueue = new PromiseQueue<void>();
     private processingKey: TKey | null = null;
     private completionPromises = new Map<
         TKey,

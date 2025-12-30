@@ -37,7 +37,7 @@ export class ScrapingAntClient {
         this.apiKey = apiKey;
 
         // Create queue with concurrency of 1
-        this.queue = new PromiseQueue<AxiosResponse>(1);
+        this.queue = new PromiseQueue<AxiosResponse>();
 
         this.axiosClient = axios.create({
             baseURL: "https://api.scrapingant.com/v2",

@@ -5,7 +5,7 @@ import {
 
 describe("PromiseQueue", () => {
     test("should execute tasks with concurrency limit", async () => {
-        const queue = new PromiseQueue<number>(1);
+        const queue = new PromiseQueue<number>();
         const executionOrder: number[] = [];
         let running = 0;
         let maxConcurrent = 0;
@@ -31,7 +31,7 @@ describe("PromiseQueue", () => {
     });
 
     test("should handle task errors", async () => {
-        const queue = new PromiseQueue<number>(1);
+        const queue = new PromiseQueue<number>();
 
         const errorTask = async () => {
             throw new Error("Task failed");
@@ -41,7 +41,7 @@ describe("PromiseQueue", () => {
     });
 
     test("should report queue length", async () => {
-        const queue = new PromiseQueue<number>(1);
+        const queue = new PromiseQueue<number>();
 
         const slowTask = async () => {
             await new Promise((resolve) => setTimeout(resolve, 100));
