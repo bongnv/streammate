@@ -8,7 +8,7 @@ import { MovieTorrentProvider } from "./types";
 
 export class YTSProvider implements MovieTorrentProvider {
     private readonly httpClient = axios.create({
-        baseURL: "https://yts.mx/api/v2",
+        baseURL: "https://yts.lt/api/v2",
         timeout: REQUEST_TIMEOUT,
     });
 
