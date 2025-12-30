@@ -19,17 +19,17 @@ export function safeParseInt(val: string): number {
 }
 
 export function parseBytes(value: string): number {
-    const input = value.replaceAll(/[\s,]/g, "").toLowerCase();
+    let input = value.replaceAll(/[\s,]/g, "").toLowerCase();
     let multiplier = 1;
     if (input.endsWith("gb")) {
-        input.replace("gb", "");
+        input = input.replace("gb", "");
         multiplier = 1 << 30;
     } else if (input.endsWith("mb")) {
+        input = input.replace("mb", "");
         multiplier = 1 << 20;
-        input.replace("mb", "");
     } else if (input.endsWith("kb")) {
+        input = input.replace("kb", "");
         multiplier = 1 << 10;
-        input.replace("kb", "");
     }
 
     return Math.floor(parseFloat(input) * multiplier);
