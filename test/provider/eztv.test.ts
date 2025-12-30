@@ -66,11 +66,11 @@ test("should fetch complete series torrents from EZTV with pagination", async ()
     expect(mockScrapingAntClient.get).toHaveBeenCalledTimes(2);
     expect(mockScrapingAntClient.get).toHaveBeenNthCalledWith(
         1,
-        "https://eztv.yt/api/get-torrents?imdb_id=tt6048596&limit=100&page=1",
+        "https://eztv.yt/api/get-torrents?imdb_id=6048596&limit=100&page=1",
     );
     expect(mockScrapingAntClient.get).toHaveBeenNthCalledWith(
         2,
-        "https://eztv.yt/api/get-torrents?imdb_id=tt6048596&limit=100&page=2",
+        "https://eztv.yt/api/get-torrents?imdb_id=6048596&limit=100&page=2",
     );
 });
 

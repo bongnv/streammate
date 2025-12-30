@@ -31,7 +31,8 @@ export class EztvProvider implements CompleteSeriesTorrentProvider {
 
         for (let page = 1; page <= this.maxPages; page++) {
             try {
-                const url = `https://eztv.yt/api/get-torrents?imdb_id=${mediaInfo.imdbCode}&limit=${this.limit}&page=${page}`;
+                const imdbId = mediaInfo.imdbCode.replace(/^tt/, "");
+                const url = `https://eztv.yt/api/get-torrents?imdb_id=${imdbId}&limit=${this.limit}&page=${page}`;
                 const response = await this.scrapingAntClient.get(url);
 
                 if (
