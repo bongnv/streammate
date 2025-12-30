@@ -24,6 +24,7 @@ import { TPBProvider } from "./provider/tpb";
 import { TorrentZ9SearchProvider } from "./provider/torrentz9";
 import { YTSProvider } from "./provider/yts";
 import { MagnetDBSearchProvider } from "./provider/magnetdb";
+import { EztvProvider } from "./provider/eztv";
 import { AdminService } from "./service/admin-service";
 import { parseMediaInfo } from "./common/utils";
 import { connectToDatabase } from "./service/db-initialization";
@@ -59,6 +60,7 @@ const zileanProvider = new ZileanProvider();
 const torrentioProvider = new TorrentioProvider();
 const ytsProvider = new YTSProvider();
 const tpbProvider = new TPBProvider(tpbClient);
+const eztvProvider = new EztvProvider(scrapingAntClient);
 
 // Movie providers
 const movieProviders = [
@@ -74,6 +76,7 @@ const movieProviders = [
 const completeSeriesProviders = [
     torBoxProvider,
     zileanProvider,
+    eztvProvider,
     tpbProvider,
     metaSearchProvider,
 ];
