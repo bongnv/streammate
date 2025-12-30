@@ -51,7 +51,10 @@ type IndexTorrentOperation =
 
 export class IndexService {
     private readonly torrentService: TorrentService;
-    private readonly indexingQueue: KeyedPromiseQueue<string, IndexedTorrent[]>;
+    private readonly indexingQueue: KeyedPromiseQueue<
+        string,
+        EnrichedTorrent[]
+    >;
     private readonly torrentRepository: IndexedTorrentRepository;
     private readonly imdbRepository: IndexedImdbRepository;
 
@@ -65,7 +68,7 @@ export class IndexService {
         imdbRepository: IndexedImdbRepository;
     }) {
         this.torrentService = torrentService;
-        this.indexingQueue = new KeyedPromiseQueue<string, IndexedTorrent[]>();
+        this.indexingQueue = new KeyedPromiseQueue<string, EnrichedTorrent[]>();
         this.torrentRepository = torrentRepository;
         this.imdbRepository = imdbRepository;
     }
@@ -229,17 +232,14 @@ export class IndexService {
             console.debug(`First load for ${indexKey} - queueing indexing job`);
             const indexedTorrents = await indexedTorrentsPromise;
 
-            const freshIndexedTorrents = await this.queueIndexing(
+            const candidates = await this.queueIndexing(
                 indexKey,
                 mediaInfo,
                 indexedTorrents,
             );
 
             return {
-                candidates: this.indexedToEnrichedTorrents(
-                    freshIndexedTorrents,
-                    mediaInfo,
-                ),
+                candidates,
                 isDataFresh: false,
             };
         }
@@ -259,7 +259,7 @@ export class IndexService {
         // Stale data - index is outdated, refresh in background
         console.debug(`Stale index for ${indexKey} - scheduling async refresh`);
         const indexedTorrents = await indexedTorrentsPromise;
-        this.queueIndexing(indexKey, mediaInfo, indexedTorrents);
+        void this.queueIndexing(indexKey, mediaInfo, indexedTorrents);
         return {
             candidates: this.indexedToEnrichedTorrents(
                 indexedTorrents,
@@ -441,13 +441,13 @@ export class IndexService {
      * - Duplicate jobs for the same indexKey are merged (latest data wins)
      * - Proper sequencing and error handling
      * - No race conditions during concurrent requests
-     * Returns the indexed torrents after processing completes.
+     * Returns the enriched torrents after processing completes.
      */
     private queueIndexing(
         indexKey: string,
         mediaInfo: MediaInfo,
         indexedTorrents: IndexedTorrent[],
-    ): Promise<IndexedTorrent[]> {
+    ): Promise<EnrichedTorrent[]> {
         return this.indexingQueue.push(indexKey, async () => {
             console.debug(`Queue handler: Processing ${indexKey}`);
 
@@ -458,7 +458,13 @@ export class IndexService {
                     `Job for ${indexKey} already indexed at ${lastIndexedAt}, skipping`,
                 );
                 // Return existing indexed torrents for this imdbId
-                return await this.getIndexedTorrents(mediaInfo.imdbId);
+                const existingIndexedTorrents = await this.getIndexedTorrents(
+                    mediaInfo.imdbId,
+                );
+                return this.indexedToEnrichedTorrents(
+                    existingIndexedTorrents,
+                    mediaInfo,
+                );
             }
 
             const fetchedTorrents = await this.fetchForIndexKey(
@@ -477,7 +483,7 @@ export class IndexService {
 
             console.debug(`Queue handler: Completed indexing for ${indexKey}`);
 
-            return this.enrichedToIndexedTorrents(fetchedTorrents, mediaInfo);
+            return fetchedTorrents;
         });
     }
 
@@ -509,21 +515,6 @@ export class IndexService {
         }
 
         throw new Error(`Invalid index key format: ${indexKey}`);
-    }
-
-    private enrichedToIndexedTorrents(
-        enrichedTorrents: EnrichedTorrent[],
-        mediaInfo: MediaInfo,
-    ): IndexedTorrent[] {
-        const now = new Date();
-        return enrichedTorrents.map((torrent) => ({
-            _id: torrent.hash,
-            name: torrent.name,
-            seeders: torrent.seeds,
-            size: torrent.size,
-            imdbId: mediaInfo.imdbId,
-            updatedAt: now,
-        }));
     }
 
     private indexedToEnrichedTorrents(
