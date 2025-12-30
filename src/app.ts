@@ -21,7 +21,6 @@ import {
 } from "./common/constants";
 import { TorrentioProvider } from "./provider/torrentio";
 import { TPBProvider } from "./provider/tpb";
-import { LimeSearchProvider } from "./provider/lime";
 import { TorrentZ9SearchProvider } from "./provider/torrentz9";
 import { YTSProvider } from "./provider/yts";
 import { AdminService } from "./service/admin-service";
@@ -31,14 +30,14 @@ import {
     IndexedImdbRepository,
     IndexedTorrentRepository,
 } from "./service/repository";
+import { TPBClient } from "./client/tpb-client";
 
 const app = new Hono();
 
-// Initialize torbox service and search providers
+const tpbClient = new TPBClient(process.env.SCRAPINGANT_API_KEY || "");
 const torBoxService = new TorBoxService(process.env.TORBOX_API_TOKEN || "");
 const searchProviders: TorrentSearchProvider[] = [
-    new TPBSearch(),
-    new LimeSearchProvider(),
+    new TPBSearch(tpbClient),
     new TorrentZ9SearchProvider(),
 ];
 const cacheProviders: TorrentCacheProvider[] = [torBoxService];
@@ -46,13 +45,11 @@ const metaSearchProvider = new MetaSearchProvider(
     searchProviders,
     cacheProviders,
 );
-
-// Initialize torrent providers
 const torBoxProvider = new TorBoxProvider(process.env.TORBOX_API_TOKEN || "");
 const zileanProvider = new ZileanProvider();
 const torrentioProvider = new TorrentioProvider();
 const ytsProvider = new YTSProvider();
-const tpbProvider = new TPBProvider();
+const tpbProvider = new TPBProvider(tpbClient);
 
 // Movie providers
 const movieProviders = [
@@ -60,6 +57,7 @@ const movieProviders = [
     zileanProvider,
     torrentioProvider,
     ytsProvider,
+    tpbProvider,
     metaSearchProvider,
 ];
 

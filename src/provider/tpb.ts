@@ -1,19 +1,18 @@
-import axios from "axios";
-
 import { MediaInfo } from "../model/media-info";
 import { EnrichedTorrent } from "../model/enriched-torrent";
 import { MovieTorrentProvider, CompleteSeriesTorrentProvider } from "./types";
-import { REQUEST_TIMEOUT } from "../common/constants";
 import { safeParseInt } from "../common/utils";
 import { parseMetadata } from "../service/torrent-parser";
+import { TPBClient } from "../client/tpb-client";
 
 export class TPBProvider
     implements MovieTorrentProvider, CompleteSeriesTorrentProvider
 {
-    private readonly tpbClient = axios.create({
-        baseURL: "https://apibay.org",
-        timeout: REQUEST_TIMEOUT,
-    });
+    private readonly tpbClient: TPBClient;
+
+    constructor(tpbClient: TPBClient) {
+        this.tpbClient = tpbClient;
+    }
 
     public getName(): string {
         return "TPB";
