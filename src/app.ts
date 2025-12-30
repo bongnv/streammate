@@ -23,7 +23,7 @@ import { TorrentioProvider } from "./provider/torrentio";
 import { TPBProvider } from "./provider/tpb";
 import { TorrentZ9SearchProvider } from "./provider/torrentz9";
 import { YTSProvider } from "./provider/yts";
-import { MagnetDBSearchProvider } from "./provider/magnetdb";
+// import { MagnetDBSearchProvider } from "./provider/magnetdb";
 import { AdminService } from "./service/admin-service";
 import { parseMediaInfo } from "./common/utils";
 import { connectToDatabase } from "./service/db-initialization";
@@ -32,7 +32,7 @@ import {
     IndexedTorrentRepository,
 } from "./service/repository";
 import { TPBClient } from "./client/tpb-client";
-import { MagnetDBClient } from "./client/magnetdb-client";
+// import { MagnetDBClient } from "./client/magnetdb-client";
 import { ScrapingAntClient } from "./client/scrapingant-client";
 
 const app = new Hono();
@@ -42,12 +42,12 @@ const scrapingAntClient = new ScrapingAntClient(
     process.env.SCRAPINGANT_API_KEY || "",
 );
 const tpbClient = new TPBClient(scrapingAntClient);
-const magnetDBClient = new MagnetDBClient(scrapingAntClient);
+// const magnetDBClient = new MagnetDBClient(scrapingAntClient);
 const torBoxService = new TorBoxService(process.env.TORBOX_API_TOKEN || "");
 const searchProviders: TorrentSearchProvider[] = [
     new TPBSearch(tpbClient),
     new TorrentZ9SearchProvider(),
-    new MagnetDBSearchProvider(magnetDBClient),
+    // new MagnetDBSearchProvider(magnetDBClient),
 ];
 const cacheProviders: TorrentCacheProvider[] = [torBoxService];
 const metaSearchProvider = new MetaSearchProvider(
