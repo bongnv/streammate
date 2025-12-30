@@ -19,7 +19,11 @@ export class MagnetDBSearchProvider implements TorrentSearchProvider {
         keyword: string,
         _mediaInfo: MediaInfo,
     ): Promise<Torrent[]> {
-        const response = await this.magnetDBClient.get(`/e/${keyword}`);
+        // MagnetDB requires keywords to be lowercase with spaces replaced by dashes
+        const formattedKeyword = keyword.toLowerCase().replace(/\s+/g, "-");
+        const response = await this.magnetDBClient.get(
+            `/s/${formattedKeyword}/`,
+        );
         const torrents = scrapeTorrents({
             rawDocument: response.data,
             cssSelector: "#content > div.fill-table > table > tbody > tr",
