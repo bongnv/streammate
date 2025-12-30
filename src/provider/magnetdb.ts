@@ -26,8 +26,9 @@ export class MagnetDBSearchProvider implements TorrentSearchProvider {
         const response = await this.magnetDBClient.get(
             `/${firstLetter}/${formattedKeyword}/se/desc/`,
         );
+        const html = await response.text();
         const torrents = scrapeTorrents({
-            rawDocument: response.data,
+            rawDocument: html,
             cssSelector: "#content > div.fill-table > table > tbody > tr",
             titleSelector: "td.n a",
             hashSelector: "td.m a",

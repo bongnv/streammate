@@ -35,28 +35,27 @@ export class EztvProvider implements CompleteSeriesTorrentProvider {
                 const url = `https://eztv.yt/api/get-torrents?imdb_id=${imdbId}&limit=${this.limit}&page=${page}`;
                 const response = await this.scrapingAntClient.get(url);
 
-                if (
-                    !response.data.torrents ||
-                    response.data.torrents.length === 0
-                ) {
+                const data = (await response.json()) as {
+                    torrents?: EztvTorrent[];
+                };
+
+                if (!data.torrents || data.torrents.length === 0) {
                     break;
                 }
 
-                const torrents = response.data.torrents.map(
-                    (torrent: EztvTorrent) => ({
-                        hash: torrent.hash.toLowerCase(),
-                        name: torrent.title,
-                        size: parseInt(torrent.size_bytes),
-                        seeds: torrent.seeds,
-                        mediaInfo: mediaInfo,
-                        metadata: parseMetadata(torrent.title),
-                    }),
-                );
+                const torrents = data.torrents.map((torrent: EztvTorrent) => ({
+                    hash: torrent.hash.toLowerCase(),
+                    name: torrent.title,
+                    size: parseInt(torrent.size_bytes),
+                    seeds: torrent.seeds,
+                    mediaInfo: mediaInfo,
+                    metadata: parseMetadata(torrent.title),
+                }));
 
                 allTorrents.push(...torrents);
 
                 // If we got less than limit, no more pages available
-                if (response.data.torrents.length < this.limit) {
+                if (data.torrents.length < this.limit) {
                     break;
                 }
             } catch (error) {
@@ -68,7 +67,7 @@ export class EztvProvider implements CompleteSeriesTorrentProvider {
             }
         }
 
-        console.debug(`Found ${allTorrents.length} series torrents from EZTV`);
+        console.debug(`Got ${allTorrents.length} from EZTV`);
         return allTorrents;
     }
 }

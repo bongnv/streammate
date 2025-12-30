@@ -24,7 +24,15 @@ export class TPBProvider
         const response = await this.tpbClient.get(
             `/q.php?q=${mediaInfo.imdbCode}&orderBy=seeds&sortBy=desc`,
         );
-        const torrents: EnrichedTorrent[] = (response.data || []).map(
+
+        const data = (await response.json()) as Array<{
+            info_hash: string;
+            name: string;
+            seeders: string;
+            size: string;
+        }>;
+
+        const torrents: EnrichedTorrent[] = (data || []).map(
             ({
                 info_hash: hash,
                 name,

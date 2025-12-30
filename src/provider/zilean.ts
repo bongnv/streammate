@@ -1,17 +1,23 @@
-import axios, { AxiosInstance } from "axios";
+import { HttpClient } from "../common/http-client";
 import { MovieTorrentProvider, CompleteSeriesTorrentProvider } from "./types";
 import { EnrichedTorrent } from "../model/enriched-torrent";
 import { MediaInfo } from "../model/media-info";
 import { parseMetadata } from "../service/torrent-parser";
 import { REQUEST_TIMEOUT } from "../common/constants";
 
+interface ZileanTorrent {
+    info_hash: string;
+    raw_title: string;
+    size: number;
+}
+
 export class ZileanProvider
     implements MovieTorrentProvider, CompleteSeriesTorrentProvider
 {
-    private readonly zileanClient: AxiosInstance;
+    private readonly zileanClient: HttpClient;
 
     constructor() {
-        this.zileanClient = axios.create({
+        this.zileanClient = new HttpClient({
             baseURL: "https://zilean.elfhosted.com",
             timeout: REQUEST_TIMEOUT,
         });
@@ -28,7 +34,9 @@ export class ZileanProvider
             `/dmm/filtered?imdbId=${mediaInfo.imdbCode}`,
         );
 
-        const torrents = (response.data || []).map(
+        const data = (await response.json()) as ZileanTorrent[];
+
+        return (data || []).map(
             ({
                 info_hash: hash,
                 raw_title: name,
@@ -46,7 +54,6 @@ export class ZileanProvider
                 mediaInfo,
             }),
         );
-        return torrents;
     }
 
     public async fetchMovieTorrents(

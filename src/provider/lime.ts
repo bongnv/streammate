@@ -1,5 +1,4 @@
-import axios from "axios";
-
+import { HttpClient } from "../common/http-client";
 import { TorrentSearchProvider } from "./types";
 import { Torrent } from "../model/enriched-torrent";
 import { MediaInfo } from "../model/media-info";
@@ -7,7 +6,7 @@ import { scrapeTorrents } from "./scrape-helper";
 import { REQUEST_TIMEOUT, CLIENT_USER_AGENT } from "../common/constants";
 
 export class LimeSearchProvider implements TorrentSearchProvider {
-    private readonly limeClient = axios.create({
+    private readonly limeClient = new HttpClient({
         baseURL: "https://www.limetorrents.lol",
         timeout: REQUEST_TIMEOUT,
         headers: {
@@ -26,8 +25,9 @@ export class LimeSearchProvider implements TorrentSearchProvider {
         const response = await this.limeClient.get(
             `/search/all/${keyword}/seeds/`,
         );
+        const html = await response.text();
         const torrents = scrapeTorrents({
-            rawDocument: response.data,
+            rawDocument: html,
             cssSelector: "#content table.table2 tbody tr",
             titleSelector: "td div.tt-name a:nth-of-type(2)",
             hashSelector: "td div.tt-name a",

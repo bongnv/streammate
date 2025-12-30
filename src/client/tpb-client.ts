@@ -1,4 +1,3 @@
-import { AxiosResponse } from "axios";
 import { ScrapingAntClient } from "./scrapingant-client";
 
 export class TPBClient {
@@ -8,7 +7,7 @@ export class TPBClient {
         this.scrapingAntClient = scrapingAntClient;
     }
 
-    public async get(url: string, config?: unknown): Promise<AxiosResponse> {
+    public async get(url: string, config?: unknown): Promise<Response> {
         const fullUrl = `https://apibay.org${url}`;
         return this.scrapingAntClient.get(fullUrl, config);
     }

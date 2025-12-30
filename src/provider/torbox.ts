@@ -1,17 +1,30 @@
-import axios, { AxiosInstance } from "axios";
+import { HttpClient } from "../common/http-client";
 import { EnrichedTorrent } from "../model/enriched-torrent";
 import { MediaInfo } from "../model/media-info";
 import { MovieTorrentProvider, CompleteSeriesTorrentProvider } from "./types";
 import { parseMetadata } from "../service/torrent-parser";
 import { REQUEST_TIMEOUT } from "../common/constants";
 
+interface TorBoxSearchTorrent {
+    hash: string;
+    last_known_seeders: number;
+    raw_title: string;
+    size: number;
+}
+
+interface TorBoxSearchResponse {
+    data?: {
+        torrents?: TorBoxSearchTorrent[];
+    };
+}
+
 export class TorBoxProvider
     implements MovieTorrentProvider, CompleteSeriesTorrentProvider
 {
-    private readonly torBoxClient: AxiosInstance;
+    private readonly torBoxClient: HttpClient;
 
     constructor(apiToken: string) {
-        this.torBoxClient = axios.create({
+        this.torBoxClient = new HttpClient({
             baseURL: "https://search-api.torbox.app",
             timeout: REQUEST_TIMEOUT,
             headers: {
@@ -31,27 +44,16 @@ export class TorBoxProvider
             `/torrents/imdb:${mediaInfo.imdbCode}`,
         );
 
-        const torrents = (response.data?.data.torrents || []).map(
-            ({
-                hash,
-                last_known_seeders: seeds,
-                raw_title: name,
-                size,
-            }: {
-                hash: string;
-                last_known_seeders: number;
-                raw_title: string;
-                size: number;
-            }) => ({
-                hash: hash.toLowerCase(),
-                seeds,
-                name,
-                size,
-                metadata: parseMetadata(name),
-                mediaInfo,
-            }),
-        );
-        return torrents;
+        const data = (await response.json()) as TorBoxSearchResponse;
+
+        return (data?.data?.torrents || []).map((torrent) => ({
+            hash: torrent.hash.toLowerCase(),
+            seeds: torrent.last_known_seeders,
+            name: torrent.raw_title,
+            size: torrent.size,
+            metadata: parseMetadata(torrent.raw_title),
+            mediaInfo,
+        }));
     }
 
     public async fetchMovieTorrents(

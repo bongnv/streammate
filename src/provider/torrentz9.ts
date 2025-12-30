@@ -1,5 +1,4 @@
-import axios from "axios";
-
+import { HttpClient } from "../common/http-client";
 import { CLIENT_USER_AGENT, REQUEST_TIMEOUT } from "../common/constants";
 import { Torrent } from "../model/enriched-torrent";
 import { MediaInfo } from "../model/media-info";
@@ -7,7 +6,7 @@ import { TorrentSearchProvider } from "./types";
 import { scrapeTorrents } from "./scrape-helper";
 
 export class TorrentZ9SearchProvider implements TorrentSearchProvider {
-    private readonly torrentZ9Client = axios.create({
+    private readonly torrentZ9Client = new HttpClient({
         baseURL: "https://torrentz9.org",
         timeout: REQUEST_TIMEOUT,
         headers: {
@@ -26,8 +25,9 @@ export class TorrentZ9SearchProvider implements TorrentSearchProvider {
         const response = await this.torrentZ9Client.get(
             `search?keyword=${keyword}`,
         );
+        const html = await response.text();
         const torrents = scrapeTorrents({
-            rawDocument: response.data,
+            rawDocument: html,
             cssSelector: "table.table tbody tr",
             titleSelector: "td a",
             hashSelector: "td a",

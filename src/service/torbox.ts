@@ -1,4 +1,4 @@
-import axios, { AxiosInstance } from "axios";
+import { HttpClient } from "../common/http-client";
 import {
     CACHE_CHECK_BATCH_SIZE,
     FILE_SIZE_MAX,
@@ -32,8 +32,22 @@ type TorBoxTorrent = {
     files: CachedFile[];
 };
 
+interface TorBoxAPIResponse<T> {
+    success: boolean;
+    data: T;
+}
+
+interface TorBoxCreateTorrentResponse {
+    torrent_id: number;
+}
+
+interface TorBoxCheckCachedItem {
+    hash: string;
+    files: CachedFile[];
+}
+
 export class TorBoxService implements DebridService, TorrentCacheProvider {
-    private readonly torBoxClient: AxiosInstance;
+    private readonly torBoxClient: HttpClient;
     private readonly apiToken: string;
 
     private cachedTorrents: TorBoxTorrent[] = [];
@@ -42,14 +56,11 @@ export class TorBoxService implements DebridService, TorrentCacheProvider {
 
     constructor(apiToken: string) {
         this.apiToken = apiToken;
-        this.torBoxClient = axios.create({
+        this.torBoxClient = new HttpClient({
             baseURL: "https://api.torbox.app/v1/api",
             timeout: TORBOX_REQUEST_TIMEOUT,
             headers: {
                 Authorization: `Bearer ${apiToken}`,
-            },
-            paramsSerializer: {
-                indexes: null, // no brackets at all
             },
         });
     }
@@ -144,12 +155,16 @@ export class TorBoxService implements DebridService, TorrentCacheProvider {
                     offset,
                 },
             });
-            if (!response.data.success) {
-                console.info("Unable to fetch torrents:", response.data);
+            const data = (await response.json()) as TorBoxAPIResponse<
+                TorBoxTorrent[]
+            >;
+
+            if (!data.success) {
+                console.info("Unable to fetch torrents:", data);
                 throw new Error("Unexpected response from TorBox");
             }
 
-            for (const torrent of response.data.data as TorBoxTorrent[]) {
+            for (const torrent of data.data) {
                 if (torrent.download_finished && !torrent.download_present) {
                     console.info(
                         `Got invalid torrent ${torrent.hash}, deleting it.`,
@@ -160,7 +175,7 @@ export class TorBoxService implements DebridService, TorrentCacheProvider {
                 }
             }
 
-            if (response.data.data.length < limit) {
+            if (data.data.length < limit) {
                 break;
             }
             offset += limit;
@@ -209,16 +224,16 @@ export class TorBoxService implements DebridService, TorrentCacheProvider {
             const response = await this.torBoxClient.post(
                 "/torrents/controltorrent",
                 {
-                    torrent_id: torrent.id,
-                    operation: "delete",
+                    body: {
+                        torrent_id: torrent.id,
+                        operation: "delete",
+                    },
                 },
             );
+            const data = (await response.json()) as TorBoxAPIResponse<unknown>;
 
-            if (!response.data.success) {
-                console.info(
-                    `Unable to delete torrent ${torrent.id}:`,
-                    response.data,
-                );
+            if (!data.success) {
+                console.info(`Unable to delete torrent ${torrent.id}:`, data);
             }
         } catch (err) {
             console.info(
@@ -238,13 +253,15 @@ export class TorBoxService implements DebridService, TorrentCacheProvider {
                 seed: "3",
             },
         );
+        const data =
+            (await response.json()) as TorBoxAPIResponse<TorBoxCreateTorrentResponse>;
 
-        if (!response.data.success) {
-            console.info(`Failed to add torrent ${hash}:`, response.data);
+        if (!data.success) {
+            console.info(`Failed to add torrent ${hash}:`, data);
             throw new Error("Failed to add torrent");
         }
 
-        return await this.getTorrentInfo(response.data.data.torrent_id);
+        return await this.getTorrentInfo(data.data.torrent_id);
     }
 
     private async getTorrentInfo(torrentId: number): Promise<TorBoxTorrent> {
@@ -254,16 +271,15 @@ export class TorBoxService implements DebridService, TorrentCacheProvider {
                 id: torrentId,
             },
         });
+        const data =
+            (await response.json()) as TorBoxAPIResponse<TorBoxTorrent>;
 
-        if (!response.data.success) {
-            console.info(
-                `Failed to fetch torrent for ${torrentId}`,
-                response.data,
-            );
+        if (!data.success) {
+            console.info(`Failed to fetch torrent for ${torrentId}`, data);
             throw new Error("Failed to fetch torrent info");
         }
 
-        return response.data.data;
+        return data.data;
     }
 
     private async generateDownloadLink({
@@ -310,14 +326,16 @@ export class TorBoxService implements DebridService, TorrentCacheProvider {
                 token: this.apiToken,
             },
         });
-        if (!response.data.success) {
+        const data = (await response.json()) as TorBoxAPIResponse<string>;
+
+        if (!data.success) {
             console.info(
                 `Unable to generate download link for ${torrent.hash}, ${torrent.id}, ${cachedFile.id}.`,
             );
             throw new Error("Unable to generate download link.");
         }
 
-        return response.data.data;
+        return data.data;
     }
 
     private async getCachedFiles(
@@ -365,11 +383,15 @@ export class TorBoxService implements DebridService, TorrentCacheProvider {
                 hash: hashes,
             },
         });
+        const data = (await response.json()) as TorBoxAPIResponse<
+            TorBoxCheckCachedItem[]
+        >;
 
         const cachedFiles = new Map<string, CachedFile[]>();
-        for (const item of response.data.data) {
+        for (const item of data.data) {
             cachedFiles.set(item.hash.toLowerCase(), item.files);
         }
+
         return cachedFiles;
     }
 

@@ -1,5 +1,4 @@
-import axios, { AxiosInstance } from "axios";
-
+import { HttpClient } from "../common/http-client";
 import { MediaInfo, MediaMetaInfo, ContentType } from "../model/media-info";
 import {
     MovieTorrentProvider,
@@ -26,6 +25,16 @@ function normalizeTitle(s: string): string {
         .toLowerCase();
 }
 
+interface CinemetaMeta {
+    name?: string;
+    releaseInfo?: string;
+    year?: string | number;
+}
+
+interface CinemetaResponse {
+    meta?: CinemetaMeta;
+}
+
 export class MetaSearchProvider
     implements
         MovieTorrentProvider,
@@ -33,7 +42,7 @@ export class MetaSearchProvider
         SeasonPackTorrentProvider,
         EpisodeTorrentProvider
 {
-    private readonly metaClient: AxiosInstance;
+    private readonly metaClient: HttpClient;
     private readonly searchProviders: TorrentSearchProvider[];
     private readonly cacheProviders: TorrentCacheProvider[];
 
@@ -41,7 +50,7 @@ export class MetaSearchProvider
         searchProviders: TorrentSearchProvider[] = [],
         cacheProviders: TorrentCacheProvider[] = [],
     ) {
-        this.metaClient = axios.create({
+        this.metaClient = new HttpClient({
             baseURL: "https://v3-cinemeta.strem.io",
             timeout: REQUEST_TIMEOUT,
         });
@@ -226,7 +235,7 @@ export class MetaSearchProvider
         const response = await this.metaClient.get(
             `/meta/${mediaInfo.contentType}/${mediaInfo.imdbCode}.json`,
         );
-        const metaResponse = response.data;
+        const metaResponse = (await response.json()) as CinemetaResponse;
 
         if (!metaResponse?.meta) {
             throw new Error(
@@ -234,8 +243,9 @@ export class MetaSearchProvider
             );
         }
 
-        const rawYear: string =
-            metaResponse.meta.releaseInfo || metaResponse.meta.year || "";
+        const rawYear: string = String(
+            metaResponse.meta.releaseInfo || metaResponse.meta.year || "",
+        );
         let fromYear: number;
         let toYear: number;
         if (mediaInfo.contentType == ContentType.MOVIE) {

@@ -29,7 +29,15 @@ export class TPBSearch implements TorrentSearchProvider {
         const response = await this.tpbClient.get(
             `/q.php?q=${keyword}&cat=${categories}&orderBy=seeds&sortBy=desc`,
         );
-        const torrents: Torrent[] = (response.data || []).map(
+
+        const data = (await response.json()) as Array<{
+            info_hash: string;
+            name: string;
+            seeders: string;
+            size: string;
+        }>;
+
+        const torrents: Torrent[] = (data || []).map(
             ({
                 info_hash: hash,
                 name,
@@ -47,7 +55,8 @@ export class TPBSearch implements TorrentSearchProvider {
                 size: safeParseInt(size),
             }),
         );
-        console.debug(`Found ${torrents.length} from TPBSearch`);
+
+        console.debug(`Found ${torrents.length} from TPB`);
         return torrents;
     }
 }

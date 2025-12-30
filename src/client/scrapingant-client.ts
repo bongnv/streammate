@@ -1,4 +1,4 @@
-import axios, { AxiosInstance, AxiosResponse } from "axios";
+import { HttpClient } from "../common/http-client";
 import { SCRAPPING_ANT_REQUEST_TIMEOUT } from "../common/constants";
 import { PromiseQueue } from "../common/promise-queue";
 
@@ -23,8 +23,8 @@ import { PromiseQueue } from "../common/promise-queue";
  * ```
  */
 export class ScrapingAntClient {
-    private readonly axiosClient: AxiosInstance;
-    private readonly queue: PromiseQueue<AxiosResponse>;
+    private readonly httpClient: HttpClient;
+    private readonly queue: PromiseQueue<Response>;
     private readonly apiKey: string;
 
     constructor(apiKey: string) {
@@ -37,9 +37,9 @@ export class ScrapingAntClient {
         this.apiKey = apiKey;
 
         // Create queue with concurrency of 1
-        this.queue = new PromiseQueue<AxiosResponse>();
+        this.queue = new PromiseQueue<Response>();
 
-        this.axiosClient = axios.create({
+        this.httpClient = new HttpClient({
             baseURL: "https://api.scrapingant.com/v2",
             timeout: SCRAPPING_ANT_REQUEST_TIMEOUT,
         });
@@ -48,14 +48,11 @@ export class ScrapingAntClient {
     /**
      * Fetch a URL through ScrapingAnt with rate limiting
      * @param targetUrl The URL to scrape
-     * @param config Optional axios config
+     * @param config Optional request config
      */
-    public async get(
-        targetUrl: string,
-        config?: unknown,
-    ): Promise<AxiosResponse> {
+    public async get(targetUrl: string, config?: unknown): Promise<Response> {
         return this.queue.push(async () => {
-            return await this.axiosClient.get(
+            return await this.httpClient.get(
                 `/general?url=${encodeURIComponent(targetUrl)}&x-api-key=${this.apiKey}&browser=false`,
                 config as Record<string, unknown>,
             );

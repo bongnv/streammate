@@ -1,11 +1,19 @@
-import axios, { AxiosInstance } from "axios";
-
+import { HttpClient } from "../common/http-client";
 import { EnrichedTorrent } from "../model/enriched-torrent";
 import { MediaInfo } from "../model/media-info";
 import { MovieTorrentProvider, EpisodeTorrentProvider } from "./types";
 import { REQUEST_TIMEOUT } from "../common/constants";
 import { parseMetadata } from "../service/torrent-parser";
 import { parseBytes } from "../common/utils";
+
+interface TorrentioStream {
+    infoHash: string;
+    title: string;
+}
+
+interface TorrentioResponse {
+    streams: TorrentioStream[];
+}
 
 function parseTorrentioItem({
     hash,
@@ -34,7 +42,7 @@ function parseTorrentioItem({
 export class TorrentioProvider
     implements MovieTorrentProvider, EpisodeTorrentProvider
 {
-    private readonly torrentioClient: AxiosInstance = axios.create({
+    private readonly torrentioClient: HttpClient = new HttpClient({
         baseURL: "https://torrentio.strem.fun",
         timeout: REQUEST_TIMEOUT,
     });
@@ -49,13 +57,13 @@ export class TorrentioProvider
         const response = await this.torrentioClient.get(
             `/qualityfilter=threed,scr,cam/stream/movie/${mediaInfo.imdbCode}.json`,
         );
-        const torrents = response.data.streams.map(
-            (item: { infoHash: string; title: string }) =>
-                parseTorrentioItem({
-                    hash: item.infoHash,
-                    title: item.title,
-                    mediaInfo: mediaInfo,
-                }),
+        const data = (await response.json()) as TorrentioResponse;
+        const torrents = data.streams.map((item) =>
+            parseTorrentioItem({
+                hash: item.infoHash,
+                title: item.title,
+                mediaInfo: mediaInfo,
+            }),
         );
         console.debug(`Found ${torrents.length} movies from Torrentio`);
         return torrents;
@@ -67,13 +75,13 @@ export class TorrentioProvider
         const response = await this.torrentioClient.get(
             `/qualityfilter=threed,scr,cam/stream/series/${mediaInfo.imdbCode}:${mediaInfo.season}:${mediaInfo.episode}.json`,
         );
-        const torrents = response.data.streams.map(
-            (item: { infoHash: string; title: string }) =>
-                parseTorrentioItem({
-                    hash: item.infoHash,
-                    title: item.title,
-                    mediaInfo: mediaInfo,
-                }),
+        const data = (await response.json()) as TorrentioResponse;
+        const torrents = data.streams.map((item) =>
+            parseTorrentioItem({
+                hash: item.infoHash,
+                title: item.title,
+                mediaInfo: mediaInfo,
+            }),
         );
         console.debug(`Found ${torrents.length} episodes from Torrentio`);
         return torrents;
