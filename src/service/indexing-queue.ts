@@ -22,6 +22,7 @@ export type IndexingJob = {
 export class IndexingQueue {
     private pendingJobs = new Map<string, IndexingJob>(); // Deduplicate by indexKey
     private processingQueue = new PromiseQueue<void>(1); // Process one job at a time
+    private processingJob: string | null = null; // Currently processing job
     private jobCallback?: (job: IndexingJob) => Promise<void>;
     private jobCompletionPromises = new Map<
         string,
@@ -68,8 +69,9 @@ export class IndexingQueue {
                 return;
             }
 
-            // Remove from pending before processing
+            // Remove from pending and mark as processing
             this.pendingJobs.delete(indexKey);
+            this.processingJob = indexKey;
 
             try {
                 if (this.jobCallback) {
@@ -94,6 +96,8 @@ export class IndexingQueue {
                     ),
                 );
                 this.jobCompletionPromises.delete(indexKey);
+            } finally {
+                this.processingJob = null;
             }
         });
     }
@@ -101,23 +105,34 @@ export class IndexingQueue {
     /**
      * Wait for a specific job to complete by indexKey.
      * Resolves when the job is done processing.
+     * If the job is not currently pending or processing, resolves immediately.
      */
     public async waitForJob(indexKey: string): Promise<void> {
         return new Promise((resolve, reject) => {
-            // If the job is not pending or being processed, it may already be done
-            if (
-                !this.pendingJobs.has(indexKey) &&
-                this.processingQueue.length === 0
-            ) {
-                resolve();
+            // If the job is currently processing, wait for it
+            if (this.processingJob === indexKey) {
+                if (!this.jobCompletionPromises.has(indexKey)) {
+                    this.jobCompletionPromises.set(indexKey, []);
+                }
+                this.jobCompletionPromises
+                    .get(indexKey)!
+                    .push({ resolve, reject });
                 return;
             }
 
-            // Add this promise to the waiters for this indexKey
-            if (!this.jobCompletionPromises.has(indexKey)) {
-                this.jobCompletionPromises.set(indexKey, []);
+            // If the job is pending, wait for it
+            if (this.pendingJobs.has(indexKey)) {
+                if (!this.jobCompletionPromises.has(indexKey)) {
+                    this.jobCompletionPromises.set(indexKey, []);
+                }
+                this.jobCompletionPromises
+                    .get(indexKey)!
+                    .push({ resolve, reject });
+                return;
             }
-            this.jobCompletionPromises.get(indexKey)!.push({ resolve, reject });
+
+            // Job not found - it's either completed or never existed
+            resolve();
         });
     }
 }

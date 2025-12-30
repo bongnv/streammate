@@ -12,7 +12,6 @@
     "devDependencies": {
         "@eslint/js": "^9.16.0",
         "@tsconfig/node24": "^24.0.3",
-        "@types/cheerio": "^0.22.35",
         "@types/ejs": "^3.1.5",
         "@types/jest": "^29.5.14",
         "@types/node": "^24.0.0",
@@ -35,9 +34,10 @@
     "dependencies": {
         "@hono/node-server": "^1.13.7",
         "axios": "^1.7.9",
-        "cheerio": "^1.0.0",
+        "css-select": "^6.0.0",
         "ejs": "^3.1.10",
         "hono": "^4.6.14",
+        "htmlparser2": "^10.0.0",
         "mongodb": "^6.11.0"
     }
 }
