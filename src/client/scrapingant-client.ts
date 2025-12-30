@@ -1,6 +1,6 @@
 import axios, { AxiosInstance, AxiosResponse } from "axios";
-import * as async from "async";
 import { SCRAPPING_ANT_REQUEST_TIMEOUT } from "../common/constants";
+import { PromiseQueue } from "../common/promise-queue";
 
 /**
  * Shared ScrapingAnt client with centralized rate limiting.
@@ -24,7 +24,7 @@ import { SCRAPPING_ANT_REQUEST_TIMEOUT } from "../common/constants";
  */
 export class ScrapingAntClient {
     private readonly axiosClient: AxiosInstance;
-    private readonly queue: async.QueueObject<() => Promise<AxiosResponse>>;
+    private readonly queue: PromiseQueue<AxiosResponse>;
     private readonly apiKey: string;
 
     constructor(apiKey: string) {
@@ -37,9 +37,7 @@ export class ScrapingAntClient {
         this.apiKey = apiKey;
 
         // Create queue with concurrency of 1
-        this.queue = async.queue(async (task: () => Promise<AxiosResponse>) => {
-            return await task();
-        }, 1);
+        this.queue = new PromiseQueue<AxiosResponse>(1);
 
         this.axiosClient = axios.create({
             baseURL: "https://api.scrapingant.com/v2",
@@ -56,20 +54,11 @@ export class ScrapingAntClient {
         targetUrl: string,
         config?: unknown,
     ): Promise<AxiosResponse> {
-        return new Promise((resolve, reject) => {
-            this.queue.push(async () => {
-                try {
-                    const response = await this.axiosClient.get(
-                        `/general?url=${encodeURIComponent(targetUrl)}&x-api-key=${this.apiKey}&browser=false`,
-                        config as Record<string, unknown>,
-                    );
-                    resolve(response);
-                    return response;
-                } catch (error) {
-                    reject(error);
-                    throw error;
-                }
-            });
+        return this.queue.push(async () => {
+            return await this.axiosClient.get(
+                `/general?url=${encodeURIComponent(targetUrl)}&x-api-key=${this.apiKey}&browser=false`,
+                config as Record<string, unknown>,
+            );
         });
     }
 }

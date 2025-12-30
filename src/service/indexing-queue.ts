@@ -1,5 +1,6 @@
 import { IndexedTorrent } from "../model/indexed-torrent";
 import { MediaInfo } from "../model/media-info";
+import { PromiseQueue } from "../common/promise-queue";
 
 /**
  * Represents a single indexing job in the queue
@@ -19,13 +20,9 @@ export type IndexingJob = {
  * - Proper error handling and recovery
  */
 export class IndexingQueue {
-    private queue: IndexingJob[] = [];
-    private processing = false;
-    private activeJobs = new Set<string>(); // Track which indexKeys are currently being processed
-    private jobCallbacks = new Map<
-        string,
-        (job: IndexingJob) => Promise<void>
-    >();
+    private pendingJobs = new Map<string, IndexingJob>(); // Deduplicate by indexKey
+    private processingQueue = new PromiseQueue<void>(1); // Process one job at a time
+    private jobCallback?: (job: IndexingJob) => Promise<void>;
     private jobCompletionPromises = new Map<
         string,
         { resolve: () => void; reject: (error: Error) => void }[]
@@ -36,23 +33,20 @@ export class IndexingQueue {
      * If a job for the same indexKey already exists, it will be updated with the latest data.
      */
     public enqueue(job: IndexingJob): void {
-        const existingIndex = this.queue.findIndex(
-            (j) => j.indexKey === job.indexKey,
-        );
+        const existingJob = this.pendingJobs.get(job.indexKey);
 
-        if (existingIndex !== -1) {
+        if (existingJob) {
             // Job already in queue - update it with latest data
             console.debug(
                 `Deduplicating job for ${job.indexKey} - updating with latest data`,
             );
-            this.queue[existingIndex] = job;
+            this.pendingJobs.set(job.indexKey, job);
         } else {
             // New job - add to queue
             console.debug(`Enqueuing job for ${job.indexKey}`);
-            this.queue.push(job);
+            this.pendingJobs.set(job.indexKey, job);
+            this.scheduleJob(job.indexKey);
         }
-
-        this.processNext();
     }
 
     /**
@@ -60,74 +54,48 @@ export class IndexingQueue {
      * The callback should execute the actual indexing logic.
      */
     public onJob(callback: (job: IndexingJob) => Promise<void>): void {
-        this.jobCallbacks.set("default", callback);
+        this.jobCallback = callback;
     }
 
     /**
-     * Process the next job in the queue.
-     * Ensures only one job runs at a time per indexKey, and proper error handling.
+     * Schedule a job for processing using the PromiseQueue.
      */
-    private async processNext(): Promise<void> {
-        if (this.processing || this.queue.length === 0) {
-            return;
-        }
+    private scheduleJob(indexKey: string): void {
+        this.processingQueue.push(async () => {
+            const job = this.pendingJobs.get(indexKey);
+            if (!job) {
+                // Job may have been merged or cancelled
+                return;
+            }
 
-        this.processing = true;
+            // Remove from pending before processing
+            this.pendingJobs.delete(indexKey);
 
-        try {
-            while (this.queue.length > 0) {
-                const job = this.queue.shift()!;
-
-                // Skip if this indexKey is already being processed
-                if (this.activeJobs.has(job.indexKey)) {
-                    console.debug(
-                        `Job for ${job.indexKey} already in progress - requeuing`,
-                    );
-                    this.queue.unshift(job);
-                    break;
+            try {
+                if (this.jobCallback) {
+                    console.debug(`Processing job for ${indexKey}`);
+                    await this.jobCallback(job);
                 }
 
-                this.activeJobs.add(job.indexKey);
+                // Resolve all waiting promises for this job
+                const waiters = this.jobCompletionPromises.get(indexKey) || [];
+                waiters.forEach((waiter) => waiter.resolve());
+                this.jobCompletionPromises.delete(indexKey);
+            } catch (error) {
+                console.error(`Error processing job for ${indexKey}:`, error);
 
-                try {
-                    const callback = this.jobCallbacks.get("default");
-                    if (callback) {
-                        console.debug(`Processing job for ${job.indexKey}`);
-                        await callback(job);
-                    }
-                } catch (error) {
-                    console.error(
-                        `Error processing job for ${job.indexKey}:`,
-                        error,
-                    );
-                    // Reject waiting promises on error
-                    const waiters =
-                        this.jobCompletionPromises.get(job.indexKey) || [];
-                    waiters.forEach((waiter) =>
-                        waiter.reject(
-                            error instanceof Error
-                                ? error
-                                : new Error(String(error)),
-                        ),
-                    );
-                    this.jobCompletionPromises.delete(job.indexKey);
-                } finally {
-                    this.activeJobs.delete(job.indexKey);
-                    // Resolve all waiting promises for this job
-                    const waiters =
-                        this.jobCompletionPromises.get(job.indexKey) || [];
-                    waiters.forEach((waiter) => waiter.resolve());
-                    this.jobCompletionPromises.delete(job.indexKey);
-                }
+                // Reject waiting promises on error
+                const waiters = this.jobCompletionPromises.get(indexKey) || [];
+                waiters.forEach((waiter) =>
+                    waiter.reject(
+                        error instanceof Error
+                            ? error
+                            : new Error(String(error)),
+                    ),
+                );
+                this.jobCompletionPromises.delete(indexKey);
             }
-        } finally {
-            this.processing = false;
-
-            // If new jobs were added while processing, continue
-            if (this.queue.length > 0) {
-                this.processNext();
-            }
-        }
+        });
     }
 
     /**
@@ -136,10 +104,10 @@ export class IndexingQueue {
      */
     public async waitForJob(indexKey: string): Promise<void> {
         return new Promise((resolve, reject) => {
-            // If the job is not currently queued or being processed, it may already be done
+            // If the job is not pending or being processed, it may already be done
             if (
-                !this.activeJobs.has(indexKey) &&
-                !this.queue.some((j) => j.indexKey === indexKey)
+                !this.pendingJobs.has(indexKey) &&
+                this.processingQueue.length === 0
             ) {
                 resolve();
                 return;
