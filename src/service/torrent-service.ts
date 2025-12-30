@@ -31,7 +31,7 @@ export class TorrentService {
     ): Promise<EnrichedTorrent[]> {
         return this.fetchFromProviders(
             this.movieProviders.map((p) => ({
-                provider: p,
+                providerName: p.getName(),
                 fetchFn: () => p.fetchMovieTorrents(mediaInfo),
             })),
             mediaInfo,
@@ -43,7 +43,7 @@ export class TorrentService {
     ): Promise<EnrichedTorrent[]> {
         return this.fetchFromProviders(
             this.completeSeriesProviders.map((p) => ({
-                provider: p,
+                providerName: p.getName(),
                 fetchFn: () => p.fetchCompleteSeriesTorrents(mediaInfo),
             })),
             mediaInfo,
@@ -55,7 +55,7 @@ export class TorrentService {
     ): Promise<EnrichedTorrent[]> {
         return this.fetchFromProviders(
             this.seasonPackProviders.map((p) => ({
-                provider: p,
+                providerName: p.getName(),
                 fetchFn: () => p.fetchSeasonPackTorrents(mediaInfo),
             })),
             mediaInfo,
@@ -67,7 +67,7 @@ export class TorrentService {
     ): Promise<EnrichedTorrent[]> {
         return this.fetchFromProviders(
             this.episodeProviders.map((p) => ({
-                provider: p,
+                providerName: p.getName(),
                 fetchFn: () => p.fetchEpisodeTorrents(mediaInfo),
             })),
             mediaInfo,
@@ -76,24 +76,20 @@ export class TorrentService {
 
     private async fetchFromProviders(
         providers: Array<{
-            provider:
-                | MovieTorrentProvider
-                | CompleteSeriesTorrentProvider
-                | SeasonPackTorrentProvider
-                | EpisodeTorrentProvider;
+            providerName: string;
             fetchFn: () => Promise<EnrichedTorrent[]>;
         }>,
         mediaInfo: MediaInfo,
     ): Promise<EnrichedTorrent[]> {
-        const allPromises = providers.map(({ provider, fetchFn }) => {
+        const allPromises = providers.map(({ providerName, fetchFn }) => {
             return fetchFn()
                 .then((torrents) => ({
-                    provider,
+                    providerName,
                     torrents,
                     success: true as const,
                 }))
                 .catch((error) => ({
-                    provider,
+                    providerName,
                     error,
                     success: false as const,
                 }));
@@ -105,14 +101,13 @@ export class TorrentService {
                 return result.torrents;
             }
 
-            const providerName = result.provider.getName();
             console.error(
-                `Failed to load torrents from ${providerName} (${mediaInfo.imdbCode}):`,
+                `Failed to load torrents from ${result.providerName} (${mediaInfo.imdbCode}):`,
                 result.error?.message || result.error,
             );
             if (result.error?.stack) {
                 console.debug(
-                    `${providerName} stack trace:`,
+                    `${result.providerName} stack trace:`,
                     result.error.stack,
                 );
             }
