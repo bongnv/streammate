@@ -81,18 +81,21 @@ export class TorrentService {
         }>,
         mediaInfo: MediaInfo,
     ): Promise<EnrichedTorrent[]> {
-        const allPromises = providers.map(({ providerName, fetchFn }) => {
-            return fetchFn()
-                .then((torrents) => ({
+        const allPromises = providers.map(async ({ providerName, fetchFn }) => {
+            try {
+                const torrents = await fetchFn();
+                return {
                     providerName,
                     torrents,
                     success: true as const,
-                }))
-                .catch((error) => ({
+                };
+            } catch (error: unknown) {
+                return {
                     providerName,
                     error,
                     success: false as const,
-                }));
+                };
+            }
         });
 
         const results = await Promise.all(allPromises);
@@ -101,11 +104,15 @@ export class TorrentService {
                 return result.torrents;
             }
 
+            const errorMessage =
+                result.error instanceof Error
+                    ? result.error.message
+                    : String(result.error);
             console.error(
                 `Failed to load torrents from ${result.providerName} (${mediaInfo.imdbCode}):`,
-                result.error?.message || result.error,
+                errorMessage,
             );
-            if (result.error?.stack) {
+            if (result.error instanceof Error && result.error.stack) {
                 console.debug(
                     `${result.providerName} stack trace:`,
                     result.error.stack,
