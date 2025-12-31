@@ -9,9 +9,14 @@ export class IndexedImdbRepository {
     private collectionPromise: Promise<Collection<IndexedImdb>>;
 
     constructor(dbPromise: Promise<Db>) {
-        this.collectionPromise = dbPromise.then((db) =>
-            db.collection<IndexedImdb>("IndexedImdb"),
-        );
+        this.collectionPromise = this.initializeCollection(dbPromise);
+    }
+
+    private async initializeCollection(
+        dbPromise: Promise<Db>,
+    ): Promise<Collection<IndexedImdb>> {
+        const db = await dbPromise;
+        return db.collection<IndexedImdb>("IndexedImdb");
     }
 
     private async getCollection(): Promise<Collection<IndexedImdb>> {

@@ -229,7 +229,7 @@ app.get(
             if (e instanceof TorrentDownloadingError) {
                 return ctx.redirect(DOWNLOADING_ERROR_URL);
             } else {
-                console.log(`Got error when generating link for ${hash}`, e);
+                console.error(`Got error when generating link for ${hash}`, e);
                 return ctx.redirect(SYSTEM_ERROR_URL);
             }
         }

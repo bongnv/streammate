@@ -98,39 +98,47 @@ export class MetaSearchProvider implements TorrentProvider {
 
         // Search with each search provider using all keywords
         const searchPromises = this.searchProviders.flatMap((searchProvider) =>
-            keywords.map((keyword) =>
-                searchProvider
-                    .searchTorrents(keyword, mediaInfo)
-                    .then((torrents) => ({
+            keywords.map(async (keyword) => {
+                try {
+                    const torrents = await searchProvider.searchTorrents(
+                        keyword,
+                        mediaInfo,
+                    );
+                    return {
                         providerName: searchProvider.getName(),
                         keyword,
                         torrents,
                         success: true as const,
-                    }))
-                    .catch((error) => ({
+                    };
+                } catch (error) {
+                    return {
                         providerName: searchProvider.getName(),
                         keyword,
                         error,
                         success: false as const,
-                    })),
-            ),
+                    };
+                }
+            }),
         );
 
         // Fetch from cache providers (called ONCE per request, not per keyword)
-        const cachePromises = this.cacheProviders.map((cacheProvider) =>
-            cacheProvider
-                .getCachedTorrents(mediaInfo)
-                .then((torrents) => ({
+        const cachePromises = this.cacheProviders.map(async (cacheProvider) => {
+            try {
+                const torrents =
+                    await cacheProvider.getCachedTorrents(mediaInfo);
+                return {
                     providerName: cacheProvider.getName(),
                     torrents,
                     success: true as const,
-                }))
-                .catch((error) => ({
+                };
+            } catch (error) {
+                return {
                     providerName: cacheProvider.getName(),
                     error,
                     success: false as const,
-                })),
-        );
+                };
+            }
+        });
 
         const results = await Promise.all([
             ...searchPromises,
@@ -144,11 +152,15 @@ export class MetaSearchProvider implements TorrentProvider {
             const keyword =
                 "keyword" in result ? ` with keyword "${result.keyword}"` : "";
 
+            const errorMessage =
+                result.error instanceof Error
+                    ? result.error.message
+                    : String(result.error);
             console.error(
                 `Failed to get torrents from ${result.providerName}${keyword} (${mediaInfo.imdbCode}, ${metaInfo.name}):`,
-                result.error?.message || result.error,
+                errorMessage,
             );
-            if (result.error?.stack) {
+            if (result.error instanceof Error && result.error.stack) {
                 console.debug(
                     `${result.providerName} stack trace:`,
                     result.error.stack,

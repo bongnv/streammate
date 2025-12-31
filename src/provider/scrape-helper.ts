@@ -63,7 +63,7 @@ function parseSeeders(element: Element, cssSelector: string): number {
     try {
         return parseInt(rawSeeders, 10);
     } catch (e) {
-        console.log(`Failed to parse seeders ${rawSeeders}`, e);
+        console.info(`Failed to parse seeders ${rawSeeders}`, e);
         return 0;
     }
 }
@@ -77,7 +77,7 @@ function parseSize(element: Element, cssSelector: string): number {
     try {
         return parseBytes(rawSize);
     } catch (e) {
-        console.log(`Failed to parse size ${rawSize}`, e);
+        console.info(`Failed to parse size ${rawSize}`, e);
         return 0;
     }
 }

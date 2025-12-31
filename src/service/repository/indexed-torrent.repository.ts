@@ -9,9 +9,14 @@ export class IndexedTorrentRepository {
     private collectionPromise: Promise<Collection<IndexedTorrent>>;
 
     constructor(dbPromise: Promise<Db>) {
-        this.collectionPromise = dbPromise.then((db) =>
-            db.collection<IndexedTorrent>("IndexedTorrent"),
-        );
+        this.collectionPromise = this.initializeCollection(dbPromise);
+    }
+
+    private async initializeCollection(
+        dbPromise: Promise<Db>,
+    ): Promise<Collection<IndexedTorrent>> {
+        const db = await dbPromise;
+        return db.collection<IndexedTorrent>("IndexedTorrent");
     }
 
     private async getCollection(): Promise<Collection<IndexedTorrent>> {
