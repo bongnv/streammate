@@ -5,6 +5,7 @@ import { TorrentSearchStrategy } from "./types";
 import { IndexingContext } from "./indexing-context";
 import { FILE_SIZE_MIN, SEEDS_MAX } from "../common/constants";
 import { SearchType } from "../common/types";
+import { IndexedTorrent } from "../model/indexed-torrent";
 
 export abstract class BaseSearchStrategy implements TorrentSearchStrategy {
     protected abstract readonly providers: TorrentProvider[];
@@ -34,71 +35,108 @@ export abstract class BaseSearchStrategy implements TorrentSearchStrategy {
             this.indexingContext.findIndexedTorrentsByImdbId(mediaInfo.imdbId);
         const lastIndexedAt =
             await this.indexingContext.getLastIndexedAt(indexKey);
-        const freshCutOff = new Date(
-            new Date().getTime() - this.freshnessDuration,
-        );
 
         // First load - no previous index exists, queue indexing and wait for it
         if (!lastIndexedAt) {
-            console.debug(`First load for ${indexKey} - queueing indexing job`);
-            const indexedTorrents = await indexedTorrentsPromise;
-
-            const fetchedCandidates = await this.indexingContext.queueIndexing(
+            return this.handleFirstLoad(
                 indexKey,
                 mediaInfo,
+                indexedTorrentsPromise,
+            );
+        }
+
+        // Check if data is fresh
+        const isFresh = this.isDataFresh(lastIndexedAt);
+
+        // Fresh data - return cached torrents immediately
+        if (isFresh) {
+            console.debug(`Indexed data is still fresh: ${lastIndexedAt}`);
+            return this.buildCandidatesFromCache(
+                mediaInfo,
+                indexedTorrentsPromise,
+                true,
+            );
+        }
+
+        // Stale data - return cached data and refresh in background
+        return this.handleStaleData(
+            indexKey,
+            mediaInfo,
+            indexedTorrentsPromise,
+        );
+    }
+
+    private async handleFirstLoad(
+        indexKey: string,
+        mediaInfo: MediaInfo,
+        indexedTorrentsPromise: Promise<IndexedTorrent[]>,
+    ): Promise<{ candidates: EnrichedTorrent[]; isDataFresh: boolean }> {
+        console.debug(`First load for ${indexKey} - queueing indexing job`);
+        const indexedTorrents = await indexedTorrentsPromise;
+
+        const fetchedCandidates = await this.indexingContext.queueIndexing(
+            indexKey,
+            mediaInfo,
+            indexedTorrents,
+            () => this.fetchFromProviders(mediaInfo),
+        );
+
+        const existingCandidates =
+            this.indexingContext.indexedToEnrichedTorrents(
                 indexedTorrents,
-                () => this.execute(mediaInfo),
+                mediaInfo,
             );
 
-            const existingEnriched =
-                this.indexingContext.indexedToEnrichedTorrents(
-                    indexedTorrents,
-                    mediaInfo,
-                );
+        return {
+            candidates: [...fetchedCandidates, ...existingCandidates],
+            isDataFresh: false,
+        };
+    }
 
-            return {
-                candidates: [...fetchedCandidates, ...existingEnriched],
-                isDataFresh: false,
-            };
-        }
-
-        // Fresh data - index is recent enough, use cached torrents
-        if (lastIndexedAt > freshCutOff) {
-            console.debug(`Indexed data is still fresh: ${lastIndexedAt}`);
-            return {
-                candidates: this.indexingContext.indexedToEnrichedTorrents(
-                    await indexedTorrentsPromise,
-                    mediaInfo,
-                ),
-                isDataFresh: true,
-            };
-        }
-
-        // Stale data - index is outdated, refresh in background
+    private async handleStaleData(
+        indexKey: string,
+        mediaInfo: MediaInfo,
+        indexedTorrentsPromise: Promise<IndexedTorrent[]>,
+    ): Promise<{ candidates: EnrichedTorrent[]; isDataFresh: boolean }> {
         console.debug(`Stale index for ${indexKey} - scheduling async refresh`);
         const indexedTorrents = await indexedTorrentsPromise;
+
+        // Refresh in background
         void this.indexingContext.queueIndexing(
             indexKey,
             mediaInfo,
             indexedTorrents,
-            () => this.execute(mediaInfo),
+            () => this.fetchFromProviders(mediaInfo),
         );
+
+        return this.buildCandidatesFromCache(mediaInfo, indexedTorrents, false);
+    }
+
+    private async buildCandidatesFromCache(
+        mediaInfo: MediaInfo,
+        indexedTorrentsOrPromise: IndexedTorrent[] | Promise<IndexedTorrent[]>,
+        isDataFresh: boolean,
+    ): Promise<{ candidates: EnrichedTorrent[]; isDataFresh: boolean }> {
+        const indexedTorrents = await Promise.resolve(indexedTorrentsOrPromise);
         return {
             candidates: this.indexingContext.indexedToEnrichedTorrents(
                 indexedTorrents,
                 mediaInfo,
             ),
-            isDataFresh: false,
+            isDataFresh,
         };
     }
 
-    /**
-     * Execute the search by fetching from providers and processing results.
-     */
-    protected async execute(mediaInfo: MediaInfo): Promise<EnrichedTorrent[]> {
-        return this.fetchFromProviders(mediaInfo);
+    private isDataFresh(lastIndexedAt: Date): boolean {
+        const freshCutOff = new Date(
+            new Date().getTime() - this.freshnessDuration,
+        );
+        return lastIndexedAt > freshCutOff;
     }
 
+    /**
+     * Fetch torrents from all providers, merge and filter results.
+     */
     protected async fetchFromProviders(
         mediaInfo: MediaInfo,
     ): Promise<EnrichedTorrent[]> {
