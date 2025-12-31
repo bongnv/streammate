@@ -1,6 +1,7 @@
 import { EztvProvider } from "../../src/provider/eztv";
 import { ContentType, MediaInfo } from "../../src/model/media-info";
 import { ScrapingAntClient } from "../../src/client/scrapingant-client";
+import { SearchType } from "../../src/common/types";
 
 jest.mock("../../src/client/scrapingant-client");
 
@@ -66,7 +67,10 @@ test("should fetch complete series torrents from EZTV with pagination", async ()
         episode: "8",
     });
 
-    const results = await provider.fetchCompleteSeriesTorrents(mediaInfo);
+    const results = await provider.fetchTorrents(
+        SearchType.COMPLETE_SERIES,
+        mediaInfo,
+    );
 
     expect(results.length).toBe(129);
     expect(results[0].hash).toBe("hash1");
@@ -105,7 +109,10 @@ test("should stop pagination when no more results", async () => {
         imdbCode: "tt0412142",
     });
 
-    const results = await provider.fetchCompleteSeriesTorrents(mediaInfo);
+    const results = await provider.fetchTorrents(
+        SearchType.COMPLETE_SERIES,
+        mediaInfo,
+    );
 
     expect(results.length).toBe(50);
     expect(mockScrapingAntClient.get).toHaveBeenCalledTimes(1);
@@ -120,7 +127,10 @@ test("should handle API errors gracefully", async () => {
         imdbCode: "tt0412142",
     });
 
-    const results = await provider.fetchCompleteSeriesTorrents(mediaInfo);
+    const results = await provider.fetchTorrents(
+        SearchType.COMPLETE_SERIES,
+        mediaInfo,
+    );
 
     expect(results).toEqual([]);
 });
@@ -134,7 +144,26 @@ test("should handle empty response", async () => {
         imdbCode: "tt0412142",
     });
 
-    const results = await provider.fetchCompleteSeriesTorrents(mediaInfo);
+    const results = await provider.fetchTorrents(
+        SearchType.COMPLETE_SERIES,
+        mediaInfo,
+    );
 
     expect(results).toEqual([]);
+});
+
+test("should return empty array for non-COMPLETE_SERIES search type", async () => {
+    const provider = new EztvProvider(mockScrapingAntClient);
+    const mediaInfo = new MediaInfo({
+        contentType: ContentType.SERIES,
+        imdbCode: "tt0412142",
+    });
+
+    const results = await provider.fetchTorrents(
+        SearchType.SEASON_PACK,
+        mediaInfo,
+    );
+
+    expect(results).toEqual([]);
+    expect(mockScrapingAntClient.get).not.toHaveBeenCalled();
 });

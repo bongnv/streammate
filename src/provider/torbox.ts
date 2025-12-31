@@ -49,9 +49,7 @@ export class TorBoxProvider implements TorrentProvider {
         }
 
         const torrents = await this.fetchAllTorrents(mediaInfo);
-        const typeName =
-            searchType === SearchType.MOVIE ? "movies" : "torrents";
-        console.debug(`Loaded ${torrents.length} ${typeName} from TorBox`);
+        console.debug(`Loaded ${torrents.length} from TorBox`);
         return torrents;
     }
 

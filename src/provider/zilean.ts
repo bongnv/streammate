@@ -39,9 +39,7 @@ export class ZileanProvider implements TorrentProvider {
         }
 
         const torrents = await this.fetchAllTorrents(mediaInfo);
-        const typeName =
-            searchType === SearchType.MOVIE ? "movies" : "torrents";
-        console.debug(`Loaded ${torrents.length} ${typeName} from Zilean`);
+        console.debug(`Loaded ${torrents.length} from Zilean`);
         return torrents;
     }
 

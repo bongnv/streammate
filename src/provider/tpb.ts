@@ -30,9 +30,7 @@ export class TPBProvider implements TorrentProvider {
         }
 
         const torrents = await this.fetchAllTorrents(mediaInfo);
-        const typeName =
-            searchType === SearchType.MOVIE ? "movies" : "torrents";
-        console.debug(`Found ${torrents.length} ${typeName} from TPB`);
+        console.debug(`Found ${torrents.length} from TPB`);
         return torrents;
     }
 

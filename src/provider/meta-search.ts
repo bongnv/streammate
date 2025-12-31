@@ -80,10 +80,7 @@ export class MetaSearchProvider implements TorrentProvider {
             keywordStrategies,
         );
 
-        const searchTypeName = searchType.toLowerCase().replace(/_/g, " ");
-        console.debug(
-            `Found ${torrents.length} ${searchTypeName} torrents from MetaSearch`,
-        );
+        console.debug(`Found ${torrents.length} torrents from MetaSearch`);
         return torrents;
     }
 
