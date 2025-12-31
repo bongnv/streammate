@@ -1,5 +1,24 @@
 # streammate
-A Stremio addon for streaming torrents
+
+A Stremio addon that aggregates torrents from multiple sources to provide instant streaming access to movies and TV shows. Search across multiple torrent providers and stream directly through Stremio.
+
+## Features
+
+- **Multi-source torrent search** - Aggregates results from EZTV, TPB, TorrentZ9, YTS, Lime, MagnetDB, and more
+- **Instant streaming** - Stream torrents directly through Stremio without external clients
+- **Smart filtering** - Automatic quality filtering and deduplication
+- **MongoDB indexing** - Cache and index torrent metadata for faster searches
+- **API integrations** - TorBox for streaming, ScrapingAnt for web scraping
+- **Admin dashboard** - Web UI to manage and view indexed torrents
+
+## Tech Stack
+
+- **Runtime**: Node.js with TypeScript
+- **Framework**: Hono (lightweight web framework)
+- **Database**: MongoDB
+- **Build**: Webpack
+- **Testing**: Jest
+- **Code Quality**: ESLint & Prettier
 
 ## Quick Start
 
@@ -11,15 +30,47 @@ docker-compose up -d
 npm run dev
 ```
 
+The server will start on `http://localhost:3000`
+
+## Configuration
+
+Required environment variables:
+- `SECRET_KEYS` - Comma-separated secret keys for authentication
+- `SCRAPINGANT_API_KEY` - ScrapingAnt API key for web scraping (get from https://scrapingant.com/)
+- `TORBOX_API_TOKEN` - TorBox API token for streaming (get from https://torbox.app/)
+- `DB_CONN_STRING` - MongoDB connection string (default: docker-compose setup)
+
 ## Usage
 
-**Add to Stremio:**
-```
-http://localhost:3000/my-secret-key/manifest.json
+### Add to Stremio
+
+1. In Stremio, go to **Settings** → **Add-ons** → **Community**
+2. Enter: `http://localhost:3000/YOUR_SECRET_KEY/manifest.json`
+3. Replace `YOUR_SECRET_KEY` with a value from your `SECRET_KEYS` env variable
+
+### Test Streams
+
+- Movie: `http://localhost:3000/YOUR_SECRET_KEY/stream/movie/tt0133093.json`
+- TV: `http://localhost:3000/YOUR_SECRET_KEY/stream/series/tt0959621:1:1.json`
+
+### Admin Dashboard
+
+Access the admin panel at `http://localhost:3000/admin` to manage indexed torrents
+
+## Development
+
+```bash
+npm run dev       # Start development server with hot reload
+npm run build     # Build production bundle
+npm run test      # Run lint and tests
+npm run lint      # Check code quality
+npm run format    # Auto-format code
 ```
 
-**Test streams:**
-- Movie: `http://localhost:3000/my-secret-key/stream/movie/tt0133093.json`
-- TV: `http://localhost:3000/my-secret-key/stream/series/tt0959621:1:1.json`
+## Project Structure
 
-Replace `my-secret-key` with your SECRET_KEYS from `.env`
+- `src/provider/` - Torrent source integrations (EZTV, TPB, YTS, etc.)
+- `src/service/` - Core business logic (search, indexing, filtering)
+- `src/model/` - Data models
+- `src/client/` - External API clients
+- `test/` - Test suites
