@@ -4,13 +4,12 @@ import { TorrentProvider } from "../provider/types";
 import { TorrentSearchStrategy } from "./types";
 import { IndexingContext } from "./indexing-context";
 import { FILE_SIZE_MIN, SEEDS_MAX } from "../common/constants";
-import { SearchType } from "../common/types";
 import { IndexedTorrent } from "../model/indexed-torrent";
 
-export abstract class BaseSearchStrategy implements TorrentSearchStrategy {
-    protected abstract readonly providers: TorrentProvider[];
+export abstract class BaseSearchStrategy<
+    T extends TorrentProvider,
+> implements TorrentSearchStrategy {
     protected abstract readonly freshnessDuration: number;
-    protected abstract readonly searchType: SearchType;
     protected abstract readonly strategyName: string;
     protected readonly indexingContext: IndexingContext;
 
@@ -23,6 +22,75 @@ export abstract class BaseSearchStrategy implements TorrentSearchStrategy {
     }
 
     protected abstract getIndexKey(mediaInfo: MediaInfo): string;
+
+    /**
+     * Fetch torrents from a single provider.
+     * Each concrete strategy implements this to call the appropriate capability method.
+     */
+    protected abstract fetchFromProvider(
+        provider: T,
+        mediaInfo: MediaInfo,
+    ): Promise<EnrichedTorrent[]>;
+
+    /**
+     * Get the list of providers for this strategy.
+     */
+    protected abstract getProviders(): T[];
+
+    /**
+     * Fetch torrents from all providers, handling errors and merging results.
+     */
+    protected async fetchFromProviders(
+        mediaInfo: MediaInfo,
+    ): Promise<EnrichedTorrent[]> {
+        const providers = this.getProviders();
+        const allPromises = providers.map(async (provider) => {
+            try {
+                const torrents = await this.fetchFromProvider(
+                    provider,
+                    mediaInfo,
+                );
+                return {
+                    providerName: provider.getName(),
+                    torrents,
+                    success: true as const,
+                };
+            } catch (error: unknown) {
+                return {
+                    providerName: provider.getName(),
+                    error,
+                    success: false as const,
+                };
+            }
+        });
+
+        const results = await Promise.all(allPromises);
+        const allTorrents = results.flatMap((result) => {
+            if (result.success) {
+                return result.torrents;
+            }
+
+            const errorMessage =
+                result.error instanceof Error
+                    ? result.error.message
+                    : String(result.error);
+            console.error(
+                `Failed to load torrents from ${result.providerName} (${mediaInfo.imdbCode}):`,
+                errorMessage,
+            );
+            if (result.error instanceof Error && result.error.stack) {
+                console.debug(
+                    `${result.providerName} stack trace:`,
+                    result.error.stack,
+                );
+            }
+            return [];
+        });
+
+        return this.mergeTorrents(allTorrents).filter((torrent) =>
+            this.isTorrentOk(torrent),
+        );
+    }
 
     /**
      * Main entry point: search for torrents with caching and indexing.
@@ -132,60 +200,6 @@ export abstract class BaseSearchStrategy implements TorrentSearchStrategy {
             new Date().getTime() - this.freshnessDuration,
         );
         return lastIndexedAt > freshCutOff;
-    }
-
-    /**
-     * Fetch torrents from all providers, merge and filter results.
-     */
-    protected async fetchFromProviders(
-        mediaInfo: MediaInfo,
-    ): Promise<EnrichedTorrent[]> {
-        const allPromises = this.providers.map(async (provider) => {
-            try {
-                const torrents = await provider.fetchTorrents(
-                    this.searchType,
-                    mediaInfo,
-                );
-                return {
-                    providerName: provider.getName(),
-                    torrents,
-                    success: true as const,
-                };
-            } catch (error: unknown) {
-                return {
-                    providerName: provider.getName(),
-                    error,
-                    success: false as const,
-                };
-            }
-        });
-
-        const results = await Promise.all(allPromises);
-        const allTorrents = results.flatMap((result) => {
-            if (result.success) {
-                return result.torrents;
-            }
-
-            const errorMessage =
-                result.error instanceof Error
-                    ? result.error.message
-                    : String(result.error);
-            console.error(
-                `Failed to load torrents from ${result.providerName} (${mediaInfo.imdbCode}):`,
-                errorMessage,
-            );
-            if (result.error instanceof Error && result.error.stack) {
-                console.debug(
-                    `${result.providerName} stack trace:`,
-                    result.error.stack,
-                );
-            }
-            return [];
-        });
-
-        return this.mergeTorrents(allTorrents).filter((torrent) =>
-            this.isTorrentOk(torrent),
-        );
     }
 
     protected mergeTorrents(torrents: EnrichedTorrent[]): EnrichedTorrent[] {

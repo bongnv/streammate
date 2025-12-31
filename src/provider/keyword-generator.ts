@@ -1,10 +1,7 @@
 import { padZero } from "../common/utils";
 import { ContentType, MediaMetaInfo } from "../model/media-info";
-import { SearchType } from "../common/types";
 
 type KeywordFunc = (mediaMetaInfo: MediaMetaInfo) => string;
-
-export type KeywordStrategyMap = Record<SearchType, KeyworkStrategy[]>;
 
 export class KeyworkStrategy {
     public readonly name: string;
@@ -56,16 +53,26 @@ export const keywordByNameAndYear = new KeyworkStrategy(
 );
 
 /**
- * Creates the default keyword strategy map for different search types.
- * MOVIE and COMPLETE_SERIES use name-based strategies.
- * SEASON_PACK uses season-specific keywords.
- * EPISODE uses episode-specific keywords.
+ * Configuration for keyword strategies used by MetaSearchProvider.
  */
-export function createDefaultKeywordStrategyMap(): KeywordStrategyMap {
+export interface KeywordStrategyConfig {
+    movie: KeyworkStrategy[];
+    completeSeries: KeyworkStrategy[];
+    seasonPack: KeyworkStrategy[];
+    episode: KeyworkStrategy[];
+}
+
+/**
+ * Creates the default keyword strategy configuration.
+ * Movie and complete series use name-based strategies.
+ * Season packs use season-specific keywords.
+ * Episodes use episode-specific keywords.
+ */
+export function createDefaultKeywordStrategyConfig(): KeywordStrategyConfig {
     return {
-        [SearchType.MOVIE]: [keywordByNameAndYear, keywordByNameOnly],
-        [SearchType.COMPLETE_SERIES]: [keywordByNameAndYear, keywordByNameOnly],
-        [SearchType.SEASON_PACK]: [keywordBySeason],
-        [SearchType.EPISODE]: [keywordByEpisode],
+        movie: [keywordByNameAndYear, keywordByNameOnly],
+        completeSeries: [keywordByNameAndYear, keywordByNameOnly],
+        seasonPack: [keywordBySeason],
+        episode: [keywordByEpisode],
     };
 }

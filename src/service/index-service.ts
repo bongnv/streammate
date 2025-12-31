@@ -1,17 +1,28 @@
 import { EnrichedTorrent } from "../model/enriched-torrent";
 import { ContentType, MediaInfo } from "../model/media-info";
 import { TorrentSearchStrategy } from "./types";
-import { SearchType } from "../common/types";
 
 export class IndexService {
-    private readonly strategies: Map<SearchType, TorrentSearchStrategy>;
+    private readonly movieStrategy: TorrentSearchStrategy;
+    private readonly completeSeriesStrategy: TorrentSearchStrategy;
+    private readonly seasonPackStrategy: TorrentSearchStrategy;
+    private readonly episodeStrategy: TorrentSearchStrategy;
 
     constructor({
-        strategies,
+        movieStrategy,
+        completeSeriesStrategy,
+        seasonPackStrategy,
+        episodeStrategy,
     }: {
-        strategies: Map<SearchType, TorrentSearchStrategy>;
+        movieStrategy: TorrentSearchStrategy;
+        completeSeriesStrategy: TorrentSearchStrategy;
+        seasonPackStrategy: TorrentSearchStrategy;
+        episodeStrategy: TorrentSearchStrategy;
     }) {
-        this.strategies = strategies;
+        this.movieStrategy = movieStrategy;
+        this.completeSeriesStrategy = completeSeriesStrategy;
+        this.seasonPackStrategy = seasonPackStrategy;
+        this.episodeStrategy = episodeStrategy;
     }
 
     /**
@@ -22,13 +33,7 @@ export class IndexService {
         mediaInfo: MediaInfo,
     ): Promise<{ candidates: EnrichedTorrent[]; isDataFresh: boolean }> {
         if (mediaInfo.contentType === ContentType.MOVIE) {
-            const strategy = this.strategies.get(SearchType.MOVIE);
-            if (!strategy) {
-                throw new Error(
-                    `No strategy found for search type: ${SearchType.MOVIE}`,
-                );
-            }
-            return strategy.searchTorrents(mediaInfo);
+            return this.movieStrategy.searchTorrents(mediaInfo);
         } else {
             return this.getCandidatesForSeries(mediaInfo);
         }
@@ -41,26 +46,12 @@ export class IndexService {
     private async getCandidatesForSeries(
         mediaInfo: MediaInfo,
     ): Promise<{ candidates: EnrichedTorrent[]; isDataFresh: boolean }> {
-        const completeSeriesStrategy = this.strategies.get(
-            SearchType.COMPLETE_SERIES,
-        );
-        const seasonPackStrategy = this.strategies.get(SearchType.SEASON_PACK);
-        const episodeStrategy = this.strategies.get(SearchType.EPISODE);
-
-        if (
-            !completeSeriesStrategy ||
-            !seasonPackStrategy ||
-            !episodeStrategy
-        ) {
-            throw new Error("Missing required strategies for series search");
-        }
-
         // Run all three search types concurrently
         const [completeSeriesResult, seasonPackResult, episodeResult] =
             await Promise.all([
-                completeSeriesStrategy.searchTorrents(mediaInfo),
-                seasonPackStrategy.searchTorrents(mediaInfo),
-                episodeStrategy.searchTorrents(mediaInfo),
+                this.completeSeriesStrategy.searchTorrents(mediaInfo),
+                this.seasonPackStrategy.searchTorrents(mediaInfo),
+                this.episodeStrategy.searchTorrents(mediaInfo),
             ]);
 
         // Combine all candidates

@@ -1,11 +1,10 @@
 import { HttpClient } from "../common/http-client";
 import { EnrichedTorrent } from "../model/enriched-torrent";
 import { MediaInfo } from "../model/media-info";
-import { TorrentProvider } from "./types";
+import { MovieTorrentProvider, EpisodeTorrentProvider } from "./types";
 import { REQUEST_TIMEOUT } from "../common/constants";
 import { parseMetadata } from "../service/torrent-parser";
 import { parseBytes } from "../common/utils";
-import { SearchType } from "../common/types";
 
 interface TorrentioStream {
     infoHash: string;
@@ -40,7 +39,9 @@ function parseTorrentioItem({
     };
 }
 
-export class TorrentioProvider implements TorrentProvider {
+export class TorrentioProvider
+    implements MovieTorrentProvider, EpisodeTorrentProvider
+{
     private readonly torrentioClient: HttpClient = new HttpClient({
         baseURL: "https://torrentio.strem.fun",
         timeout: REQUEST_TIMEOUT,
@@ -50,21 +51,7 @@ export class TorrentioProvider implements TorrentProvider {
         return "Torrentio";
     }
 
-    public async fetchTorrents(
-        searchType: SearchType,
-        mediaInfo: MediaInfo,
-    ): Promise<EnrichedTorrent[]> {
-        switch (searchType) {
-            case SearchType.MOVIE:
-                return this.fetchMovieTorrents(mediaInfo);
-            case SearchType.EPISODE:
-                return this.fetchEpisodeTorrents(mediaInfo);
-            default:
-                return [];
-        }
-    }
-
-    private async fetchMovieTorrents(
+    public async fetchMovieTorrents(
         mediaInfo: MediaInfo,
     ): Promise<EnrichedTorrent[]> {
         const response = await this.torrentioClient.get(
@@ -82,7 +69,7 @@ export class TorrentioProvider implements TorrentProvider {
         return torrents;
     }
 
-    private async fetchEpisodeTorrents(
+    public async fetchEpisodeTorrents(
         mediaInfo: MediaInfo,
     ): Promise<EnrichedTorrent[]> {
         const response = await this.torrentioClient.get(

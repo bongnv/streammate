@@ -15,7 +15,7 @@ import {
 } from "./service/search-strategies";
 import { IndexingContext } from "./service/indexing-context";
 import { MetaSearchProvider } from "./provider/meta-search";
-import { createDefaultKeywordStrategyMap } from "./provider/keyword-generator";
+import { createDefaultKeywordStrategyConfig } from "./provider/keyword-generator";
 import { TorBoxProvider } from "./provider/torbox";
 import { ZileanProvider } from "./provider/zilean";
 import { TorrentSearchProvider, TorrentCacheProvider } from "./provider/types";
@@ -42,8 +42,6 @@ import {
 import { TPBClient } from "./client/tpb-client";
 import { MagnetDBClient } from "./client/magnetdb-client";
 import { ScrapingAntClient } from "./client/scrapingant-client";
-import { SearchType } from "./common/types";
-import { TorrentSearchStrategy } from "./service/types";
 
 const app = new Hono();
 
@@ -63,7 +61,7 @@ const cacheProviders: TorrentCacheProvider[] = [torBoxService];
 const metaSearchProvider = new MetaSearchProvider(
     searchProviders,
     cacheProviders,
-    createDefaultKeywordStrategyMap(),
+    createDefaultKeywordStrategyConfig(),
 );
 const torBoxProvider = new TorBoxProvider(process.env.TORBOX_API_TOKEN || "");
 const zileanProvider = new ZileanProvider();
@@ -117,16 +115,12 @@ const episodeStrategy = new EpisodeSearchStrategy(
     indexingContext,
 );
 
-const searchStrategies = new Map<SearchType, TorrentSearchStrategy>([
-    [SearchType.MOVIE, movieStrategy],
-    [SearchType.COMPLETE_SERIES, completeSeriesStrategy],
-    [SearchType.SEASON_PACK, seasonPackStrategy],
-    [SearchType.EPISODE, episodeStrategy],
-]);
-
 // Initialize services in dependency order
 const indexService = new IndexService({
-    strategies: searchStrategies,
+    movieStrategy,
+    completeSeriesStrategy,
+    seasonPackStrategy,
+    episodeStrategy,
 });
 const addonService = new AddonService({
     indexService,

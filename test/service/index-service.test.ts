@@ -1,6 +1,5 @@
 import { IndexService } from "../../src/service/index-service";
 import { mockMediaInfo } from "./test-utils";
-import { SearchType } from "../../src/common/types";
 import { TorrentSearchStrategy } from "../../src/service/types";
 import {
     Metadata,
@@ -10,7 +9,6 @@ import {
 } from "../../src/model/enriched-torrent";
 
 describe("IndexService", () => {
-    let mockStrategies: Map<SearchType, TorrentSearchStrategy>;
     let mockMovieStrategy: jest.Mocked<TorrentSearchStrategy>;
     let mockCompleteSeriesStrategy: jest.Mocked<TorrentSearchStrategy>;
     let mockSeasonPackStrategy: jest.Mocked<TorrentSearchStrategy>;
@@ -49,15 +47,11 @@ describe("IndexService", () => {
             getName: jest.fn().mockReturnValue("EpisodeSearchStrategy"),
         };
 
-        mockStrategies = new Map<SearchType, TorrentSearchStrategy>([
-            [SearchType.MOVIE, mockMovieStrategy],
-            [SearchType.COMPLETE_SERIES, mockCompleteSeriesStrategy],
-            [SearchType.SEASON_PACK, mockSeasonPackStrategy],
-            [SearchType.EPISODE, mockEpisodeStrategy],
-        ]);
-
         indexService = new IndexService({
-            strategies: mockStrategies,
+            movieStrategy: mockMovieStrategy,
+            completeSeriesStrategy: mockCompleteSeriesStrategy,
+            seasonPackStrategy: mockSeasonPackStrategy,
+            episodeStrategy: mockEpisodeStrategy,
         });
     });
 

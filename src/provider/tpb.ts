@@ -1,12 +1,13 @@
 import { MediaInfo } from "../model/media-info";
 import { EnrichedTorrent } from "../model/enriched-torrent";
-import { TorrentProvider } from "./types";
+import { MovieTorrentProvider, CompleteSeriesTorrentProvider } from "./types";
 import { safeParseInt } from "../common/utils";
 import { parseMetadata } from "../service/torrent-parser";
 import { TPBClient } from "../client/tpb-client";
-import { SearchType } from "../common/types";
 
-export class TPBProvider implements TorrentProvider {
+export class TPBProvider
+    implements MovieTorrentProvider, CompleteSeriesTorrentProvider
+{
     private readonly tpbClient: TPBClient;
 
     constructor(tpbClient: TPBClient) {
@@ -17,20 +18,19 @@ export class TPBProvider implements TorrentProvider {
         return "TPB";
     }
 
-    public async fetchTorrents(
-        searchType: SearchType,
+    public async fetchMovieTorrents(
         mediaInfo: MediaInfo,
     ): Promise<EnrichedTorrent[]> {
-        // TPB supports both movies and complete series
-        if (
-            searchType !== SearchType.MOVIE &&
-            searchType !== SearchType.COMPLETE_SERIES
-        ) {
-            return [];
-        }
-
         const torrents = await this.fetchAllTorrents(mediaInfo);
-        console.debug(`Found ${torrents.length} from TPB`);
+        console.debug(`Found ${torrents.length} movies from TPB`);
+        return torrents;
+    }
+
+    public async fetchCompleteSeriesTorrents(
+        mediaInfo: MediaInfo,
+    ): Promise<EnrichedTorrent[]> {
+        const torrents = await this.fetchAllTorrents(mediaInfo);
+        console.debug(`Found ${torrents.length} complete series from TPB`);
         return torrents;
     }
 

@@ -3,8 +3,7 @@ import { EnrichedTorrent } from "../model/enriched-torrent";
 import { MediaInfo } from "../model/media-info";
 import { parseMetadata } from "../service/torrent-parser";
 import { REQUEST_TIMEOUT } from "../common/constants";
-import { SearchType } from "../common/types";
-import { TorrentProvider } from "./types";
+import { MovieTorrentProvider, CompleteSeriesTorrentProvider } from "./types";
 
 interface TorBoxSearchTorrent {
     hash: string;
@@ -19,7 +18,9 @@ interface TorBoxSearchResponse {
     };
 }
 
-export class TorBoxProvider implements TorrentProvider {
+export class TorBoxProvider
+    implements MovieTorrentProvider, CompleteSeriesTorrentProvider
+{
     private readonly torBoxClient: HttpClient;
 
     constructor(apiToken: string) {
@@ -36,20 +37,19 @@ export class TorBoxProvider implements TorrentProvider {
         return "TorBox";
     }
 
-    public async fetchTorrents(
-        searchType: SearchType,
+    public async fetchMovieTorrents(
         mediaInfo: MediaInfo,
     ): Promise<EnrichedTorrent[]> {
-        // TorBox supports both movies and complete series
-        if (
-            searchType !== SearchType.MOVIE &&
-            searchType !== SearchType.COMPLETE_SERIES
-        ) {
-            return [];
-        }
-
         const torrents = await this.fetchAllTorrents(mediaInfo);
-        console.debug(`Loaded ${torrents.length} from TorBox`);
+        console.debug(`Loaded ${torrents.length} movies from TorBox`);
+        return torrents;
+    }
+
+    public async fetchCompleteSeriesTorrents(
+        mediaInfo: MediaInfo,
+    ): Promise<EnrichedTorrent[]> {
+        const torrents = await this.fetchAllTorrents(mediaInfo);
+        console.debug(`Loaded ${torrents.length} complete series from TorBox`);
         return torrents;
     }
 

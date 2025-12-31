@@ -1,15 +1,17 @@
 import { HttpClient } from "../common/http-client";
 import { MediaInfo, MediaMetaInfo, ContentType } from "../model/media-info";
 import {
-    TorrentProvider,
+    MovieTorrentProvider,
+    CompleteSeriesTorrentProvider,
+    SeasonPackTorrentProvider,
+    EpisodeTorrentProvider,
     TorrentSearchProvider,
     TorrentCacheProvider,
 } from "./types";
 import { EnrichedTorrent, Torrent } from "../model/enriched-torrent";
 import { parseMetadata } from "../service/torrent-parser";
 import { REQUEST_TIMEOUT } from "../common/constants";
-import { KeywordStrategyMap, KeyworkStrategy } from "./keyword-generator";
-import { SearchType } from "../common/types";
+import { KeywordStrategyConfig, KeyworkStrategy } from "./keyword-generator";
 
 function normalizeTitle(s: string): string {
     return s
@@ -28,16 +30,22 @@ interface CinemetaResponse {
     meta?: CinemetaMeta;
 }
 
-export class MetaSearchProvider implements TorrentProvider {
+export class MetaSearchProvider
+    implements
+        MovieTorrentProvider,
+        CompleteSeriesTorrentProvider,
+        SeasonPackTorrentProvider,
+        EpisodeTorrentProvider
+{
     private readonly metaClient: HttpClient;
     private readonly searchProviders: TorrentSearchProvider[];
     private readonly cacheProviders: TorrentCacheProvider[];
-    private readonly keywordStrategyMap: KeywordStrategyMap;
+    private readonly keywordConfig: KeywordStrategyConfig;
 
     constructor(
         searchProviders: TorrentSearchProvider[] = [],
         cacheProviders: TorrentCacheProvider[] = [],
-        keywordStrategyMap: KeywordStrategyMap,
+        keywordConfig: KeywordStrategyConfig,
     ) {
         this.metaClient = new HttpClient({
             baseURL: "https://v3-cinemeta.strem.io",
@@ -45,42 +53,56 @@ export class MetaSearchProvider implements TorrentProvider {
         });
         this.searchProviders = searchProviders;
         this.cacheProviders = cacheProviders;
-        this.keywordStrategyMap = keywordStrategyMap;
-
-        // Validate that all search types have keyword strategies
-        this.validateKeywordStrategyMap();
-    }
-
-    private validateKeywordStrategyMap(): void {
-        const allSearchTypes = Object.values(SearchType);
-        const missingTypes = allSearchTypes.filter(
-            (type) =>
-                !this.keywordStrategyMap[type] ||
-                this.keywordStrategyMap[type].length === 0,
-        );
-
-        if (missingTypes.length > 0) {
-            throw new Error(
-                `MetaSearchProvider: Missing keyword strategies for search types: ${missingTypes.join(", ")}`,
-            );
-        }
+        this.keywordConfig = keywordConfig;
     }
 
     public getName(): string {
         return "MetaSearch";
     }
 
-    public async fetchTorrents(
-        searchType: SearchType,
+    public async fetchMovieTorrents(
         mediaInfo: MediaInfo,
     ): Promise<EnrichedTorrent[]> {
-        const keywordStrategies = this.keywordStrategyMap[searchType];
         const torrents = await this.fetchAllTorrents(
             mediaInfo,
-            keywordStrategies,
+            this.keywordConfig.movie,
         );
+        console.debug(`Found ${torrents.length} movies from MetaSearch`);
+        return torrents;
+    }
 
-        console.debug(`Found ${torrents.length} torrents from MetaSearch`);
+    public async fetchCompleteSeriesTorrents(
+        mediaInfo: MediaInfo,
+    ): Promise<EnrichedTorrent[]> {
+        const torrents = await this.fetchAllTorrents(
+            mediaInfo,
+            this.keywordConfig.completeSeries,
+        );
+        console.debug(
+            `Found ${torrents.length} complete series from MetaSearch`,
+        );
+        return torrents;
+    }
+
+    public async fetchSeasonPackTorrents(
+        mediaInfo: MediaInfo,
+    ): Promise<EnrichedTorrent[]> {
+        const torrents = await this.fetchAllTorrents(
+            mediaInfo,
+            this.keywordConfig.seasonPack,
+        );
+        console.debug(`Found ${torrents.length} season packs from MetaSearch`);
+        return torrents;
+    }
+
+    public async fetchEpisodeTorrents(
+        mediaInfo: MediaInfo,
+    ): Promise<EnrichedTorrent[]> {
+        const torrents = await this.fetchAllTorrents(
+            mediaInfo,
+            this.keywordConfig.episode,
+        );
+        console.debug(`Found ${torrents.length} episodes from MetaSearch`);
         return torrents;
     }
 

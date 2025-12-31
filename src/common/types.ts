@@ -1,6 +1,0 @@
-export enum SearchType {
-    MOVIE = "MOVIE",
-    COMPLETE_SERIES = "COMPLETE_SERIES",
-    SEASON_PACK = "SEASON_PACK",
-    EPISODE = "EPISODE",
-}
