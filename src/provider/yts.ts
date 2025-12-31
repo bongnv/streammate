@@ -3,7 +3,8 @@ import { REQUEST_TIMEOUT } from "../common/constants";
 import { EnrichedTorrent } from "../model/enriched-torrent";
 import { MediaInfo } from "../model/media-info";
 import { parseMetadata } from "../service/torrent-parser";
-import { MovieTorrentProvider } from "./types";
+import { TorrentProvider } from "./types";
+import { SearchType } from "../common/types";
 
 interface YTSTorrent {
     hash: string;
@@ -28,7 +29,7 @@ interface YTSResponse {
     };
 }
 
-export class YTSProvider implements MovieTorrentProvider {
+export class YTSProvider implements TorrentProvider {
     private readonly httpClient = new HttpClient({
         baseURL: "https://yts.lt/api/v2",
         timeout: REQUEST_TIMEOUT,
@@ -38,7 +39,19 @@ export class YTSProvider implements MovieTorrentProvider {
         return "YTS";
     }
 
-    public async fetchMovieTorrents(
+    public async fetchTorrents(
+        searchType: SearchType,
+        mediaInfo: MediaInfo,
+    ): Promise<EnrichedTorrent[]> {
+        // YTS only supports movie torrents
+        if (searchType !== SearchType.MOVIE) {
+            return [];
+        }
+
+        return this.fetchMovieTorrents(mediaInfo);
+    }
+
+    private async fetchMovieTorrents(
         mediaInfo: MediaInfo,
     ): Promise<EnrichedTorrent[]> {
         const response = await this.httpClient.get(

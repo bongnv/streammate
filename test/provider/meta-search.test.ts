@@ -5,6 +5,8 @@ import {
     TorrentSearchProvider,
     TorrentCacheProvider,
 } from "../../src/provider/types";
+import { createDefaultKeywordStrategyMap } from "../../src/provider/keyword-generator";
+import { SearchType } from "../../src/common/types";
 
 const mockSearchProvider: TorrentSearchProvider = {
     getName: () => "MockSearch",
@@ -34,13 +36,17 @@ test("should fetch movie torrents from search providers", async () => {
         mockTorrents,
     );
 
-    const metaSearch = new MetaSearchProvider([mockSearchProvider], []);
+    const metaSearch = new MetaSearchProvider(
+        [mockSearchProvider],
+        [],
+        createDefaultKeywordStrategyMap(),
+    );
     const mediaInfo = new MediaInfo({
         contentType: ContentType.MOVIE,
         imdbCode: "tt0133093",
     });
 
-    const results = await metaSearch.fetchMovieTorrents(mediaInfo);
+    const results = await metaSearch.fetchTorrents(SearchType.MOVIE, mediaInfo);
 
     expect(results.length).toBeGreaterThan(0);
     expect(mockSearchProvider.searchTorrents).toHaveBeenCalled();
@@ -60,13 +66,17 @@ test("should fetch torrents from cache providers", async () => {
         mockTorrents,
     );
 
-    const metaSearch = new MetaSearchProvider([], [mockCacheProvider]);
+    const metaSearch = new MetaSearchProvider(
+        [],
+        [mockCacheProvider],
+        createDefaultKeywordStrategyMap(),
+    );
     const mediaInfo = new MediaInfo({
         contentType: ContentType.MOVIE,
         imdbCode: "tt0133093",
     });
 
-    const results = await metaSearch.fetchMovieTorrents(mediaInfo);
+    const results = await metaSearch.fetchTorrents(SearchType.MOVIE, mediaInfo);
 
     expect(results.length).toBeGreaterThan(0);
     expect(mockCacheProvider.getCachedTorrents).toHaveBeenCalledWith(mediaInfo);
@@ -77,13 +87,17 @@ test("should handle provider errors gracefully", async () => {
         new Error("Network error"),
     );
 
-    const metaSearch = new MetaSearchProvider([mockSearchProvider], []);
+    const metaSearch = new MetaSearchProvider(
+        [mockSearchProvider],
+        [],
+        createDefaultKeywordStrategyMap(),
+    );
     const mediaInfo = new MediaInfo({
         contentType: ContentType.MOVIE,
         imdbCode: "tt0133093",
     });
 
-    const results = await metaSearch.fetchMovieTorrents(mediaInfo);
+    const results = await metaSearch.fetchTorrents(SearchType.MOVIE, mediaInfo);
 
     expect(results).toEqual([]);
 });
@@ -102,13 +116,17 @@ test("should filter torrents with mismatched titles", async () => {
         mockTorrents,
     );
 
-    const metaSearch = new MetaSearchProvider([mockSearchProvider], []);
+    const metaSearch = new MetaSearchProvider(
+        [mockSearchProvider],
+        [],
+        createDefaultKeywordStrategyMap(),
+    );
     const mediaInfo = new MediaInfo({
         contentType: ContentType.MOVIE,
         imdbCode: "tt0133093",
     });
 
-    const results = await metaSearch.fetchMovieTorrents(mediaInfo);
+    const results = await metaSearch.fetchTorrents(SearchType.MOVIE, mediaInfo);
 
     expect(results).toEqual([]);
 });

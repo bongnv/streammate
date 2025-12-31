@@ -1,5 +1,30 @@
 import { EnrichedTorrent } from "../model/enriched-torrent";
 import { StreamInfo } from "../model/stream";
+import { MediaInfo } from "../model/media-info";
+
+/**
+ * Strategy interface for torrent search.
+ * Each strategy encapsulates the complete search logic for a specific search type,
+ * including caching, freshness checks, background indexing, and fetching from providers.
+ */
+export interface TorrentSearchStrategy {
+    /**
+     * Search for torrents with full caching and indexing support.
+     * This is the main entry point that handles:
+     * - Checking if cached data is fresh
+     * - Fetching from providers if needed
+     * - Background indexing for stale data
+     * Returns both the candidates and whether the data is fresh.
+     */
+    searchTorrents(
+        mediaInfo: MediaInfo,
+    ): Promise<{ candidates: EnrichedTorrent[]; isDataFresh: boolean }>;
+
+    /**
+     * Get the name of this strategy for logging/debugging.
+     */
+    getName(): string;
+}
 
 export type StreamBehaviorHints = {
     filename: string;

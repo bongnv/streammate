@@ -1,22 +1,15 @@
 import { HttpClient } from "../common/http-client";
 import { MediaInfo, MediaMetaInfo, ContentType } from "../model/media-info";
 import {
-    MovieTorrentProvider,
-    CompleteSeriesTorrentProvider,
-    SeasonPackTorrentProvider,
-    EpisodeTorrentProvider,
+    TorrentProvider,
     TorrentSearchProvider,
     TorrentCacheProvider,
 } from "./types";
 import { EnrichedTorrent, Torrent } from "../model/enriched-torrent";
 import { parseMetadata } from "../service/torrent-parser";
 import { REQUEST_TIMEOUT } from "../common/constants";
-import {
-    keywordByNameAndYear,
-    keywordByNameOnly,
-    keywordBySeason,
-    keywordByEpisode,
-} from "./keyword-generator";
+import { KeywordStrategyMap, KeyworkStrategy } from "./keyword-generator";
+import { SearchType } from "../common/types";
 
 function normalizeTitle(s: string): string {
     return s
@@ -35,20 +28,16 @@ interface CinemetaResponse {
     meta?: CinemetaMeta;
 }
 
-export class MetaSearchProvider
-    implements
-        MovieTorrentProvider,
-        CompleteSeriesTorrentProvider,
-        SeasonPackTorrentProvider,
-        EpisodeTorrentProvider
-{
+export class MetaSearchProvider implements TorrentProvider {
     private readonly metaClient: HttpClient;
     private readonly searchProviders: TorrentSearchProvider[];
     private readonly cacheProviders: TorrentCacheProvider[];
+    private readonly keywordStrategyMap: KeywordStrategyMap;
 
     constructor(
         searchProviders: TorrentSearchProvider[] = [],
         cacheProviders: TorrentCacheProvider[] = [],
+        keywordStrategyMap: KeywordStrategyMap,
     ) {
         this.metaClient = new HttpClient({
             baseURL: "https://v3-cinemeta.strem.io",
@@ -56,15 +45,51 @@ export class MetaSearchProvider
         });
         this.searchProviders = searchProviders;
         this.cacheProviders = cacheProviders;
+        this.keywordStrategyMap = keywordStrategyMap;
+
+        // Validate that all search types have keyword strategies
+        this.validateKeywordStrategyMap();
+    }
+
+    private validateKeywordStrategyMap(): void {
+        const allSearchTypes = Object.values(SearchType);
+        const missingTypes = allSearchTypes.filter(
+            (type) =>
+                !this.keywordStrategyMap[type] ||
+                this.keywordStrategyMap[type].length === 0,
+        );
+
+        if (missingTypes.length > 0) {
+            throw new Error(
+                `MetaSearchProvider: Missing keyword strategies for search types: ${missingTypes.join(", ")}`,
+            );
+        }
     }
 
     public getName(): string {
         return "MetaSearch";
     }
 
+    public async fetchTorrents(
+        searchType: SearchType,
+        mediaInfo: MediaInfo,
+    ): Promise<EnrichedTorrent[]> {
+        const keywordStrategies = this.keywordStrategyMap[searchType];
+        const torrents = await this.fetchAllTorrents(
+            mediaInfo,
+            keywordStrategies,
+        );
+
+        const searchTypeName = searchType.toLowerCase().replace(/_/g, " ");
+        console.debug(
+            `Found ${torrents.length} ${searchTypeName} torrents from MetaSearch`,
+        );
+        return torrents;
+    }
+
     private async fetchAllTorrents(
         mediaInfo: MediaInfo,
-        keywordStrategies: Array<typeof keywordByNameAndYear>,
+        keywordStrategies: KeyworkStrategy[],
     ): Promise<EnrichedTorrent[]> {
         const metaInfo = await this.fetchMetaInfo(mediaInfo);
         console.debug("Found metaInfo:", metaInfo);
@@ -142,54 +167,6 @@ export class MetaSearchProvider
                 metadata: parseMetadata(torrent.name),
             }))
             .filter((torrent) => this.isTorrentOk(torrent, metaInfo));
-    }
-
-    public async fetchMovieTorrents(
-        mediaInfo: MediaInfo,
-    ): Promise<EnrichedTorrent[]> {
-        const torrents = await this.fetchAllTorrents(mediaInfo, [
-            keywordByNameAndYear,
-            keywordByNameOnly,
-        ]);
-        console.debug(`Found ${torrents.length} movies from MetaSearch`);
-        return torrents;
-    }
-
-    public async fetchCompleteSeriesTorrents(
-        mediaInfo: MediaInfo,
-    ): Promise<EnrichedTorrent[]> {
-        const torrents = await this.fetchAllTorrents(mediaInfo, [
-            keywordByNameAndYear,
-            keywordByNameOnly,
-        ]);
-        console.debug(
-            `Found ${torrents.length} complete series torrents from MetaSearch`,
-        );
-        return torrents;
-    }
-
-    public async fetchSeasonPackTorrents(
-        mediaInfo: MediaInfo,
-    ): Promise<EnrichedTorrent[]> {
-        const torrents = await this.fetchAllTorrents(mediaInfo, [
-            keywordBySeason,
-        ]);
-        console.debug(
-            `Found ${torrents.length} season pack torrents from MetaSearch`,
-        );
-        return torrents;
-    }
-
-    public async fetchEpisodeTorrents(
-        mediaInfo: MediaInfo,
-    ): Promise<EnrichedTorrent[]> {
-        const torrents = await this.fetchAllTorrents(mediaInfo, [
-            keywordByEpisode,
-        ]);
-        console.debug(
-            `Found ${torrents.length} episode torrents from MetaSearch`,
-        );
-        return torrents;
     }
 
     private isTorrentOk(

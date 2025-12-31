@@ -1,95 +1,142 @@
 import { IndexService } from "../../src/service/index-service";
-import { TorrentService } from "../../src/service/torrent-service";
-import { IndexedTorrentRepository } from "../../src/service/repository";
-import { IndexedImdbRepository } from "../../src/service/repository";
 import { mockMediaInfo } from "./test-utils";
-import { IndexedTorrent } from "../../src/model/indexed-torrent";
+import { SearchType } from "../../src/common/types";
+import { TorrentSearchStrategy } from "../../src/service/types";
+import {
+    Metadata,
+    VideoColor,
+    VideoCodec,
+    TorrentSource,
+} from "../../src/model/enriched-torrent";
 
 describe("IndexService", () => {
-    let mockTorrentService: jest.Mocked<TorrentService>;
-    let mockTorrentRepository: jest.Mocked<IndexedTorrentRepository>;
-    let mockImdbRepository: jest.Mocked<IndexedImdbRepository>;
+    let mockStrategies: Map<SearchType, TorrentSearchStrategy>;
+    let mockMovieStrategy: jest.Mocked<TorrentSearchStrategy>;
+    let mockCompleteSeriesStrategy: jest.Mocked<TorrentSearchStrategy>;
+    let mockSeasonPackStrategy: jest.Mocked<TorrentSearchStrategy>;
+    let mockEpisodeStrategy: jest.Mocked<TorrentSearchStrategy>;
     let indexService: IndexService;
 
     beforeEach(() => {
         jest.clearAllMocks();
 
-        mockTorrentService = {
-            fetchMovieTorrents: jest.fn(),
-            fetchCompleteSeriesTorrents: jest.fn(),
-            fetchSeasonPackTorrents: jest.fn(),
-            fetchEpisodeTorrents: jest.fn(),
-        } as unknown as jest.Mocked<TorrentService>;
+        // Create mock strategies with searchTorrents
+        mockMovieStrategy = {
+            searchTorrents: jest
+                .fn()
+                .mockResolvedValue({ candidates: [], isDataFresh: true }),
+            getName: jest.fn().mockReturnValue("MovieSearchStrategy"),
+        };
 
-        mockTorrentRepository = {
-            findByHash: jest.fn(),
-            findByImdbId: jest.fn(),
-            findByHashes: jest.fn(),
-            upsert: jest.fn(),
-            bulkWrite: jest.fn(),
-        } as unknown as jest.Mocked<IndexedTorrentRepository>;
+        mockCompleteSeriesStrategy = {
+            searchTorrents: jest
+                .fn()
+                .mockResolvedValue({ candidates: [], isDataFresh: true }),
+            getName: jest.fn().mockReturnValue("CompleteSeriesSearchStrategy"),
+        };
 
-        mockImdbRepository = {
-            getLastIndexedAt: jest.fn(),
-            markIndexed: jest.fn(),
-        } as unknown as jest.Mocked<IndexedImdbRepository>;
+        mockSeasonPackStrategy = {
+            searchTorrents: jest
+                .fn()
+                .mockResolvedValue({ candidates: [], isDataFresh: true }),
+            getName: jest.fn().mockReturnValue("SeasonPackSearchStrategy"),
+        };
+
+        mockEpisodeStrategy = {
+            searchTorrents: jest
+                .fn()
+                .mockResolvedValue({ candidates: [], isDataFresh: true }),
+            getName: jest.fn().mockReturnValue("EpisodeSearchStrategy"),
+        };
+
+        mockStrategies = new Map<SearchType, TorrentSearchStrategy>([
+            [SearchType.MOVIE, mockMovieStrategy],
+            [SearchType.COMPLETE_SERIES, mockCompleteSeriesStrategy],
+            [SearchType.SEASON_PACK, mockSeasonPackStrategy],
+            [SearchType.EPISODE, mockEpisodeStrategy],
+        ]);
 
         indexService = new IndexService({
-            torrentService: mockTorrentService,
-            torrentRepository: mockTorrentRepository,
-            imdbRepository: mockImdbRepository,
+            strategies: mockStrategies,
         });
     });
 
     describe("getCandidates", () => {
         test("should return candidates for movie with fresh data", async () => {
             const mediaInfo = mockMediaInfo();
+            const mockMetadata: Metadata = {
+                title: "Movie",
+                resolution: 1080,
+                fromYear: 2024,
+                toYear: 2024,
+                videoCodec: VideoCodec.X264,
+                is3D: false,
+                isRemux: false,
+                fromSeason: 0,
+                toSeason: 0,
+                fromEpisode: 0,
+                toEpisode: 0,
+                color: VideoColor.SDR,
+                languages: new Set(),
+                source: TorrentSource.BLURAY,
+            };
 
-            const indexedTorrents: IndexedTorrent[] = [
-                {
-                    _id: "hash1",
-                    name: "Movie 1080p",
-                    size: 5000,
-                    seeders: 50,
-                    imdbId: mediaInfo.imdbId,
-                    updatedAt: new Date(),
-                },
-            ];
-
-            const freshDate = new Date(Date.now() - 3600000); // 1 hour ago (fresh)
-
-            mockImdbRepository.getLastIndexedAt.mockResolvedValue(freshDate);
-            mockTorrentRepository.findByImdbId.mockResolvedValue(
-                indexedTorrents,
-            );
+            mockMovieStrategy.searchTorrents.mockResolvedValue({
+                candidates: [
+                    {
+                        hash: "hash1",
+                        name: "Movie 1080p",
+                        size: 5000,
+                        seeds: 50,
+                        metadata: mockMetadata,
+                        mediaInfo: mediaInfo,
+                    },
+                ],
+                isDataFresh: true,
+            });
 
             const result = await indexService.getCandidates(mediaInfo);
 
             expect(result.isDataFresh).toBe(true);
             expect(result.candidates).toHaveLength(1);
             expect(result.candidates[0].hash).toBe("hash1");
+            expect(mockMovieStrategy.searchTorrents).toHaveBeenCalledWith(
+                mediaInfo,
+            );
         });
 
         test("should return candidates for movie with stale data", async () => {
             const mediaInfo = mockMediaInfo();
+            const mockMetadata: Metadata = {
+                title: "Old Movie",
+                resolution: 720,
+                fromYear: 2020,
+                toYear: 2020,
+                videoCodec: VideoCodec.X264,
+                is3D: false,
+                isRemux: false,
+                fromSeason: 0,
+                toSeason: 0,
+                fromEpisode: 0,
+                toEpisode: 0,
+                color: VideoColor.SDR,
+                languages: new Set(),
+                source: TorrentSource.WEB,
+            };
 
-            const indexedTorrents: IndexedTorrent[] = [
-                {
-                    _id: "hash1",
-                    name: "Old Movie",
-                    size: 5000,
-                    seeders: 10,
-                    imdbId: mediaInfo.imdbId,
-                    updatedAt: new Date(),
-                },
-            ];
-
-            const staleDate = new Date(Date.now() - 86400000 * 30); // 30 days ago (stale)
-
-            mockImdbRepository.getLastIndexedAt.mockResolvedValue(staleDate);
-            mockTorrentRepository.findByImdbId.mockResolvedValue(
-                indexedTorrents,
-            );
+            mockMovieStrategy.searchTorrents.mockResolvedValue({
+                candidates: [
+                    {
+                        hash: "hash1",
+                        name: "Old Movie",
+                        size: 5000,
+                        seeds: 10,
+                        metadata: mockMetadata,
+                        mediaInfo: mediaInfo,
+                    },
+                ],
+                isDataFresh: false,
+            });
 
             const result = await indexService.getCandidates(mediaInfo);
 
@@ -100,16 +147,10 @@ describe("IndexService", () => {
         test("should queue indexing for first-time movie request", async () => {
             const mediaInfo = mockMediaInfo();
 
-            const indexedTorrents: IndexedTorrent[] = [];
-
-            mockImdbRepository.getLastIndexedAt.mockResolvedValue(undefined);
-            mockTorrentRepository.findByImdbId
-                .mockResolvedValueOnce(indexedTorrents) // First call during queue wait
-                .mockResolvedValueOnce(indexedTorrents); // Second call after queue job completes
-
-            mockTorrentService.fetchMovieTorrents.mockResolvedValue([]);
-            mockTorrentRepository.findByHashes.mockResolvedValue([]); // Mock for queue handler
-            mockTorrentRepository.bulkWrite.mockResolvedValue(); // Mock for queue handler
+            mockMovieStrategy.searchTorrents.mockResolvedValue({
+                candidates: [],
+                isDataFresh: false,
+            });
 
             const result = await indexService.getCandidates(mediaInfo);
 
@@ -120,8 +161,10 @@ describe("IndexService", () => {
         test("should return empty candidates when no torrents found", async () => {
             const mediaInfo = mockMediaInfo();
 
-            mockImdbRepository.getLastIndexedAt.mockResolvedValue(new Date());
-            mockTorrentRepository.findByImdbId.mockResolvedValue([]);
+            mockMovieStrategy.searchTorrents.mockResolvedValue({
+                candidates: [],
+                isDataFresh: true,
+            });
 
             const result = await indexService.getCandidates(mediaInfo);
 
@@ -131,24 +174,36 @@ describe("IndexService", () => {
 
         test("should return candidates with metadata enrichment", async () => {
             const mediaInfo = mockMediaInfo();
+            const mockMetadata: Metadata = {
+                title: "Movie",
+                resolution: 1080,
+                fromYear: 2024,
+                toYear: 2024,
+                videoCodec: VideoCodec.X264,
+                is3D: false,
+                isRemux: false,
+                fromSeason: 0,
+                toSeason: 0,
+                fromEpisode: 0,
+                toEpisode: 0,
+                color: VideoColor.SDR,
+                languages: new Set(),
+                source: TorrentSource.BLURAY,
+            };
 
-            const indexedTorrents: IndexedTorrent[] = [
-                {
-                    _id: "hash123abc",
-                    name: "Movie.2024.1080p.BluRay.x264",
-                    size: 8500,
-                    seeders: 75,
-                    imdbId: mediaInfo.imdbId,
-                    updatedAt: new Date(),
-                },
-            ];
-
-            const freshDate = new Date(Date.now() - 1800000);
-
-            mockImdbRepository.getLastIndexedAt.mockResolvedValue(freshDate);
-            mockTorrentRepository.findByImdbId.mockResolvedValue(
-                indexedTorrents,
-            );
+            mockMovieStrategy.searchTorrents.mockResolvedValue({
+                candidates: [
+                    {
+                        hash: "hash123abc",
+                        name: "Movie.2024.1080p.BluRay.x264",
+                        size: 8500,
+                        seeds: 75,
+                        metadata: mockMetadata,
+                        mediaInfo: mediaInfo,
+                    },
+                ],
+                isDataFresh: true,
+            });
 
             const result = await indexService.getCandidates(mediaInfo);
 

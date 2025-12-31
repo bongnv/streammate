@@ -1,9 +1,10 @@
 import { HttpClient } from "../common/http-client";
-import { MovieTorrentProvider, CompleteSeriesTorrentProvider } from "./types";
 import { EnrichedTorrent } from "../model/enriched-torrent";
 import { MediaInfo } from "../model/media-info";
 import { parseMetadata } from "../service/torrent-parser";
 import { REQUEST_TIMEOUT } from "../common/constants";
+import { SearchType } from "../common/types";
+import { TorrentProvider } from "./types";
 
 interface ZileanTorrent {
     info_hash: string;
@@ -11,9 +12,7 @@ interface ZileanTorrent {
     size: number;
 }
 
-export class ZileanProvider
-    implements MovieTorrentProvider, CompleteSeriesTorrentProvider
-{
+export class ZileanProvider implements TorrentProvider {
     private readonly zileanClient: HttpClient;
 
     constructor() {
@@ -25,6 +24,25 @@ export class ZileanProvider
 
     public getName(): string {
         return "Zilean";
+    }
+
+    public async fetchTorrents(
+        searchType: SearchType,
+        mediaInfo: MediaInfo,
+    ): Promise<EnrichedTorrent[]> {
+        // Zilean supports both movies and complete series
+        if (
+            searchType !== SearchType.MOVIE &&
+            searchType !== SearchType.COMPLETE_SERIES
+        ) {
+            return [];
+        }
+
+        const torrents = await this.fetchAllTorrents(mediaInfo);
+        const typeName =
+            searchType === SearchType.MOVIE ? "movies" : "torrents";
+        console.debug(`Loaded ${torrents.length} ${typeName} from Zilean`);
+        return torrents;
     }
 
     private async fetchAllTorrents(
@@ -54,21 +72,5 @@ export class ZileanProvider
                 mediaInfo,
             }),
         );
-    }
-
-    public async fetchMovieTorrents(
-        mediaInfo: MediaInfo,
-    ): Promise<EnrichedTorrent[]> {
-        const torrents = await this.fetchAllTorrents(mediaInfo);
-        console.debug(`Loaded ${torrents.length} movies from Zilean`);
-        return torrents;
-    }
-
-    public async fetchCompleteSeriesTorrents(
-        mediaInfo: MediaInfo,
-    ): Promise<EnrichedTorrent[]> {
-        const torrents = await this.fetchAllTorrents(mediaInfo);
-        console.debug(`Loaded ${torrents.length} torrents from Zilean`);
-        return torrents;
     }
 }

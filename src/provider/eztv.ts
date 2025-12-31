@@ -1,8 +1,9 @@
 import { EnrichedTorrent } from "../model/enriched-torrent";
 import { MediaInfo } from "../model/media-info";
-import { CompleteSeriesTorrentProvider } from "./types";
+import { TorrentProvider } from "./types";
 import { parseMetadata } from "../service/torrent-parser";
 import { ScrapingAntClient } from "../client/scrapingant-client";
+import { SearchType } from "../common/types";
 
 interface EztvTorrent {
     hash: string;
@@ -14,7 +15,7 @@ interface EztvTorrent {
     size_bytes: string;
 }
 
-export class EztvProvider implements CompleteSeriesTorrentProvider {
+export class EztvProvider implements TorrentProvider {
     private readonly limit = 100;
     private readonly maxPages = 2;
 
@@ -24,7 +25,19 @@ export class EztvProvider implements CompleteSeriesTorrentProvider {
         return "EZTV";
     }
 
-    public async fetchCompleteSeriesTorrents(
+    public async fetchTorrents(
+        searchType: SearchType,
+        mediaInfo: MediaInfo,
+    ): Promise<EnrichedTorrent[]> {
+        // EZTV only supports complete series torrents
+        if (searchType !== SearchType.COMPLETE_SERIES) {
+            return [];
+        }
+
+        return this.fetchCompleteSeriesTorrents(mediaInfo);
+    }
+
+    private async fetchCompleteSeriesTorrents(
         mediaInfo: MediaInfo,
     ): Promise<EnrichedTorrent[]> {
         const allTorrents: EnrichedTorrent[] = [];

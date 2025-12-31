@@ -7,8 +7,15 @@ import { AuthService } from "./service/auth";
 import { ContentType } from "./model/media-info";
 import { IndexService } from "./service/index-service";
 import { TorBoxService } from "./service/torbox";
-import { TorrentService } from "./service/torrent-service";
+import {
+    MovieSearchStrategy,
+    CompleteSeriesSearchStrategy,
+    SeasonPackSearchStrategy,
+    EpisodeSearchStrategy,
+} from "./service/search-strategies";
+import { IndexingContext } from "./service/indexing-context";
 import { MetaSearchProvider } from "./provider/meta-search";
+import { createDefaultKeywordStrategyMap } from "./provider/keyword-generator";
 import { TorBoxProvider } from "./provider/torbox";
 import { ZileanProvider } from "./provider/zilean";
 import { TorrentSearchProvider, TorrentCacheProvider } from "./provider/types";
@@ -35,6 +42,8 @@ import {
 import { TPBClient } from "./client/tpb-client";
 import { MagnetDBClient } from "./client/magnetdb-client";
 import { ScrapingAntClient } from "./client/scrapingant-client";
+import { SearchType } from "./common/types";
+import { TorrentSearchStrategy } from "./service/types";
 
 const app = new Hono();
 
@@ -54,6 +63,7 @@ const cacheProviders: TorrentCacheProvider[] = [torBoxService];
 const metaSearchProvider = new MetaSearchProvider(
     searchProviders,
     cacheProviders,
+    createDefaultKeywordStrategyMap(),
 );
 const torBoxProvider = new TorBoxProvider(process.env.TORBOX_API_TOKEN || "");
 const zileanProvider = new ZileanProvider();
@@ -62,48 +72,61 @@ const ytsProvider = new YTSProvider();
 const tpbProvider = new TPBProvider(tpbClient);
 const eztvProvider = new EztvProvider(scrapingAntClient);
 
-// Movie providers
-const movieProviders = [
-    torBoxProvider,
-    zileanProvider,
-    torrentioProvider,
-    ytsProvider,
-    tpbProvider,
-    metaSearchProvider,
-];
-
-// Complete series providers
-const completeSeriesProviders = [
-    torBoxProvider,
-    zileanProvider,
-    eztvProvider,
-    tpbProvider,
-    metaSearchProvider,
-];
-
-// Season pack providers
-const seasonPackProviders = [metaSearchProvider];
-
-// Episode providers
-const episodeProviders = [torrentioProvider, metaSearchProvider];
-
-// Initialize services in dependency order
-const torrentService = new TorrentService(
-    movieProviders,
-    completeSeriesProviders,
-    seasonPackProviders,
-    episodeProviders,
-);
-
+// Initialize database and repositories first
 const dbPromise = connectToDatabase(
     process.env.DB_CONN_STRING || "",
     process.env.DB_NAME || "",
 );
 const torrentRepository = new IndexedTorrentRepository(dbPromise);
+const imdbRepository = new IndexedImdbRepository(dbPromise);
+
+// Create IndexingContext that will be shared by all strategies
+const indexingContext = new IndexingContext(torrentRepository, imdbRepository);
+
+// Initialize search strategies with providers and indexing context
+const movieStrategy = new MovieSearchStrategy(
+    [
+        torBoxProvider,
+        zileanProvider,
+        torrentioProvider,
+        ytsProvider,
+        tpbProvider,
+        metaSearchProvider,
+    ],
+    indexingContext,
+);
+
+const completeSeriesStrategy = new CompleteSeriesSearchStrategy(
+    [
+        torBoxProvider,
+        zileanProvider,
+        eztvProvider,
+        tpbProvider,
+        metaSearchProvider,
+    ],
+    indexingContext,
+);
+
+const seasonPackStrategy = new SeasonPackSearchStrategy(
+    [metaSearchProvider],
+    indexingContext,
+);
+
+const episodeStrategy = new EpisodeSearchStrategy(
+    [torrentioProvider, metaSearchProvider],
+    indexingContext,
+);
+
+const searchStrategies = new Map<SearchType, TorrentSearchStrategy>([
+    [SearchType.MOVIE, movieStrategy],
+    [SearchType.COMPLETE_SERIES, completeSeriesStrategy],
+    [SearchType.SEASON_PACK, seasonPackStrategy],
+    [SearchType.EPISODE, episodeStrategy],
+]);
+
+// Initialize services in dependency order
 const indexService = new IndexService({
-    torrentService,
-    torrentRepository,
-    imdbRepository: new IndexedImdbRepository(dbPromise),
+    strategies: searchStrategies,
 });
 const addonService = new AddonService({
     indexService,
