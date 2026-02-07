@@ -42,6 +42,9 @@ import {
 import { TPBClient } from "./client/tpb-client";
 import { MagnetDBClient } from "./client/magnetdb-client";
 import { ScrapingAntClient } from "./client/scrapingant-client";
+import { TMDBClient } from "./client/tmdb-client";
+import { TMDBCatalogProvider } from "./provider/tmdb-catalog";
+import { CatalogService } from "./service/catalog-service";
 
 const app = new Hono();
 
@@ -52,6 +55,7 @@ const scrapingAntClient = new ScrapingAntClient(
 const tpbClient = new TPBClient(scrapingAntClient);
 const magnetDBClient = new MagnetDBClient(scrapingAntClient);
 const torBoxService = new TorBoxService(process.env.TORBOX_API_TOKEN || "");
+const tmdbClient = new TMDBClient(process.env.TMDB_API_KEY || "");
 const searchProviders: TorrentSearchProvider[] = [
     new TPBSearch(tpbClient),
     new TorrentZ9SearchProvider(),
@@ -122,9 +126,12 @@ const indexService = new IndexService({
     seasonPackStrategy,
     episodeStrategy,
 });
+const tmdbCatalogProvider = new TMDBCatalogProvider(tmdbClient);
+const catalogService = new CatalogService(tmdbCatalogProvider);
 const addonService = new AddonService({
     indexService,
     debridService: torBoxService,
+    catalogService,
 });
 const adminService = new AdminService(torrentRepository);
 const authService = new AuthService(process.env.NODE_ENV == "development");
@@ -182,6 +189,25 @@ app.get(
     authService.secretKeyAuthenticator(),
     async (ctx: Context) => {
         return ctx.json(addonService.getManifest());
+    },
+);
+
+app.get(
+    "/:secretKey/catalog/:contentType{(movie|series)}/:catalogIdFile{[\\w-]+\\.json}",
+    authService.secretKeyAuthenticator(),
+    async (ctx: Context) => {
+        const { contentType, catalogIdFile } = ctx.req.param();
+        const catalogId = catalogIdFile.replace(".json", "");
+        const skip = parseInt(ctx.req.query("skip") || "0", 10);
+
+        const metas = await addonService.getCatalog(
+            contentType as ContentType,
+            catalogId,
+            skip,
+        );
+
+        ctx.header(CACHE_CONTROL_HEADER, "public, max-age=21600"); // 6 hours
+        return ctx.json({ metas });
     },
 );
 

@@ -4,20 +4,26 @@ import { IndexService } from "./index-service";
 import { compareStream, filterTorrents, isMetadataOk } from "./torrent-filter";
 import { DebridService, GetStreamsResponse } from "./types";
 import { toGetStreamsResponse } from "./mapper";
+import { CatalogService } from "./catalog-service";
+import { MetaPreview } from "../model/catalog";
 
 export class AddonService {
     private readonly indexService: IndexService;
     private readonly debridService: DebridService;
+    private readonly catalogService: CatalogService;
 
     constructor({
         indexService,
         debridService,
+        catalogService,
     }: {
         indexService: IndexService;
         debridService: DebridService;
+        catalogService: CatalogService;
     }) {
         this.indexService = indexService;
         this.debridService = debridService;
+        this.catalogService = catalogService;
     }
 
     public getManifest(): Manifest {
@@ -31,13 +37,18 @@ export class AddonService {
                 configurable: false,
                 configurationRequired: false,
             },
-            catalogs: [],
+            catalogs: this.catalogService.getAllCatalogs(),
             types: [ContentType.MOVIE, ContentType.SERIES],
             resources: [
                 {
                     name: "stream",
                     types: [ContentType.MOVIE, ContentType.SERIES],
                     idPrefixes: ["tt"],
+                },
+                {
+                    name: "catalog",
+                    types: [ContentType.MOVIE, ContentType.SERIES],
+                    idPrefixes: [],
                 },
             ],
         };
@@ -74,5 +85,13 @@ export class AddonService {
         episode: number;
     }): Promise<string> {
         return this.debridService.buildDownloadLink({ hash, season, episode });
+    }
+
+    public async getCatalog(
+        type: ContentType,
+        catalogId: string,
+        skip: number,
+    ): Promise<MetaPreview[]> {
+        return this.catalogService.getCatalog(type, catalogId, skip);
     }
 }

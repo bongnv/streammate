@@ -5,10 +5,12 @@ import { mockEnrichedTorrent, mockMediaInfo } from "./test-utils";
 import { EnrichedTorrent } from "../../src/model/enriched-torrent";
 import { StreamInfo } from "../../src/model/stream";
 import { ContentType } from "../../src/model/media-info";
+import { CatalogService } from "../../src/service/catalog-service";
 
 describe("AddonService", () => {
     let mockIndexService: jest.Mocked<IndexService>;
     let mockDebridService: jest.Mocked<DebridService>;
+    let mockCatalogService: jest.Mocked<CatalogService>;
     let addonService: AddonService;
 
     const createMockStreamInfo = (torrent: EnrichedTorrent): StreamInfo => ({
@@ -31,9 +33,15 @@ describe("AddonService", () => {
             buildDownloadLink: jest.fn(),
         };
 
+        mockCatalogService = {
+            getAllCatalogs: jest.fn().mockReturnValue([]),
+            getCatalog: jest.fn(),
+        } as unknown as jest.Mocked<CatalogService>;
+
         addonService = new AddonService({
             indexService: mockIndexService,
             debridService: mockDebridService,
+            catalogService: mockCatalogService,
         });
     });
 
@@ -53,7 +61,13 @@ describe("AddonService", () => {
                     types: [ContentType.MOVIE, ContentType.SERIES],
                     idPrefixes: ["tt"],
                 },
+                {
+                    name: "catalog",
+                    types: [ContentType.MOVIE, ContentType.SERIES],
+                    idPrefixes: [],
+                },
             ]);
+            expect(mockCatalogService.getAllCatalogs).toHaveBeenCalled();
         });
     });
 
