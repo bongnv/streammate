@@ -136,6 +136,8 @@ const appBaseUrl = process.env.WEBSITE_HOSTNAME
     : `http://localhost:${process.env.PORT}`;
 const CACHE_CONTROL_HEADER = "Cache-Control";
 
+app.use("/api/*", authService.apiAuthenticator());
+
 app.get(
     "/torrents/:hash{[a-f0-9]{40}}/view",
     authService.authenticator(),
