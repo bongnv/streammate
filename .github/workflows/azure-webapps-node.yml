@@ -41,6 +41,7 @@ jobs:
       with:
         node-version: ${{ env.NODE_VERSION }}
         cache: 'npm'
+        cache-dependency-path: package-lock.json
 
     - name: npm install & test
       run: |
@@ -55,10 +56,11 @@ jobs:
       with:
         name: node-app
         path: |
-          dist/
           package.json
           package-lock.json
-          views/
+          apps/backend/package.json
+          apps/backend/dist/
+          apps/backend/views/
 
   deploy:
     permissions:

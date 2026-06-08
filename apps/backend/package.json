@@ -1,0 +1,44 @@
+{
+    "name": "@streammate/backend",
+    "private": true,
+    "scripts": {
+        "build": "webpack --mode=production --config webpack.config.mjs",
+        "dev": "dotenv -e ../../.env -- nodemon src/index.ts",
+        "watch": "dotenv -e ../../.env -- webpack --watch --config webpack.config.mjs",
+        "format": "prettier --ignore-path ../../.gitignore --write \"**/*.+(js|ts|json)\"",
+        "lint": "eslint",
+        "lint:fix": "eslint --fix",
+        "start": "node dist/app.bundle.js",
+        "test": "npm run lint && NODE_OPTIONS=--experimental-vm-modules jest"
+    },
+    "devDependencies": {
+        "@eslint/js": "^10.0.1",
+        "@tsconfig/node24": "^24.0.4",
+        "@types/ejs": "^3.1.5",
+        "@types/jest": "^30.0.0",
+        "@types/node": "^25.9.2",
+        "dotenv-cli": "^11.0.0",
+        "eslint": "^10.4.1",
+        "eslint-config-prettier": "^10.1.8",
+        "eslint-plugin-prettier": "^5.5.6",
+        "globals": "^17.6.0",
+        "jest": "^30.4.2",
+        "nodemon": "^3.1.14",
+        "prettier": "^3.8.3",
+        "ts-jest": "^29.4.11",
+        "ts-loader": "^9.6.0",
+        "ts-node": "^10.9.2",
+        "typescript": "^6.0.3",
+        "typescript-eslint": "^8.60.1",
+        "webpack": "^5.107.2",
+        "webpack-cli": "^7.0.3"
+    },
+    "dependencies": {
+        "@hono/node-server": "^2.0.4",
+        "css-select": "^7.0.0",
+        "ejs": "^6.0.1",
+        "hono": "^4.12.23",
+        "htmlparser2": "^12.0.0",
+        "mongodb": "^7.2.0"
+    }
+}
