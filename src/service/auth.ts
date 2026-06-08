@@ -15,7 +15,7 @@ export class AuthService {
     public secretKeyAuthenticator(): MiddlewareHandler {
         return async (ctx: Context, next: Next): Promise<void | Response> => {
             const secretKey = ctx.req.param("secretKey");
-            if (!this.secretKeys.has(secretKey)) {
+            if (!secretKey || !this.secretKeys.has(secretKey)) {
                 throw new AppError(403, "Invalid secret key");
             }
 

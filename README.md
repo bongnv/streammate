@@ -4,7 +4,7 @@ A Stremio addon that aggregates torrents from multiple sources to provide instan
 
 ## Features
 
-- **Multi-source torrent search** - Aggregates results from EZTV, TPB, TorrentZ9, YTS, Lime, MagnetDB, and more
+- **Multi-source torrent search** - Aggregates results from EZTV, TPB, YTS, Torrentio, Zilean, and more
 - **Instant streaming** - Stream torrents directly through Stremio without external clients
 - **Smart filtering** - Automatic quality filtering and deduplication
 - **MongoDB indexing** - Cache and index torrent metadata for faster searches

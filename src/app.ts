@@ -16,7 +16,6 @@ import {
 import { IndexingContext } from "./service/indexing-context";
 import { MetaSearchProvider } from "./provider/meta-search";
 import { createDefaultKeywordStrategyConfig } from "./provider/keyword-generator";
-import { TorBoxProvider } from "./provider/torbox";
 import { ZileanProvider } from "./provider/zilean";
 import { TorrentSearchProvider, TorrentCacheProvider } from "./provider/types";
 import { TPBSearch } from "./provider/tpb-search";
@@ -28,9 +27,7 @@ import {
 } from "./common/constants";
 import { TorrentioProvider } from "./provider/torrentio";
 import { TPBProvider } from "./provider/tpb";
-import { TorrentZ9SearchProvider } from "./provider/torrentz9";
 import { YTSProvider } from "./provider/yts";
-import { MagnetDBSearchProvider } from "./provider/magnetdb";
 import { EztvProvider } from "./provider/eztv";
 import { AdminService } from "./service/admin-service";
 import { parseMediaInfo } from "./common/utils";
@@ -40,7 +37,6 @@ import {
     IndexedTorrentRepository,
 } from "./service/repository";
 import { TPBClient } from "./client/tpb-client";
-import { MagnetDBClient } from "./client/magnetdb-client";
 import { ScrapingAntClient } from "./client/scrapingant-client";
 import { TMDBClient } from "./client/tmdb-client";
 import { TMDBCatalogProvider } from "./provider/tmdb-catalog";
@@ -53,21 +49,15 @@ const scrapingAntClient = new ScrapingAntClient(
     process.env.SCRAPINGANT_API_KEY || "",
 );
 const tpbClient = new TPBClient(scrapingAntClient);
-const magnetDBClient = new MagnetDBClient(scrapingAntClient);
 const torBoxService = new TorBoxService(process.env.TORBOX_API_TOKEN || "");
 const tmdbClient = new TMDBClient(process.env.TMDB_API_KEY || "");
-const searchProviders: TorrentSearchProvider[] = [
-    new TPBSearch(tpbClient),
-    new TorrentZ9SearchProvider(),
-    new MagnetDBSearchProvider(magnetDBClient),
-];
+const searchProviders: TorrentSearchProvider[] = [new TPBSearch(tpbClient)];
 const cacheProviders: TorrentCacheProvider[] = [torBoxService];
 const metaSearchProvider = new MetaSearchProvider(
     searchProviders,
     cacheProviders,
     createDefaultKeywordStrategyConfig(),
 );
-const torBoxProvider = new TorBoxProvider(process.env.TORBOX_API_TOKEN || "");
 const zileanProvider = new ZileanProvider();
 const torrentioProvider = new TorrentioProvider();
 const ytsProvider = new YTSProvider();
@@ -88,7 +78,6 @@ const indexingContext = new IndexingContext(torrentRepository, imdbRepository);
 // Initialize search strategies with providers and indexing context
 const movieStrategy = new MovieSearchStrategy(
     [
-        torBoxProvider,
         zileanProvider,
         torrentioProvider,
         ytsProvider,
@@ -99,13 +88,7 @@ const movieStrategy = new MovieSearchStrategy(
 );
 
 const completeSeriesStrategy = new CompleteSeriesSearchStrategy(
-    [
-        torBoxProvider,
-        zileanProvider,
-        eztvProvider,
-        tpbProvider,
-        metaSearchProvider,
-    ],
+    [zileanProvider, eztvProvider, tpbProvider, metaSearchProvider],
     indexingContext,
 );
 
@@ -144,10 +127,15 @@ app.get(
     "/torrents/:hash{[a-f0-9]{40}}/view",
     authService.authenticator(),
     async (ctx: Context) => {
+        const hash = ctx.req.param("hash");
+        if (!hash) {
+            throw new AppError(400, "Missing torrent hash");
+        }
+
         return ctx.html(
             ejs.renderFile(
                 "./views/updateTorrent.ejs",
-                await adminService.getTorrent(ctx.req.param("hash")),
+                await adminService.getTorrent(hash),
             ),
         );
     },
@@ -157,11 +145,14 @@ app.get(
     "/torrents/:imdbCode{tt[0-9]+}/list",
     authService.authenticator(),
     async (ctx: Context) => {
+        const imdbCode = ctx.req.param("imdbCode");
+        if (!imdbCode) {
+            throw new AppError(400, "Missing IMDB code");
+        }
+
         return ctx.html(
             ejs.renderFile("./views/listTorrents.ejs", {
-                torrents: await adminService.listTorrents(
-                    ctx.req.param("imdbCode"),
-                ),
+                torrents: await adminService.listTorrents(imdbCode),
             }),
         );
     },
@@ -171,6 +162,11 @@ app.post(
     "/torrents/:hash{[a-f0-9]{40}}/update",
     authService.authenticator(),
     async (ctx: Context) => {
+        const hash = ctx.req.param("hash");
+        if (!hash) {
+            throw new AppError(400, "Missing torrent hash");
+        }
+
         const body = await ctx.req.parseBody();
         console.debug(`Updating: `, body);
         await adminService.updateTorrent({
@@ -178,7 +174,7 @@ app.post(
             size: body["size"] as string,
             seeds: body["seeds"] as string,
             imdbCode: body["imdbCode"] as string,
-            hash: ctx.req.param("hash"),
+            hash,
         });
         return ctx.redirect("./view");
     },
