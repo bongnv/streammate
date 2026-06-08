@@ -28,6 +28,11 @@ export default {
             type: "commonjs",
         },
     },
+    optimization: {
+        // MongoDB's connection string parser depends on CommonJS exports from
+        // whatwg-url. Production used-export pruning strips one of those exports.
+        usedExports: false,
+    },
     target: "node24",
     externalsType: "commonjs",
     externalsPresets: { node: true },
