@@ -18,7 +18,7 @@ export class ZileanProvider
 
     constructor() {
         this.zileanClient = new HttpClient({
-            baseURL: "https://zilean.elfhosted.com",
+            baseURL: "https://zileanfortheweebs.midnightignite.me",
             timeout: REQUEST_TIMEOUT,
         });
     }
