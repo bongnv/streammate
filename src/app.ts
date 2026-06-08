@@ -29,6 +29,7 @@ import { TorrentioProvider } from "./provider/torrentio";
 import { TPBProvider } from "./provider/tpb";
 import { YTSProvider } from "./provider/yts";
 import { EztvProvider } from "./provider/eztv";
+import { TorznabProvider } from "./provider/torznab";
 import { AdminService } from "./service/admin-service";
 import { parseMediaInfo } from "./common/utils";
 import { connectToDatabase } from "./service/db-initialization";
@@ -51,7 +52,18 @@ const scrapingAntClient = new ScrapingAntClient(
 const tpbClient = new TPBClient(scrapingAntClient);
 const torBoxService = new TorBoxService(process.env.TORBOX_API_TOKEN || "");
 const tmdbClient = new TMDBClient(process.env.TMDB_API_KEY || "");
-const searchProviders: TorrentSearchProvider[] = [new TPBSearch(tpbClient)];
+const stremThru = new TorznabProvider({
+    apiUrl: "https://stremthru.13377001.xyz/v0/torznab/api",
+    name: "StremThru Torznab",
+});
+const bitmagnet = new TorznabProvider({
+    apiUrl: "https://bitmagnetfortheweebs.midnightignite.me/torznab/api",
+    name: "Bitmagnet Torznab",
+});
+const searchProviders: TorrentSearchProvider[] = [
+    new TPBSearch(tpbClient),
+    bitmagnet,
+];
 const cacheProviders: TorrentCacheProvider[] = [torBoxService];
 const metaSearchProvider = new MetaSearchProvider(
     searchProviders,
@@ -78,6 +90,7 @@ const indexingContext = new IndexingContext(torrentRepository, imdbRepository);
 // Initialize search strategies with providers and indexing context
 const movieStrategy = new MovieSearchStrategy(
     [
+        stremThru,
         zileanProvider,
         torrentioProvider,
         ytsProvider,
@@ -88,17 +101,17 @@ const movieStrategy = new MovieSearchStrategy(
 );
 
 const completeSeriesStrategy = new CompleteSeriesSearchStrategy(
-    [zileanProvider, eztvProvider, tpbProvider, metaSearchProvider],
+    [stremThru, zileanProvider, eztvProvider, tpbProvider, metaSearchProvider],
     indexingContext,
 );
 
 const seasonPackStrategy = new SeasonPackSearchStrategy(
-    [metaSearchProvider],
+    [stremThru, metaSearchProvider],
     indexingContext,
 );
 
 const episodeStrategy = new EpisodeSearchStrategy(
-    [torrentioProvider, metaSearchProvider],
+    [stremThru, torrentioProvider, metaSearchProvider],
     indexingContext,
 );
 

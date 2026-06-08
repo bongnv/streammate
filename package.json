@@ -7,7 +7,7 @@
         "lint": "eslint",
         "lint:fix": "eslint --fix",
         "start": "node dist/app.bundle.js",
-        "test": "npm run lint && jest"
+        "test": "npm run lint && NODE_OPTIONS=--experimental-vm-modules jest"
     },
     "devDependencies": {
         "@eslint/js": "^10.0.1",

@@ -4,7 +4,7 @@ A Stremio addon that aggregates torrents from multiple sources to provide instan
 
 ## Features
 
-- **Multi-source torrent search** - Aggregates results from EZTV, TPB, YTS, Torrentio, Zilean, and more
+- **Multi-source torrent search** - Aggregates results from EZTV, TPB, YTS, Torrentio, Zilean, Torznab, and more
 - **Instant streaming** - Stream torrents directly through Stremio without external clients
 - **Smart filtering** - Automatic quality filtering and deduplication
 - **MongoDB indexing** - Cache and index torrent metadata for faster searches
@@ -35,10 +35,16 @@ The server will start on `http://localhost:3000`
 ## Configuration
 
 Required environment variables:
+
 - `SECRET_KEYS` - Comma-separated secret keys for authentication
 - `SCRAPINGANT_API_KEY` - ScrapingAnt API key for web scraping (get from https://scrapingant.com/)
 - `TORBOX_API_TOKEN` - TorBox API token for streaming (get from https://torbox.app/)
 - `DB_CONN_STRING` - MongoDB connection string (default: docker-compose setup)
+
+Torznab providers:
+
+- StremThru is used for IMDb searches.
+- Bitmagnet is used for keyword searches.
 
 ## Usage
 
