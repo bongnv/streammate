@@ -26,7 +26,7 @@ export class LimeSearchProvider implements TorrentSearchProvider {
             `/search/all/${keyword}/seeds/`,
         );
         const html = await response.text();
-        const torrents = scrapeTorrents({
+        const torrents = await scrapeTorrents({
             rawDocument: html,
             cssSelector: "#content table.table2 tbody tr",
             titleSelector: "td div.tt-name a:nth-of-type(2)",

@@ -26,7 +26,7 @@ export class TorrentZ9SearchProvider implements TorrentSearchProvider {
             `search?keyword=${keyword}`,
         );
         const html = await response.text();
-        const torrents = scrapeTorrents({
+        const torrents = await scrapeTorrents({
             rawDocument: html,
             cssSelector: "table.table tbody tr",
             titleSelector: "td a",
