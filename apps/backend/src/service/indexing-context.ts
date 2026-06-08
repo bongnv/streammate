@@ -119,12 +119,22 @@ export class IndexingContext {
                 `Queue handler: Processing ${indexKey} with ${fetchedTorrents.length} torrents`,
             );
 
-            await this.indexTorrents(fetchedTorrents, indexedTorrents);
+            try {
+                await this.indexTorrents(fetchedTorrents, indexedTorrents);
 
-            // Mark as indexed AFTER indexing completes to prevent race conditions
-            await this.markIndexed(indexKey);
+                // Mark as indexed AFTER indexing completes to prevent race conditions
+                await this.markIndexed(indexKey);
 
-            console.debug(`Queue handler: Completed indexing for ${indexKey}`);
+                console.debug(
+                    `Queue handler: Completed indexing for ${indexKey}`,
+                );
+            } catch (error) {
+                console.warn(
+                    `Failed to cache indexed torrents for ${indexKey}; returning fetched torrents without caching them.`,
+                    error,
+                );
+                return fetchedTorrents;
+            }
 
             return fetchedTorrents;
         });
