@@ -1,6 +1,11 @@
 import { Collection, AnyBulkWriteOperation, Db } from "mongodb";
 import { IndexedTorrent } from "../../model/indexed-torrent";
 
+const BULK_WRITE_BATCH_SIZE = 100;
+const BULK_WRITE_MAX_ATTEMPTS = 3;
+const BULK_WRITE_INITIAL_RETRY_DELAY_MS = 500;
+const BULK_WRITE_BACKOFF_FACTOR = 2;
+
 /**
  * Repository for managing indexed torrent data
  * Handles its own initialization with database connection
@@ -69,7 +74,49 @@ export class IndexedTorrentRepository {
         );
         if (operations.length > 0) {
             const collection = await this.getCollection();
-            await collection.bulkWrite(operations);
+            for (
+                let startIndex = 0;
+                startIndex < operations.length;
+                startIndex += BULK_WRITE_BATCH_SIZE
+            ) {
+                const batch = operations.slice(
+                    startIndex,
+                    startIndex + BULK_WRITE_BATCH_SIZE,
+                );
+                console.debug(
+                    `Repository: Executing bulk batch ${startIndex + 1}-${startIndex + batch.length} of ${operations.length}`,
+                );
+                await this.bulkWriteBatchWithRetry(collection, batch);
+            }
         }
     }
+
+    private async bulkWriteBatchWithRetry(
+        collection: Collection<IndexedTorrent>,
+        batch: AnyBulkWriteOperation<IndexedTorrent>[],
+    ): Promise<void> {
+        let retryDelayMs = BULK_WRITE_INITIAL_RETRY_DELAY_MS;
+
+        for (let attempt = 1; attempt <= BULK_WRITE_MAX_ATTEMPTS; attempt++) {
+            try {
+                await collection.bulkWrite(batch);
+                return;
+            } catch (error) {
+                if (attempt === BULK_WRITE_MAX_ATTEMPTS) {
+                    throw error;
+                }
+
+                console.warn(
+                    `Repository: Bulk batch failed on attempt ${attempt}; retrying in ${retryDelayMs}ms`,
+                    error,
+                );
+                await sleep(retryDelayMs);
+                retryDelayMs *= BULK_WRITE_BACKOFF_FACTOR;
+            }
+        }
+    }
+}
+
+function sleep(durationMs: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, durationMs));
 }
