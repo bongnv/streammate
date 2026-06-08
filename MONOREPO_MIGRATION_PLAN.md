@@ -67,6 +67,10 @@ streammate/
 - Convert root `package.json` into a workspace package.
 - Add root scripts for backend development, testing, linting, and building.
 - Update backend config paths if required after the move.
+- Update GitHub Actions workflows for the new backend workspace path:
+  - `.github/workflows/ci.yml`
+  - `.github/workflows/azure-webapps-node.yml`
+- Update deployment artifact paths so the backend Azure deployment still packages the built backend app correctly.
 
 ### Suggested Root Scripts
 
@@ -90,6 +94,8 @@ streammate/
 - `npm run dev:backend` starts the backend.
 - `npm run test:backend` passes with the backend under `apps/backend`.
 - Existing Stremio routes still work.
+- Existing GitHub CI still passes after the backend move.
+- Existing GitHub deployment workflow still builds and packages the backend for Azure successfully.
 
 ## Phase 2: Backend API Authentication
 
@@ -436,4 +442,3 @@ For local development, the Vite proxy can forward `/api` to `http://localhost:30
 - Frontend build passes.
 - Existing addon behavior is not regressed.
 - New admin workflow works end to end.
-
