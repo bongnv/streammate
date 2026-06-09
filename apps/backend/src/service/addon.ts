@@ -40,15 +40,11 @@ export class AddonService {
             catalogs: this.catalogService.getAllCatalogs(),
             types: [ContentType.MOVIE, ContentType.SERIES],
             resources: [
+                "catalog",
                 {
                     name: "stream",
                     types: [ContentType.MOVIE, ContentType.SERIES],
                     idPrefixes: ["tt"],
-                },
-                {
-                    name: "catalog",
-                    types: [ContentType.MOVIE, ContentType.SERIES],
-                    idPrefixes: [],
                 },
             ],
         };

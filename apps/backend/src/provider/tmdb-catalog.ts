@@ -57,7 +57,7 @@ export class TMDBCatalogProvider {
             id: c.id,
             type: c.type,
             name: c.name,
-            extra: [{ name: "skip" }], // Pagination support
+            extra: [{ name: "skip", isRequired: false }], // Pagination support
         }));
     }
 

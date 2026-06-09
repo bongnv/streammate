@@ -23,7 +23,7 @@ test("should return catalog definitions with correct structure", () => {
         id: "kdrama-popular",
         type: ContentType.SERIES,
         name: "Popular K-Drama",
-        extra: [{ name: "skip" }],
+        extra: [{ name: "skip", isRequired: false }],
     });
 });
 

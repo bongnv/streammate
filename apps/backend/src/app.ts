@@ -1,7 +1,7 @@
 import { Context, Hono } from "hono";
 
 import { AppError, TorrentDownloadingError } from "./common/error";
-import { createApiCorsMiddleware } from "./api/cors";
+import { createAddonCorsMiddleware, createApiCorsMiddleware } from "./api/cors";
 import { createTorrentApi } from "./api/torrent-api";
 import { AddonService } from "./service/addon";
 import { AuthService } from "./service/auth";
@@ -43,6 +43,11 @@ import { ScrapingAntClient } from "./client/scrapingant-client";
 import { TMDBClient } from "./client/tmdb-client";
 import { TMDBCatalogProvider } from "./provider/tmdb-catalog";
 import { CatalogService } from "./service/catalog-service";
+import {
+    CATALOG_EXTRA_ROUTE,
+    CATALOG_ROUTE,
+    getCatalogRouteArgs,
+} from "./api/addon-routes";
 
 const app = new Hono();
 
@@ -141,6 +146,11 @@ app.use("/api/*", createApiCorsMiddleware());
 app.use("/api/*", authService.apiAuthenticator());
 app.route("/api/torrents", createTorrentApi(adminService));
 
+app.use("/:secretKey/manifest.json", createAddonCorsMiddleware());
+app.use("/:secretKey/catalog/*", createAddonCorsMiddleware());
+app.use("/:secretKey/stream/*", createAddonCorsMiddleware());
+app.use("/:secretKey/download/*", createAddonCorsMiddleware());
+
 app.get(
     "/:secretKey/manifest.json",
     authService.secretKeyAuthenticator(),
@@ -149,23 +159,35 @@ app.get(
     },
 );
 
+const handleCatalogRequest = async (ctx: Context) => {
+    const { contentType, catalogId, catalogIdFile, extraArgsFile } =
+        ctx.req.param();
+    const catalogArgs = getCatalogRouteArgs({
+        catalogId,
+        catalogIdFile,
+        extraArgsFile,
+        querySkip: ctx.req.query("skip"),
+    });
+
+    const metas = await addonService.getCatalog(
+        contentType as ContentType,
+        catalogArgs.catalogId,
+        catalogArgs.skip,
+    );
+
+    ctx.header(CACHE_CONTROL_HEADER, "public, max-age=21600"); // 6 hours
+    return ctx.json({ metas });
+};
+
 app.get(
-    "/:secretKey/catalog/:contentType{(movie|series)}/:catalogIdFile{[\\w-]+\\.json}",
+    CATALOG_ROUTE,
     authService.secretKeyAuthenticator(),
-    async (ctx: Context) => {
-        const { contentType, catalogIdFile } = ctx.req.param();
-        const catalogId = catalogIdFile.replace(".json", "");
-        const skip = parseInt(ctx.req.query("skip") || "0", 10);
-
-        const metas = await addonService.getCatalog(
-            contentType as ContentType,
-            catalogId,
-            skip,
-        );
-
-        ctx.header(CACHE_CONTROL_HEADER, "public, max-age=21600"); // 6 hours
-        return ctx.json({ metas });
-    },
+    handleCatalogRequest,
+);
+app.get(
+    CATALOG_EXTRA_ROUTE,
+    authService.secretKeyAuthenticator(),
+    handleCatalogRequest,
 );
 
 app.get(

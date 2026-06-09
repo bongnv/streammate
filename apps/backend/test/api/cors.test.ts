@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import {
+    createAddonCorsMiddleware,
     createApiCorsMiddleware,
     parseAllowedOrigins,
 } from "../../src/api/cors";
@@ -120,6 +121,48 @@ describe("API CORS", () => {
         );
         expect(response.headers.get("Access-Control-Allow-Headers")).toBe(
             "Authorization,Content-Type",
+        );
+    });
+});
+
+describe("Stremio addon CORS", () => {
+    test("allows all origins for addon routes", async () => {
+        const app = new Hono();
+        app.use("/:secretKey/manifest.json", createAddonCorsMiddleware());
+        app.get("/:secretKey/manifest.json", (ctx) => ctx.json({ ok: true }));
+
+        const response = await app.request("/alpha/manifest.json", {
+            headers: {
+                Origin: "https://web.stremio.com",
+            },
+        });
+
+        expect(response.status).toBe(200);
+        expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    });
+
+    test("handles addon preflight requests before auth", async () => {
+        const app = new Hono();
+        app.use("/:secretKey/catalog/*", createAddonCorsMiddleware());
+        app.get("/:secretKey/catalog/:type/:id.json", (ctx) =>
+            ctx.json({ metas: [] }),
+        );
+
+        const response = await app.request(
+            "/alpha/catalog/series/kdrama-popular.json",
+            {
+                method: "OPTIONS",
+                headers: {
+                    Origin: "https://web.stremio.com",
+                    "Access-Control-Request-Method": "GET",
+                },
+            },
+        );
+
+        expect(response.status).toBe(204);
+        expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
+        expect(response.headers.get("Access-Control-Allow-Methods")).toBe(
+            "GET,HEAD,OPTIONS",
         );
     });
 });

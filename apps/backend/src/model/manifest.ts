@@ -5,12 +5,14 @@ export type Manifest = {
     name: string;
     description: string;
     version: string;
-    resources: ResourceItem[];
+    resources: Resource[];
     types: ContentType[];
     idPrefixes: string[];
     catalogs: object[];
     behaviorHints: BehaviorHints;
 };
+
+export type Resource = ResourceItem | "catalog";
 
 export type ResourceItem = {
     name: string;
