@@ -255,11 +255,19 @@ ADMIN_FRONTEND_ORIGINS=http://localhost:5173,https://your-cloudflare-domain.page
 ### Goals
 
 - Create a React + Vite frontend under `apps/frontend`.
+- Use Mantine as the frontend UI framework.
 - Configure it for separate deployment to Cloudflare.
 
 ### Tasks
 
 - Scaffold Vite React TypeScript app.
+- Install and configure Mantine:
+  - `@mantine/core`
+  - `@mantine/hooks`
+  - `@mantine/form`
+  - `@mantine/notifications`
+- Add Mantine provider and baseline styles at the application root.
+- Use Mantine theme configuration and component props for app styling instead of custom app-level CSS files.
 - Add frontend scripts:
   - `dev`
   - `build`
@@ -280,6 +288,7 @@ For local development, the Vite proxy can forward `/api` to `http://localhost:30
 
 - `npm run dev -w apps/frontend` starts Vite.
 - `npm run build -w apps/frontend` produces a production build.
+- Mantine is configured and available to frontend screens.
 - Frontend can be configured for Cloudflare using `VITE_API_BASE_URL`.
 
 ## Phase 7: Frontend API Client and Session Auth

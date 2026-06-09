@@ -18,6 +18,7 @@ A Stremio addon that aggregates torrents from multiple sources to provide instan
 - **Database**: MongoDB
 - **Structure**: npm workspaces monorepo
 - **Backend build**: Webpack
+- **Frontend**: React, Vite, Mantine
 - **Testing**: Jest
 - **Code Quality**: ESLint & Prettier
 
@@ -42,6 +43,10 @@ Required environment variables:
 - `SCRAPINGANT_API_KEY` - ScrapingAnt API key for web scraping (get from https://scrapingant.com/)
 - `TORBOX_API_TOKEN` - TorBox API token for streaming (get from https://torbox.app/)
 - `DB_CONN_STRING` - MongoDB connection string (default: docker-compose setup)
+
+Frontend environment variables:
+
+- `VITE_API_BASE_URL` - Backend base URL for deployed frontend builds. Local development can use the Vite `/api` proxy.
 
 Torznab providers:
 
@@ -81,11 +86,14 @@ Available endpoints:
 ## Development
 
 ```bash
-npm run dev       # Start development server with hot reload
-npm run build     # Build production bundle
-npm run test      # Run lint and tests
-npm run lint      # Check code quality
-npm run format    # Auto-format code
+npm run dev:backend       # Start backend development server
+npm run dev:frontend      # Start Vite frontend development server
+npm run build:backend     # Build backend production bundle
+npm run build:frontend    # Build frontend production assets
+npm run test              # Run backend lint and tests
+npm run lint:backend      # Check backend code quality
+npm run lint:frontend     # Check frontend code quality
+npm run format            # Auto-format backend code
 ```
 
 ## Project Structure
@@ -96,3 +104,4 @@ npm run format    # Auto-format code
 - `apps/backend/src/model/` - Data models
 - `apps/backend/src/client/` - External API clients
 - `apps/backend/test/` - Test suites
+- `apps/frontend/src/` - React + Vite admin frontend
