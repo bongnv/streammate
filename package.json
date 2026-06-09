@@ -11,15 +11,20 @@
         "dev": "npm run dev:backend",
         "dev:backend": "npm run dev -w apps/backend",
         "dev:frontend": "npm run dev -w apps/frontend",
-        "format": "npm run format -w apps/backend",
+        "format": "npm run format:backend && npm run format:frontend",
+        "format:backend": "npm run format -w apps/backend",
+        "format:frontend": "npm run format -w apps/frontend",
+        "format:check:frontend": "npm run format:check -w apps/frontend",
         "lint": "npm run lint:backend",
         "lint:backend": "npm run lint -w apps/backend",
         "lint:frontend": "npm run lint -w apps/frontend",
         "lint:fix": "npm run lint:fix -w apps/backend",
+        "lint:fix:frontend": "npm run lint:fix -w apps/frontend",
         "preview:frontend": "npm run preview -w apps/frontend",
         "start": "npm run start -w apps/backend",
-        "test": "npm run test:backend",
+        "test": "npm run test:backend && npm run test:frontend",
         "test:backend": "npm run test -w apps/backend",
+        "test:frontend": "npm run test -w apps/frontend",
         "watch": "npm run watch -w apps/backend"
     }
 }
