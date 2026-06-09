@@ -51,18 +51,43 @@ export class IndexedTorrentRepository {
     async upsert(torrent: IndexedTorrent): Promise<void> {
         console.debug(`Repository: Upserting torrent ${torrent._id}`);
         const collection = await this.getCollection();
+        const $set = {
+            name: torrent.name,
+            size: torrent.size,
+            seeders: torrent.seeders,
+            imdbId: torrent.imdbId,
+            updatedAt: torrent.updatedAt,
+            ...(torrent.lastCachedAt
+                ? { lastCachedAt: torrent.lastCachedAt }
+                : {}),
+        };
         await collection.updateOne(
             { _id: torrent._id },
             {
-                $set: {
-                    name: torrent.name,
-                    size: torrent.size,
-                    seeders: torrent.seeders,
-                    imdbId: torrent.imdbId,
-                    updatedAt: torrent.updatedAt,
-                },
+                $set,
             },
             { upsert: true },
+        );
+    }
+
+    async markLastCachedAt(
+        hashes: string[],
+        lastCachedAt: Date,
+    ): Promise<void> {
+        const normalizedHashes = [
+            ...new Set(hashes.map((hash) => hash.toLowerCase())),
+        ];
+        if (normalizedHashes.length === 0) {
+            return;
+        }
+
+        console.debug(
+            `Repository: Marking ${normalizedHashes.length} torrents as cached`,
+        );
+        const collection = await this.getCollection();
+        await collection.updateMany(
+            { _id: { $in: normalizedHashes } },
+            { $set: { lastCachedAt } },
         );
     }
 

@@ -5,4 +5,5 @@ export type IndexedTorrent = {
     size: number;
     seeders: number;
     updatedAt: Date;
+    lastCachedAt?: Date;
 };

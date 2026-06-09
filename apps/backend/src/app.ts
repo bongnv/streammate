@@ -56,8 +56,18 @@ const scrapingAntClient = new ScrapingAntClient(
     process.env.SCRAPINGANT_API_KEY || "",
 );
 const tpbClient = new TPBClient(scrapingAntClient);
-const torBoxService = new TorBoxService(process.env.TORBOX_API_TOKEN || "");
 const tmdbClient = new TMDBClient(process.env.TMDB_API_KEY || "");
+// Initialize database and repositories first
+const dbPromise = connectToDatabase(
+    process.env.DB_CONN_STRING || "",
+    process.env.DB_NAME || "",
+);
+const torrentRepository = new IndexedTorrentRepository(dbPromise);
+const imdbRepository = new IndexedImdbRepository(dbPromise);
+const torBoxService = new TorBoxService(
+    process.env.TORBOX_API_TOKEN || "",
+    torrentRepository,
+);
 const stremThru = new TorznabProvider({
     apiUrl: "https://stremthru.13377001.xyz/v0/torznab/api",
     name: "StremThru Torznab",
@@ -81,14 +91,6 @@ const torrentioProvider = new TorrentioProvider();
 const ytsProvider = new YTSProvider();
 const tpbProvider = new TPBProvider(tpbClient);
 const eztvProvider = new EztvProvider(scrapingAntClient);
-
-// Initialize database and repositories first
-const dbPromise = connectToDatabase(
-    process.env.DB_CONN_STRING || "",
-    process.env.DB_NAME || "",
-);
-const torrentRepository = new IndexedTorrentRepository(dbPromise);
-const imdbRepository = new IndexedImdbRepository(dbPromise);
 
 // Create IndexingContext that will be shared by all strategies
 const indexingContext = new IndexingContext(torrentRepository, imdbRepository);

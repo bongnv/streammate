@@ -14,7 +14,11 @@ type UpsertTorrentOperation = {
     updateOne: {
         filter: { _id: string };
         update: {
-            $set: { seeders: number; updatedAt: Date };
+            $set: {
+                seeders: number;
+                updatedAt: Date;
+                lastCachedAt?: Date;
+            };
             $setOnInsert: { size: number; name: string; imdbId: number };
         };
         upsert: true;
@@ -58,14 +62,18 @@ export class IndexingContext {
         indexedTorrents: IndexedTorrent[],
         mediaInfo: MediaInfo,
     ): EnrichedTorrent[] {
-        return indexedTorrents
-            .map((indexedTorrent) => ({
-                hash: indexedTorrent._id,
-                name: indexedTorrent.name,
-                seeds: indexedTorrent.seeders,
-                size: indexedTorrent.size,
-            }))
-            .map((torrent) => this.toEnrichedTorrent(torrent, mediaInfo));
+        return indexedTorrents.map((indexedTorrent) => ({
+            ...this.toEnrichedTorrent(
+                {
+                    hash: indexedTorrent._id,
+                    name: indexedTorrent.name,
+                    seeds: indexedTorrent.seeders,
+                    size: indexedTorrent.size,
+                },
+                mediaInfo,
+            ),
+            lastCachedAt: indexedTorrent.lastCachedAt,
+        }));
     }
 
     private toEnrichedTorrent(
@@ -194,7 +202,7 @@ export class IndexingContext {
                 updateOne: {
                     filter: { _id: torrent.hash },
                     update: {
-                        $set: { seeders: torrent.seeds, updatedAt: now },
+                        $set: this.buildMutableTorrentFields(torrent, now),
                         $setOnInsert: {
                             size: torrent.size,
                             imdbId: torrent.mediaInfo.imdbId,
@@ -245,7 +253,7 @@ export class IndexingContext {
                 updateOne: {
                     filter: { _id: torrent.hash },
                     update: {
-                        $set: { seeders: torrent.seeds, updatedAt: now },
+                        $set: this.buildMutableTorrentFields(torrent, now),
                         $setOnInsert: {
                             size: torrent.size,
                             name: torrent.name,
@@ -259,5 +267,22 @@ export class IndexingContext {
             console.debug(`Updated outdated ${operation.updateOne.filter._id}`),
         );
         return outDatedTorrents;
+    }
+
+    private buildMutableTorrentFields(
+        torrent: EnrichedTorrent,
+        updatedAt: Date,
+    ): {
+        seeders: number;
+        updatedAt: Date;
+        lastCachedAt?: Date;
+    } {
+        return {
+            seeders: torrent.seeds,
+            updatedAt,
+            ...(torrent.lastCachedAt
+                ? { lastCachedAt: torrent.lastCachedAt }
+                : {}),
+        };
     }
 }

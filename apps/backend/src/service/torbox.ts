@@ -13,6 +13,7 @@ import { DebridService } from "./types";
 import { TorrentDownloadingError } from "../common/error";
 import { TorrentCacheProvider } from "../provider/types";
 import { MediaInfo } from "../model/media-info";
+import { IndexedTorrentRepository } from "./repository";
 
 const MEDIA_CONTAINERS: string[] = ["mkv", "mk3d", "mp4", "m4v", "mov", "avi"];
 const EPISODE_PATTERNS: RegExp[] = [
@@ -54,7 +55,10 @@ export class TorBoxService implements DebridService, TorrentCacheProvider {
     private lastCachedAt: Date | undefined;
     private cachedTorrentsPromise: Promise<TorBoxTorrent[]> | undefined;
 
-    constructor(apiToken: string) {
+    constructor(
+        apiToken: string,
+        private readonly torrentRepository?: IndexedTorrentRepository,
+    ) {
         this.apiToken = apiToken;
         this.torBoxClient = new HttpClient({
             baseURL: "https://api.torbox.app/v1/api",
@@ -107,6 +111,7 @@ export class TorBoxService implements DebridService, TorrentCacheProvider {
     ): Promise<StreamInfo[]> {
         const cachedFiles = await this.getCachedFiles(torrents);
         console.debug(`Found ${cachedFiles.size} cached torrents`);
+        await this.markTorrentsCached(cachedFiles);
         const streams: StreamInfo[] = [];
         for (const torrent of torrents) {
             const stream = await this.buildStream(
@@ -371,6 +376,27 @@ export class TorBoxService implements DebridService, TorrentCacheProvider {
             });
 
         return cachedFiles;
+    }
+
+    private async markTorrentsCached(
+        cachedFiles: Map<string, CachedFile[]>,
+    ): Promise<void> {
+        if (!this.torrentRepository) {
+            return;
+        }
+
+        const hashes = [...cachedFiles.entries()]
+            .filter(([, files]) => files.length > 0)
+            .map(([hash]) => hash);
+
+        try {
+            await this.torrentRepository.markLastCachedAt(hashes, new Date());
+        } catch (error) {
+            console.warn(
+                "Failed to update last cached time for TorBox torrents",
+                error,
+            );
+        }
     }
 
     private async checkCachedFiles(

@@ -98,6 +98,7 @@ function compareTorrent(
     second: EnrichedTorrent,
 ): number {
     return (
+        compareLastCachedAt(first, second) ||
         compareMetadata(first.metadata, second.metadata) ||
         compareSeries(first, second) ||
         compareInt(second.seeds, first.seeds)
@@ -167,6 +168,16 @@ function isTorrentOk(torrent: EnrichedTorrent): boolean {
     }
 
     return true;
+}
+
+function compareLastCachedAt(
+    first: EnrichedTorrent,
+    second: EnrichedTorrent,
+): number {
+    return compareInt(
+        second.lastCachedAt?.getTime() || 0,
+        first.lastCachedAt?.getTime() || 0,
+    );
 }
 
 export function isMetadataOk(torrent: EnrichedTorrent): boolean {

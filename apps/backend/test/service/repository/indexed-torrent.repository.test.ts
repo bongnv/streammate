@@ -44,6 +44,27 @@ describe("IndexedTorrentRepository", () => {
         expect(collection.bulkWrite).not.toHaveBeenCalled();
     });
 
+    test("should mark cached torrents with a normalized timestamp", async () => {
+        const collection = {
+            updateMany: jest.fn().mockResolvedValue(undefined),
+        } as unknown as Collection<IndexedTorrent>;
+        const db = {
+            collection: jest.fn().mockReturnValue(collection),
+        } as unknown as Db;
+        const repository = new IndexedTorrentRepository(Promise.resolve(db));
+        const lastCachedAt = new Date("2026-06-09T00:00:00.000Z");
+
+        await repository.markLastCachedAt(
+            ["ABCDEF", "abcdef", "123456"],
+            lastCachedAt,
+        );
+
+        expect(collection.updateMany).toHaveBeenCalledWith(
+            { _id: { $in: ["abcdef", "123456"] } },
+            { $set: { lastCachedAt } },
+        );
+    });
+
     test("should retry failed bulk write batches with exponential backoff", async () => {
         const collection = {
             bulkWrite: jest

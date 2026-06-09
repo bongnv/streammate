@@ -12,6 +12,29 @@ import {
 import { ContentType, MediaInfo } from "../../src/model/media-info";
 
 describe("IndexingContext", () => {
+    test("maps last cached timestamps from indexed torrents", () => {
+        const torrentRepository = {} as IndexedTorrentRepository;
+        const imdbRepository = {} as IndexedImdbRepository;
+        const context = new IndexingContext(torrentRepository, imdbRepository);
+        const lastCachedAt = new Date("2026-06-09T00:00:00.000Z");
+        const indexedTorrent = {
+            _id: "hash1",
+            name: "Movie.2024.1080p.WEB.x264",
+            size: 200 * 1024 * 1024,
+            seeders: 10,
+            imdbId: 12345,
+            updatedAt: new Date("2026-06-01T00:00:00.000Z"),
+            lastCachedAt,
+        };
+
+        const result = context.indexedToEnrichedTorrents(
+            [indexedTorrent],
+            mockMediaInfo(),
+        );
+
+        expect(result[0].lastCachedAt).toBe(lastCachedAt);
+    });
+
     test("preserves archived hashes when they are fetched for a real IMDb id", async () => {
         const torrentRepository = {
             findByImdbId: jest.fn().mockResolvedValue([]),

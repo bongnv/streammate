@@ -14,17 +14,20 @@ export function mockEnrichedTorrent({
     hash = "random hash",
     size = 10,
     seeds = 0,
+    lastCachedAt,
 }: {
     name: string;
     hash?: string;
     size?: number;
     seeds?: number;
+    lastCachedAt?: Date;
 }): EnrichedTorrent {
     return {
         hash,
         name,
         size,
         seeds,
+        lastCachedAt,
         mediaInfo: mockMediaInfo(),
         metadata: parseMetadata(name),
     };

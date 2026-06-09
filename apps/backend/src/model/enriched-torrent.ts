@@ -51,4 +51,5 @@ export type Metadata = {
 export type EnrichedTorrent = Torrent & {
     metadata: Metadata;
     mediaInfo: MediaInfo;
+    lastCachedAt?: Date;
 };

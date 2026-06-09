@@ -1,7 +1,7 @@
 import { EnrichedTorrent, Metadata } from "../../src/model/enriched-torrent";
 import { filterTorrents } from "../../src/service/torrent-filter";
 import { parseMetadata } from "../../src/service/torrent-parser";
-import { mockMediaInfo } from "./test-utils";
+import { mockEnrichedTorrent, mockMediaInfo } from "./test-utils";
 
 function mockMetadata(): Metadata {
     return parseMetadata(
@@ -30,4 +30,28 @@ test("should filter out invalid seeds", () => {
     ];
     const results = filterTorrents(torrents);
     expect(results).toHaveLength(1);
+});
+
+test("should prefer recently cached torrents in the same quality bucket", () => {
+    const cachedAt = new Date("2026-06-09T00:00:00.000Z");
+    const cachedTorrent = mockEnrichedTorrent({
+        hash: "cached hash",
+        name: "Movie 2023 1080p WEB x264",
+        size: 5 * (1 << 30),
+        seeds: 2,
+        lastCachedAt: cachedAt,
+    });
+    const uncachedTorrent = mockEnrichedTorrent({
+        hash: "uncached hash",
+        name: "Movie 2023 1080p WEB x264",
+        size: 5 * (1 << 30),
+        seeds: 100,
+    });
+
+    const results = filterTorrents([uncachedTorrent, cachedTorrent]);
+
+    expect(results.map((torrent) => torrent.hash)).toEqual([
+        "cached hash",
+        "uncached hash",
+    ]);
 });
