@@ -7,6 +7,7 @@ import { mockEnrichedTorrent, mockMediaInfo } from "./test-utils";
 import {
     DEFAULT_INDEX_FRESH_DURATION,
     EPISODE_INDEX_FRESH_DURATION,
+    TORRENT_FRESH_DURATION,
 } from "../../src/common/constants";
 import { ContentType, MediaInfo } from "../../src/model/media-info";
 
@@ -200,5 +201,133 @@ describe("IndexingContext", () => {
         expect(fetchTorrents).toHaveBeenCalledTimes(1);
         expect(torrentRepository.bulkWrite).toHaveBeenCalled();
         expect(imdbRepository.markIndexed).toHaveBeenCalledWith("12345:1:1");
+    });
+
+    test("skips outdated torrent updates when seeders do not increase", async () => {
+        const outdatedAt = new Date(Date.now() - TORRENT_FRESH_DURATION - 1);
+        const indexedTorrent = {
+            _id: "hash1",
+            name: "Movie.2024.1080p.WEB.x264",
+            size: 200 * 1024 * 1024,
+            seeders: 10,
+            imdbId: 12345,
+            updatedAt: outdatedAt,
+        };
+        const torrentRepository = {
+            findByImdbId: jest.fn().mockResolvedValue([]),
+            findByHashes: jest.fn().mockResolvedValue([]),
+            bulkWrite: jest.fn().mockResolvedValue(undefined),
+        } as unknown as IndexedTorrentRepository;
+        const imdbRepository = {
+            getLastIndexedAt: jest.fn().mockResolvedValue(undefined),
+            markIndexed: jest.fn(),
+        } as unknown as IndexedImdbRepository;
+        const context = new IndexingContext(torrentRepository, imdbRepository);
+        const mediaInfo = mockMediaInfo();
+        const fetchedTorrent = mockEnrichedTorrent({
+            name: indexedTorrent.name,
+            hash: indexedTorrent._id,
+            size: indexedTorrent.size,
+            seeds: indexedTorrent.seeders,
+        });
+
+        await context.queueIndexing(
+            "12345",
+            mediaInfo,
+            [indexedTorrent],
+            async () => [fetchedTorrent],
+        );
+
+        expect(torrentRepository.bulkWrite).toHaveBeenCalledWith([]);
+        expect(imdbRepository.markIndexed).toHaveBeenCalledWith("12345");
+    });
+
+    test("skips outdated torrent updates for archived torrents", async () => {
+        const outdatedAt = new Date(Date.now() - TORRENT_FRESH_DURATION - 1);
+        const indexedTorrent = {
+            _id: "hash1",
+            name: "Movie.2024.1080p.WEB.x264",
+            size: 200 * 1024 * 1024,
+            seeders: 10,
+            imdbId: 0,
+            updatedAt: outdatedAt,
+        };
+        const torrentRepository = {
+            findByImdbId: jest.fn().mockResolvedValue([]),
+            findByHashes: jest.fn().mockResolvedValue([]),
+            bulkWrite: jest.fn().mockResolvedValue(undefined),
+        } as unknown as IndexedTorrentRepository;
+        const imdbRepository = {
+            getLastIndexedAt: jest.fn().mockResolvedValue(undefined),
+            markIndexed: jest.fn(),
+        } as unknown as IndexedImdbRepository;
+        const context = new IndexingContext(torrentRepository, imdbRepository);
+        const mediaInfo = mockMediaInfo();
+        const fetchedTorrent = mockEnrichedTorrent({
+            name: indexedTorrent.name,
+            hash: indexedTorrent._id,
+            size: indexedTorrent.size,
+            seeds: indexedTorrent.seeders + 1,
+        });
+
+        await context.queueIndexing(
+            "12345",
+            mediaInfo,
+            [indexedTorrent],
+            async () => [fetchedTorrent],
+        );
+
+        expect(torrentRepository.bulkWrite).toHaveBeenCalledWith([]);
+        expect(imdbRepository.markIndexed).toHaveBeenCalledWith("12345");
+    });
+
+    test("updates outdated torrents when seeders increase", async () => {
+        const outdatedAt = new Date(Date.now() - TORRENT_FRESH_DURATION - 1);
+        const indexedTorrent = {
+            _id: "hash1",
+            name: "Movie.2024.1080p.WEB.x264",
+            size: 200 * 1024 * 1024,
+            seeders: 10,
+            imdbId: 12345,
+            updatedAt: outdatedAt,
+        };
+        const torrentRepository = {
+            findByImdbId: jest.fn().mockResolvedValue([]),
+            findByHashes: jest.fn().mockResolvedValue([]),
+            bulkWrite: jest.fn().mockResolvedValue(undefined),
+        } as unknown as IndexedTorrentRepository;
+        const imdbRepository = {
+            getLastIndexedAt: jest.fn().mockResolvedValue(undefined),
+            markIndexed: jest.fn(),
+        } as unknown as IndexedImdbRepository;
+        const context = new IndexingContext(torrentRepository, imdbRepository);
+        const mediaInfo = mockMediaInfo();
+        const fetchedTorrent = mockEnrichedTorrent({
+            name: indexedTorrent.name,
+            hash: indexedTorrent._id,
+            size: indexedTorrent.size,
+            seeds: indexedTorrent.seeders + 1,
+        });
+
+        await context.queueIndexing(
+            "12345",
+            mediaInfo,
+            [indexedTorrent],
+            async () => [fetchedTorrent],
+        );
+
+        expect(torrentRepository.bulkWrite).toHaveBeenCalledWith([
+            expect.objectContaining({
+                updateOne: expect.objectContaining({
+                    filter: { _id: indexedTorrent._id },
+                    update: expect.objectContaining({
+                        $set: expect.objectContaining({
+                            seeders: indexedTorrent.seeders + 1,
+                        }),
+                    }),
+                }),
+            }),
+        ]);
+        expect(imdbRepository.markIndexed).toHaveBeenCalledWith("12345");
     });
 });

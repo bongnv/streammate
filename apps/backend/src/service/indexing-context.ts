@@ -224,13 +224,22 @@ export class IndexingContext {
                 if (!indexedTorrent) {
                     return false;
                 }
+                if (indexedTorrent.imdbId === 0) {
+                    console.debug(
+                        `Skip indexing archived torrent ${indexedTorrent.name}, ${indexedTorrent._id}`,
+                    );
+                    return false;
+                }
                 if (indexedTorrent.seeders < 0) {
                     console.debug(
                         `Skip indexing ${indexedTorrent.name}, ${indexedTorrent._id} due to invalid seeds ${indexedTorrent.seeders}`,
                     );
                     return false;
                 }
-                return indexedTorrent.updatedAt < outDatedCutOff;
+                return (
+                    indexedTorrent.updatedAt < outDatedCutOff &&
+                    torrent.seeds > indexedTorrent.seeders
+                );
             })
             .map((torrent) => ({
                 updateOne: {
