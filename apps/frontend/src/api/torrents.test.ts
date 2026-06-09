@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { ApiError } from "./errors";
 import { setSecretKey } from "../auth/session-key";
 import {
+  archiveTorrent,
   createTorrent,
   getTorrentByHash,
   listTorrentsByImdbCode,
@@ -110,6 +111,20 @@ describe("torrent API client", () => {
       `/api/torrents/${HASH}`,
       expect.objectContaining({ method: "PUT" }),
     );
+  });
+
+  test("archives a torrent", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({ ...TORRENT, imdbCode: "0", archived: true }),
+    );
+
+    const result = await archiveTorrent(HASH);
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/torrents/${HASH}/archive`,
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(result).toEqual({ ...TORRENT, imdbCode: "0", archived: true });
   });
 });
 

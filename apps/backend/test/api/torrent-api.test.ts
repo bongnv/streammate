@@ -11,6 +11,7 @@ const TORRENT: TorrentDto = {
     size: 1500,
     seeders: 24,
     imdbCode: "tt1234567",
+    archived: false,
     updatedAt: "2026-06-09T00:00:00.000Z",
 };
 
@@ -47,6 +48,7 @@ describe("torrent API", () => {
             listTorrents: jest.fn(),
             createTorrent: jest.fn(),
             updateTorrent: jest.fn(),
+            archiveTorrent: jest.fn(),
         } as unknown as jest.Mocked<AdminService>;
     });
 
@@ -140,6 +142,28 @@ describe("torrent API", () => {
         expect(response.status).toBe(200);
         await expect(response.json()).resolves.toEqual(TORRENT);
         expect(adminService.updateTorrent).toHaveBeenCalledWith(HASH, payload);
+    });
+
+    test("archives a torrent", async () => {
+        adminService.archiveTorrent.mockResolvedValue({
+            ...TORRENT,
+            imdbCode: "0",
+            archived: true,
+        });
+        const app = createTestApp(adminService);
+
+        const response = await app.request(`/api/torrents/${HASH}/archive`, {
+            method: "POST",
+            headers: authHeaders(),
+        });
+
+        expect(response.status).toBe(200);
+        await expect(response.json()).resolves.toEqual({
+            ...TORRENT,
+            imdbCode: "0",
+            archived: true,
+        });
+        expect(adminService.archiveTorrent).toHaveBeenCalledWith(HASH);
     });
 
     test("returns 400 for invalid JSON bodies", async () => {

@@ -49,6 +49,7 @@ describe("AdminService", () => {
                 size: 1500,
                 seeders: 24,
                 imdbCode: "tt1234567",
+                archived: false,
                 updatedAt: UPDATED_AT.toISOString(),
             });
         });
@@ -76,6 +77,22 @@ describe("AdminService", () => {
                 1234567,
             );
             expect(result.map((torrent) => torrent.seeders)).toEqual([8, 2]);
+        });
+
+        test("returns archived torrents by invalid IMDb code", async () => {
+            torrentRepository.findByImdbId.mockResolvedValue([
+                mockIndexedTorrent({ imdbId: 0 }),
+            ]);
+
+            const result = await adminService.listTorrents("0");
+
+            expect(torrentRepository.findByImdbId).toHaveBeenCalledWith(0);
+            expect(result[0]).toEqual(
+                expect.objectContaining({
+                    imdbCode: "0",
+                    archived: true,
+                }),
+            );
         });
 
         test("rejects invalid IMDb codes", async () => {
@@ -112,6 +129,7 @@ describe("AdminService", () => {
                     size: 2048,
                     seeders: 9,
                     imdbCode: "tt7654321",
+                    archived: false,
                     updatedAt: expect.any(String),
                 }),
             );
@@ -205,6 +223,47 @@ describe("AdminService", () => {
                 status: 400,
                 message: "Hash in body does not match route hash",
             });
+        });
+    });
+
+    describe("archiveTorrent", () => {
+        test("moves an existing torrent to the invalid IMDb bucket", async () => {
+            torrentRepository.findByHash.mockResolvedValue(
+                mockIndexedTorrent(),
+            );
+
+            const result = await adminService.archiveTorrent(UPPERCASE_HASH);
+
+            expect(torrentRepository.findByHash).toHaveBeenCalledWith(HASH);
+            expect(torrentRepository.upsert).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    _id: HASH,
+                    imdbId: 0,
+                    name: "Example.Movie.2026.1080p",
+                    size: 1500,
+                    seeders: 24,
+                    updatedAt: expect.any(Date),
+                }),
+            );
+            expect(result).toEqual(
+                expect.objectContaining({
+                    hash: HASH,
+                    imdbCode: "0",
+                    archived: true,
+                }),
+            );
+        });
+
+        test("returns 404 when archiving a missing torrent", async () => {
+            torrentRepository.findByHash.mockResolvedValue(null);
+
+            await expect(
+                adminService.archiveTorrent(HASH),
+            ).rejects.toMatchObject({
+                status: 404,
+                message: "Torrent not found",
+            });
+            expect(torrentRepository.upsert).not.toHaveBeenCalled();
         });
     });
 });

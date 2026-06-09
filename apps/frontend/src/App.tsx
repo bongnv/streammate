@@ -24,6 +24,7 @@ import { notifications } from "@mantine/notifications";
 import { useState } from "react";
 import { ApiAuthenticationError, ApiError } from "./api/errors";
 import {
+  archiveTorrent,
   createTorrent,
   getTorrentByHash,
   listTorrentsByImdbCode,
@@ -61,10 +62,15 @@ export function App() {
   const [searchLoading, setSearchLoading] = useState<string | null>(null);
   const [createLoading, setCreateLoading] = useState(false);
   const [editLoading, setEditLoading] = useState(false);
+  const [archiveLoading, setArchiveLoading] = useState<string | null>(null);
   const [selectedTorrent, setSelectedTorrent] = useState<TorrentDto | null>(
     null,
   );
+  const [archiveCandidate, setArchiveCandidate] = useState<TorrentDto | null>(
+    null,
+  );
   const [editOpened, editModal] = useDisclosure(false);
+  const [archiveOpened, archiveModal] = useDisclosure(false);
 
   const secretKeyForm = useForm({
     initialValues: { secretKey: "" },
@@ -202,6 +208,43 @@ export function App() {
     editModal.open();
   }
 
+  function handleArchiveClick(torrent: TorrentDto) {
+    setArchiveCandidate(torrent);
+    archiveModal.open();
+  }
+
+  async function handleArchiveConfirm() {
+    if (!archiveCandidate) {
+      return;
+    }
+
+    setArchiveLoading(archiveCandidate.hash);
+    try {
+      const torrent = await archiveTorrent(archiveCandidate.hash);
+      setImdbResults((current) =>
+        removeTorrentFromCollection(current, torrent.hash),
+      );
+      setHashResult((current) =>
+        current?.hash === torrent.hash ? torrent : current,
+      );
+      setSelectedTorrent((current) =>
+        current?.hash === torrent.hash ? torrent : current,
+      );
+      archiveModal.close();
+      setArchiveCandidate(null);
+      notifications.show({
+        color: "teal",
+        message: "Torrent archived",
+      });
+    } catch (error) {
+      handleApiError(error, (message) =>
+        notifications.show({ color: "red", message }),
+      );
+    } finally {
+      setArchiveLoading(null);
+    }
+  }
+
   function handleApiError(
     error: unknown,
     setMessage: (message: string) => void,
@@ -314,6 +357,8 @@ export function App() {
                         imdbResults,
                         "No IMDb search results loaded.",
                         handleEditClick,
+                        handleArchiveClick,
+                        archiveLoading,
                       )}
                     </Stack>
 
@@ -323,6 +368,8 @@ export function App() {
                         hashResult ? [hashResult] : null,
                         "No hash result loaded.",
                         handleEditClick,
+                        handleArchiveClick,
+                        archiveLoading,
                       )}
                     </Stack>
                   </Stack>
@@ -393,6 +440,34 @@ export function App() {
           </Stack>
         </form>
       </Modal>
+
+      <Modal
+        opened={archiveOpened}
+        onClose={archiveModal.close}
+        title="Archive torrent"
+      >
+        <Stack gap="md">
+          <Text size="sm">{archiveCandidate?.name}</Text>
+          <Group justify="flex-end">
+            <Button
+              variant="subtle"
+              type="button"
+              onClick={archiveModal.close}
+              disabled={archiveLoading !== null}
+            >
+              Cancel
+            </Button>
+            <Button
+              color="red"
+              type="button"
+              onClick={handleArchiveConfirm}
+              loading={archiveLoading === archiveCandidate?.hash}
+            >
+              Archive
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
     </AppShell>
   );
 }
@@ -449,6 +524,8 @@ function renderTorrentTable(
   torrents: TorrentDto[] | null,
   emptyMessage: string,
   onEdit: (torrent: TorrentDto) => void,
+  onArchive: (torrent: TorrentDto) => void,
+  archiveLoading: string | null,
 ) {
   if (torrents === null) {
     return (
@@ -492,16 +569,35 @@ function renderTorrentTable(
               </Table.Td>
               <Table.Td>{formatTorrentSize(torrent.size)}</Table.Td>
               <Table.Td>{torrent.seeders}</Table.Td>
-              <Table.Td>{torrent.imdbCode}</Table.Td>
+              <Table.Td>
+                {torrent.archived ? (
+                  <Badge color="gray" variant="light">
+                    Archived
+                  </Badge>
+                ) : (
+                  torrent.imdbCode
+                )}
+              </Table.Td>
               <Table.Td>{formatUpdatedAt(torrent.updatedAt)}</Table.Td>
               <Table.Td>
                 <Group justify="flex-end">
                   <Button
                     size="compact-sm"
                     variant="light"
+                    disabled={archiveLoading === torrent.hash}
                     onClick={() => onEdit(torrent)}
                   >
                     Edit
+                  </Button>
+                  <Button
+                    color="red"
+                    disabled={torrent.archived}
+                    loading={archiveLoading === torrent.hash}
+                    size="compact-sm"
+                    variant="light"
+                    onClick={() => onArchive(torrent)}
+                  >
+                    Archive
                   </Button>
                 </Group>
               </Table.Td>
@@ -530,9 +626,9 @@ function validateHash(value: string) {
 }
 
 function validateImdbCode(value: string) {
-  return /^tt\d+$/.test(value.trim())
+  return value.trim() === "0" || /^tt\d+$/.test(value.trim())
     ? null
-    : "IMDb code must look like tt1234567";
+    : "IMDb code must look like tt1234567 or 0";
 }
 
 function validateSize(value: string) {
@@ -594,6 +690,13 @@ function updateTorrentCollection(
       torrent.hash === updatedTorrent.hash ? updatedTorrent : torrent,
     ) ?? null
   );
+}
+
+function removeTorrentFromCollection(
+  torrents: TorrentDto[] | null,
+  hash: string,
+): TorrentDto[] | null {
+  return torrents?.filter((torrent) => torrent.hash !== hash) ?? null;
 }
 
 function formatUpdatedAt(updatedAt?: string): string {

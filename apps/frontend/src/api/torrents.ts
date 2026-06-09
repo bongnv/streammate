@@ -8,6 +8,7 @@ export type TorrentDto = {
   size: number;
   seeders: number;
   imdbCode: string;
+  archived?: boolean;
   updatedAt?: string;
 };
 
@@ -59,6 +60,15 @@ export function updateTorrent(
   }).then(normalizeTorrent);
 }
 
+export function archiveTorrent(hash: string): Promise<TorrentDto> {
+  return apiRequest<unknown>(
+    `/api/torrents/${encodeURIComponent(hash)}/archive`,
+    {
+      method: "POST",
+    },
+  ).then(normalizeTorrent);
+}
+
 function normalizeTorrentList(response: unknown): TorrentDto[] {
   const torrents = Array.isArray(response)
     ? response
@@ -81,6 +91,7 @@ function normalizeTorrent(response: unknown): TorrentDto {
   const size = getSizeProperty(response, "size");
   const seeders = getNumberProperty(response, "seeders", "seeds");
   const imdbCode = getImdbCode(response);
+  const archived = getBooleanProperty(response, "archived") ?? imdbCode === "0";
   const updatedAt = getStringProperty(response, "updatedAt");
 
   if (!hash || !name || size === null || seeders === null || !imdbCode) {
@@ -93,6 +104,7 @@ function normalizeTorrent(response: unknown): TorrentDto {
     size,
     seeders,
     imdbCode,
+    ...(archived ? { archived } : {}),
     ...(updatedAt ? { updatedAt } : {}),
   };
 }
@@ -141,6 +153,14 @@ function getNumberProperty(
   return null;
 }
 
+function getBooleanProperty(
+  value: Record<string, unknown>,
+  key: string,
+): boolean | undefined {
+  const property = value[key];
+  return typeof property === "boolean" ? property : undefined;
+}
+
 function getSizeProperty(
   value: Record<string, unknown>,
   key: string,
@@ -164,7 +184,11 @@ function getImdbCode(value: Record<string, unknown>): string | undefined {
   }
 
   const imdbId = getNumberProperty(value, "imdbId");
-  return imdbId === null ? undefined : `tt${`${imdbId}`.padStart(7, "0")}`;
+  if (imdbId === null) {
+    return undefined;
+  }
+
+  return imdbId === 0 ? "0" : `tt${`${imdbId}`.padStart(7, "0")}`;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

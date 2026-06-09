@@ -1,10 +1,17 @@
 import { MantineProvider } from "@mantine/core";
 import { Notifications, notifications } from "@mantine/notifications";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { App } from "./App";
 import {
+  archiveTorrent,
   createTorrent,
   listTorrentsByImdbCode,
   TorrentDto,
@@ -22,6 +29,7 @@ vi.mock("./api/torrents", async () => {
     getTorrentByHash: vi.fn(),
     listTorrentsByImdbCode: vi.fn(),
     updateTorrent: vi.fn(),
+    archiveTorrent: vi.fn(),
   };
 });
 
@@ -44,6 +52,7 @@ describe("App", () => {
 
   beforeEach(() => {
     window.sessionStorage.clear();
+    vi.mocked(archiveTorrent).mockReset();
     vi.mocked(createTorrent).mockReset();
     vi.mocked(listTorrentsByImdbCode).mockReset();
   });
@@ -146,6 +155,43 @@ describe("App", () => {
       seeders: 24,
       imdbCode: torrent.imdbCode,
     });
+  });
+
+  test("archives torrents from search results", async () => {
+    setSecretKey("secret");
+    vi.mocked(listTorrentsByImdbCode).mockResolvedValue([torrent]);
+    vi.mocked(archiveTorrent).mockResolvedValue({
+      ...torrent,
+      imdbCode: "0",
+      archived: true,
+    });
+
+    renderApp();
+
+    const imdbSearch = screen.getByRole("group", { name: "Search by IMDb" });
+    await userEvent.type(
+      within(imdbSearch).getByLabelText(/imdb code/i),
+      "tt1234567",
+    );
+    await userEvent.click(
+      within(imdbSearch).getByRole("button", { name: "Search" }),
+    );
+
+    const row = (await screen.findByText(torrent.name)).closest("tr");
+    if (!row) {
+      throw new Error("Torrent row was not rendered");
+    }
+    await userEvent.click(within(row).getByRole("button", { name: "Archive" }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Archive torrent",
+    });
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Archive" }),
+    );
+
+    expect(archiveTorrent).toHaveBeenCalledWith(torrent.hash);
+    await waitFor(() => expect(screen.queryByText(torrent.name)).toBeNull());
   });
 });
 

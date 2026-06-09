@@ -1,4 +1,5 @@
 import { AppError } from "../common/error";
+import { ARCHIVED_IMDB_ID } from "../common/constants";
 import { parseImdbId } from "../common/utils";
 import { IndexedTorrent } from "../model/indexed-torrent";
 import { IndexedTorrentRepository } from "./repository";
@@ -9,6 +10,7 @@ export type TorrentDto = {
     size: number;
     seeders: number;
     imdbCode: string;
+    archived: boolean;
     updatedAt?: string;
 };
 
@@ -30,7 +32,7 @@ export class AdminService {
     }
 
     public async listTorrents(imdbCode: string): Promise<TorrentDto[]> {
-        const imdbId = parseImdbId(validateImdbCode(imdbCode));
+        const imdbId = parseAdminImdbId(imdbCode);
         const torrents = await this.torrentRepository.findByImdbId(imdbId);
         return torrents
             .sort((a, b) => b.seeders - a.seeders)
@@ -39,6 +41,23 @@ export class AdminService {
 
     public async createTorrent(input: unknown): Promise<TorrentDto> {
         const torrent = mapToIndexedTorrent(parseTorrentInput(input));
+        await this.torrentRepository.upsert(torrent);
+        return mapToTorrentDto(torrent);
+    }
+
+    public async archiveTorrent(hash: string): Promise<TorrentDto> {
+        const normalizedHash = validateHash(hash);
+        const existingTorrent =
+            await this.torrentRepository.findByHash(normalizedHash);
+        if (!existingTorrent) {
+            throw new AppError(404, "Torrent not found");
+        }
+
+        const torrent: IndexedTorrent = {
+            ...existingTorrent,
+            imdbId: ARCHIVED_IMDB_ID,
+            updatedAt: new Date(),
+        };
         await this.torrentRepository.upsert(torrent);
         return mapToTorrentDto(torrent);
     }
@@ -70,7 +89,7 @@ function parseTorrentInput(
     name: string;
     size: number;
     seeders: number;
-    imdbCode: string;
+    imdbId: number;
 } {
     const payload = requireObject(input);
     const hash = hashFromPath || validateHash(payload["hash"]);
@@ -87,7 +106,7 @@ function parseTorrentInput(
         name: validateName(payload["name"]),
         size: validateSize(payload["size"]),
         seeders: validateSeeders(payload["seeders"]),
-        imdbCode: validateImdbCode(payload["imdbCode"]),
+        imdbId: parseAdminImdbId(payload["imdbCode"]),
     };
 }
 
@@ -135,12 +154,21 @@ function validateSeeders(seeders: unknown): number {
     return seeders;
 }
 
-function validateImdbCode(imdbCode: unknown): string {
-    if (typeof imdbCode !== "string" || !/^tt\d+$/.test(imdbCode.trim())) {
+function parseAdminImdbId(imdbCode: unknown): number {
+    if (typeof imdbCode !== "string") {
         throw new AppError(400, "Invalid IMDb code");
     }
 
-    return imdbCode.trim();
+    const normalizedImdbCode = imdbCode.trim();
+    if (normalizedImdbCode === `${ARCHIVED_IMDB_ID}`) {
+        return ARCHIVED_IMDB_ID;
+    }
+
+    if (!/^tt\d+$/.test(normalizedImdbCode)) {
+        throw new AppError(400, "Invalid IMDb code");
+    }
+
+    return parseImdbId(normalizedImdbCode);
 }
 
 function mapToIndexedTorrent(input: {
@@ -148,14 +176,14 @@ function mapToIndexedTorrent(input: {
     name: string;
     size: number;
     seeders: number;
-    imdbCode: string;
+    imdbId: number;
 }): IndexedTorrent {
     return {
         _id: input.hash,
         name: input.name,
         size: input.size,
         seeders: input.seeders,
-        imdbId: parseImdbId(input.imdbCode),
+        imdbId: input.imdbId,
         updatedAt: new Date(),
     };
 }
@@ -166,7 +194,16 @@ function mapToTorrentDto(torrent: IndexedTorrent): TorrentDto {
         name: torrent.name,
         size: torrent.size,
         seeders: torrent.seeders,
-        imdbCode: "tt" + `${torrent.imdbId}`.padStart(7, "0"),
+        imdbCode: formatImdbCode(torrent.imdbId),
+        archived: torrent.imdbId === ARCHIVED_IMDB_ID,
         updatedAt: torrent.updatedAt.toISOString(),
     };
+}
+
+function formatImdbCode(imdbId: number): string {
+    if (imdbId === ARCHIVED_IMDB_ID) {
+        return `${ARCHIVED_IMDB_ID}`;
+    }
+
+    return "tt" + `${imdbId}`.padStart(7, "0");
 }

@@ -17,18 +17,7 @@ type UpsertTorrentOperation = {
     };
 };
 
-type UpdateTorrentImdbOperation = {
-    updateOne: {
-        filter: { _id: string };
-        update: {
-            $set: { seeders: number; updatedAt: Date; imdbId: number };
-        };
-    };
-};
-
-type IndexTorrentOperation =
-    | UpsertTorrentOperation
-    | UpdateTorrentImdbOperation;
+type IndexTorrentOperation = UpsertTorrentOperation;
 
 /**
  * Helper class that provides caching and indexing operations for strategies.
@@ -162,44 +151,10 @@ export class IndexingContext {
 
         const operations = [
             ...this.updateOutDatedTorrents(torrents, indexedTorrentsByHash),
-            ...this.updateImdbTorrents(newTorrents, existingTorrentsByHash),
             ...this.upsertTorrents(newTorrents, existingTorrentsByHash),
         ];
 
         await this.torrentRepository.bulkWrite(operations);
-    }
-
-    private updateImdbTorrents(
-        torrents: EnrichedTorrent[],
-        existingTorrentsByHash: Map<string, IndexedTorrent>,
-    ): IndexTorrentOperation[] {
-        const now = new Date();
-        const updateImdbOperations: UpdateTorrentImdbOperation[] = torrents
-            .filter((torrent) => {
-                const indexedTorrent = existingTorrentsByHash.get(torrent.hash);
-                if (!indexedTorrent) {
-                    return false;
-                }
-                return indexedTorrent.imdbId == 0;
-            })
-            .map((torrent) => ({
-                updateOne: {
-                    filter: { _id: torrent.hash },
-                    update: {
-                        $set: {
-                            seeders: torrent.seeds,
-                            imdbId: torrent.mediaInfo.imdbId,
-                            updatedAt: now,
-                        },
-                    },
-                },
-            }));
-        updateImdbOperations.forEach((operation) =>
-            console.debug(
-                `Updating IMDB for ${operation.updateOne.filter._id}`,
-            ),
-        );
-        return updateImdbOperations;
     }
 
     private upsertTorrents(
