@@ -145,7 +145,6 @@ GET    /api/torrents/:hash
 GET    /api/torrents?imdbCode=tt1234567
 POST   /api/torrents
 PUT    /api/torrents/:hash
-DELETE /api/torrents/:hash
 ```
 
 ### API Model
@@ -164,9 +163,11 @@ type TorrentDto = {
 ### Tasks
 
 - Add API route module for torrent endpoints.
-- Extend `AdminService` or create a dedicated torrent management service.
-- Add repository method:
-  - `deleteByHash(hash: string): Promise<boolean>`
+- Refactor `AdminService` to serve the new JSON API requirements instead of the old EJS/form workflow:
+  - return API DTOs with numeric `size` and `seeders` values.
+  - accept numeric `size` and `seeders` values for create/update.
+  - keep hash and IMDb-code lookup behavior.
+  - rename methods where helpful so create/update/upsert behavior is clear.
 - Add validation for:
   - 40-character lowercase or uppercase torrent hash.
   - IMDb code format like `tt1234567`.
@@ -174,11 +175,12 @@ type TorrentDto = {
   - `seeders` as a non-negative integer.
   - non-empty torrent name.
 - Normalize hashes to lowercase before persistence.
+- Remove old EJS/form-specific `AdminService` model mapping such as formatted `size` strings and string `seeds`.
 - Return consistent JSON response bodies and status codes.
 
 ### Suggested Status Codes
 
-- `200`: successful read/update/delete.
+- `200`: successful read/update.
 - `201`: successful create.
 - `400`: invalid request body or query.
 - `401`: missing API token.
@@ -187,7 +189,7 @@ type TorrentDto = {
 
 ### Acceptance Criteria
 
-- Torrent can be created, read by hash, listed by IMDb code, updated, and deleted through JSON APIs.
+- Torrent can be created, read by hash, listed by IMDb code, and updated through JSON APIs.
 - API uses bytes for `size`.
 - API never depends on EJS or form parsing.
 - Backend tests cover the CRUD service behavior.
@@ -216,7 +218,6 @@ ADMIN_FRONTEND_ORIGINS=http://localhost:5173,https://your-cloudflare-domain.page
   - `GET`
   - `POST`
   - `PUT`
-  - `DELETE`
   - `OPTIONS`
 
 ### Acceptance Criteria
@@ -300,7 +301,6 @@ For local development, the Vite proxy can forward `/api` to `http://localhost:30
   - `listTorrentsByImdbCode`
   - `createTorrent`
   - `updateTorrent`
-  - `deleteTorrent`
 - Add shared error handling for `401`, `403`, `404`, and validation errors.
 - Add size conversion utilities:
   - human-readable string to bytes.
@@ -327,7 +327,6 @@ For local development, the Vite proxy can forward `/api` to `http://localhost:30
 - Torrent list.
 - Torrent detail/edit form.
 - Create torrent form.
-- Delete confirmation.
 
 ### Tasks
 
@@ -341,8 +340,8 @@ For local development, the Vite proxy can forward `/api` to `http://localhost:30
 ### Acceptance Criteria
 
 - User can enter a secret key and manage torrents without server-rendered pages.
-- User can search by IMDb code and edit/delete returned torrents.
-- User can search by hash and edit/delete the matching torrent.
+- User can search by IMDb code and edit returned torrents.
+- User can search by hash and edit the matching torrent.
 - User can create a torrent with name, hash, IMDb code, seeders, and human-readable size.
 
 ## Phase 9: Root Scripts and Developer Workflow
@@ -432,7 +431,6 @@ For local development, the Vite proxy can forward `/api` to `http://localhost:30
   - search by hash.
   - create torrent.
   - update torrent.
-  - delete torrent.
   - invalid secret key handling.
 
 ### Acceptance Criteria

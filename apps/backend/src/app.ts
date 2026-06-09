@@ -1,7 +1,7 @@
 import { Context, Hono } from "hono";
-import ejs from "ejs";
 
 import { AppError, TorrentDownloadingError } from "./common/error";
+import { createTorrentApi } from "./api/torrent-api";
 import { AddonService } from "./service/addon";
 import { AuthService } from "./service/auth";
 import { ContentType } from "./model/media-info";
@@ -137,63 +137,7 @@ const appBaseUrl = process.env.WEBSITE_HOSTNAME
 const CACHE_CONTROL_HEADER = "Cache-Control";
 
 app.use("/api/*", authService.apiAuthenticator());
-
-app.get(
-    "/torrents/:hash{[a-f0-9]{40}}/view",
-    authService.authenticator(),
-    async (ctx: Context) => {
-        const hash = ctx.req.param("hash");
-        if (!hash) {
-            throw new AppError(400, "Missing torrent hash");
-        }
-
-        return ctx.html(
-            ejs.renderFile(
-                "./views/updateTorrent.ejs",
-                await adminService.getTorrent(hash),
-            ),
-        );
-    },
-);
-
-app.get(
-    "/torrents/:imdbCode{tt[0-9]+}/list",
-    authService.authenticator(),
-    async (ctx: Context) => {
-        const imdbCode = ctx.req.param("imdbCode");
-        if (!imdbCode) {
-            throw new AppError(400, "Missing IMDB code");
-        }
-
-        return ctx.html(
-            ejs.renderFile("./views/listTorrents.ejs", {
-                torrents: await adminService.listTorrents(imdbCode),
-            }),
-        );
-    },
-);
-
-app.post(
-    "/torrents/:hash{[a-f0-9]{40}}/update",
-    authService.authenticator(),
-    async (ctx: Context) => {
-        const hash = ctx.req.param("hash");
-        if (!hash) {
-            throw new AppError(400, "Missing torrent hash");
-        }
-
-        const body = await ctx.req.parseBody();
-        console.debug(`Updating: `, body);
-        await adminService.updateTorrent({
-            name: body["name"] as string,
-            size: body["size"] as string,
-            seeds: body["seeds"] as string,
-            imdbCode: body["imdbCode"] as string,
-            hash,
-        });
-        return ctx.redirect("./view");
-    },
-);
+app.route("/api/torrents", createTorrentApi(adminService));
 
 app.get(
     "/:secretKey/manifest.json",

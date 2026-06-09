@@ -60,7 +60,6 @@ jobs:
           package-lock.json
           apps/backend/package.json
           apps/backend/dist/
-          apps/backend/views/
 
   deploy:
     permissions:
