@@ -1,6 +1,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
+import webpack from "webpack";
 
 const __filename = fileURLToPath(import.meta.url); // get the resolved path to the file
 const __dirname = path.dirname(__filename); // get the name of the directory
@@ -49,6 +50,11 @@ export default {
         "mongodb-client-encryption": "commonjs mongodb-client-encryption",
     },
     plugins: [
+        new webpack.DefinePlugin({
+            __BUILD_ADMIN_FRONTEND_ORIGINS__: JSON.stringify(
+                process.env.ADMIN_FRONTEND_ORIGINS || "",
+            ),
+        }),
         {
             apply: (compiler) => {
                 if (

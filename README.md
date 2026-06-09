@@ -68,13 +68,16 @@ Required GitHub secrets:
 - `AZURE_WEBAPP_PUBLISH_PROFILE`
 - `CLOUDFLARE_API_TOKEN`
 
-Required GitHub repository or environment variables:
+Required GitHub `Production` environment variables:
 
+- `ADMIN_FRONTEND_ORIGINS`
 - `CLOUDFLARE_ACCOUNT_ID`
 - `CLOUDFLARE_PROJECT_NAME`
 - `VITE_API_BASE_URL`
 
-`CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_PROJECT_NAME`, and `VITE_API_BASE_URL` may also be stored as secrets if you prefer not to use GitHub variables.
+`ADMIN_FRONTEND_ORIGINS` is read by the `Build backend` job and inlined into the bundled backend artifact. It is not read from Azure runtime settings.
+
+`VITE_API_BASE_URL` is read by the `Build frontend` job before the Cloudflare deploy, so it must be available in the `Production` environment. `ADMIN_FRONTEND_ORIGINS`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_PROJECT_NAME`, and `VITE_API_BASE_URL` may be stored as environment secrets instead of environment variables if you prefer.
 
 Torznab providers:
 

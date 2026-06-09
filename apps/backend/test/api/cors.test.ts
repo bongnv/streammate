@@ -31,6 +31,7 @@ function createTestApp(
 
 describe("API CORS", () => {
     const originalSecretKeys = process.env.SECRET_KEYS;
+    const originalAdminFrontendOrigins = process.env.ADMIN_FRONTEND_ORIGINS;
 
     beforeEach(() => {
         process.env.SECRET_KEYS = "secret";
@@ -38,6 +39,7 @@ describe("API CORS", () => {
 
     afterAll(() => {
         process.env.SECRET_KEYS = originalSecretKeys;
+        process.env.ADMIN_FRONTEND_ORIGINS = originalAdminFrontendOrigins;
     });
 
     test("includes local Vite origins from configured frontend port", () => {
@@ -50,6 +52,21 @@ describe("API CORS", () => {
         expect(parseAllowedOrigins("", "5173")).not.toContain(
             "http://localhost:5174",
         );
+    });
+
+    test("does not fall back to runtime origins", async () => {
+        process.env.ADMIN_FRONTEND_ORIGINS = "https://runtime.example.com";
+        const app = createTestApp(undefined, "");
+
+        const response = await app.request("/api/health", {
+            headers: {
+                Authorization: "Bearer secret",
+                Origin: "https://runtime.example.com",
+            },
+        });
+
+        expect(response.status).toBe(200);
+        expect(response.headers.get("Access-Control-Allow-Origin")).toBeNull();
     });
 
     test("includes configured Cloudflare frontend origins", async () => {

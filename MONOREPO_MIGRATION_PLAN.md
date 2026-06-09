@@ -67,9 +67,8 @@ streammate/
 - Convert root `package.json` into a workspace package.
 - Add root scripts for backend development, testing, linting, and building.
 - Update backend config paths if required after the move.
-- Update GitHub Actions workflows for the new backend workspace path:
+- Update the GitHub Actions workflow for the new backend workspace path:
   - `.github/workflows/ci.yml`
-  - `.github/workflows/azure-webapps-node.yml`
 - Update deployment artifact paths so the backend Azure deployment still packages the built backend app correctly.
 
 ### Suggested Root Scripts
@@ -383,13 +382,18 @@ For local development, leave `VITE_API_BASE_URL` blank so the Vite proxy forward
 - Update GitHub CI to run backend and frontend checks:
   - backend lint/tests/build
   - frontend lint/tests/build
-- Update the backend deployment job to continue building and packaging only `apps/backend`.
-- Add a Cloudflare frontend deployment job that:
+- Add a production backend build/deployment path that:
+  - builds and packages only `apps/backend`
+  - injects `ADMIN_FRONTEND_ORIGINS` from the `Production` GitHub environment into the backend bundle
+  - deploys the backend artifact to Azure
+- Do not read deployed frontend CORS origins from backend runtime environment settings.
+- Add a production Cloudflare frontend build/deployment path that:
   - builds `apps/frontend`
-  - injects `VITE_API_BASE_URL` for the deployed backend API
+  - injects `VITE_API_BASE_URL` from the `Production` GitHub environment for the deployed backend API
   - deploys the built frontend artifact to Cloudflare
   - runs only on the intended deployment branch/environment
-- Add required GitHub secrets or environment variables for Cloudflare deployment:
+- Add required GitHub `Production` environment secrets or variables for Cloudflare deployment:
+  - `ADMIN_FRONTEND_ORIGINS`
   - `CLOUDFLARE_API_TOKEN`
   - `CLOUDFLARE_ACCOUNT_ID`
   - `CLOUDFLARE_PROJECT_NAME`
