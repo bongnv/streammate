@@ -1,6 +1,7 @@
 import { Context, Hono } from "hono";
 
 import { AppError, TorrentDownloadingError } from "./common/error";
+import { createApiCorsMiddleware } from "./api/cors";
 import { createTorrentApi } from "./api/torrent-api";
 import { AddonService } from "./service/addon";
 import { AuthService } from "./service/auth";
@@ -136,6 +137,7 @@ const appBaseUrl = process.env.WEBSITE_HOSTNAME
     : `http://localhost:${process.env.PORT}`;
 const CACHE_CONTROL_HEADER = "Cache-Control";
 
+app.use("/api/*", createApiCorsMiddleware());
 app.use("/api/*", authService.apiAuthenticator());
 app.route("/api/torrents", createTorrentApi(adminService));
 

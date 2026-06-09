@@ -9,14 +9,15 @@ A Stremio addon that aggregates torrents from multiple sources to provide instan
 - **Smart filtering** - Automatic quality filtering and deduplication
 - **MongoDB indexing** - Cache and index torrent metadata for faster searches
 - **API integrations** - TorBox for streaming, ScrapingAnt for web scraping
-- **Admin dashboard** - Web UI to manage and view indexed torrents
+- **Admin API** - JSON endpoints to manage and view indexed torrents
 
 ## Tech Stack
 
 - **Runtime**: Node.js with TypeScript
 - **Framework**: Hono (lightweight web framework)
 - **Database**: MongoDB
-- **Build**: Webpack
+- **Structure**: npm workspaces monorepo
+- **Backend build**: Webpack
 - **Testing**: Jest
 - **Code Quality**: ESLint & Prettier
 
@@ -37,6 +38,7 @@ The server will start on `http://localhost:3000`
 Required environment variables:
 
 - `SECRET_KEYS` - Comma-separated secret keys for authentication
+- `ADMIN_FRONTEND_ORIGINS` - Comma-separated frontend origins allowed to call `/api/*`, such as local Vite and Cloudflare Pages URLs
 - `SCRAPINGANT_API_KEY` - ScrapingAnt API key for web scraping (get from https://scrapingant.com/)
 - `TORBOX_API_TOKEN` - TorBox API token for streaming (get from https://torbox.app/)
 - `DB_CONN_STRING` - MongoDB connection string (default: docker-compose setup)
@@ -59,9 +61,22 @@ Torznab providers:
 - Movie: `http://localhost:3000/YOUR_SECRET_KEY/stream/movie/tt0133093.json`
 - TV: `http://localhost:3000/YOUR_SECRET_KEY/stream/series/tt0959621:1:1.json`
 
-### Admin Dashboard
+### Admin API
 
-Access the admin panel at `http://localhost:3000/admin` to manage indexed torrents
+Use the JSON admin API to manage indexed torrents. Requests require a secret key from `SECRET_KEYS`:
+
+```bash
+curl \
+  -H "Authorization: Bearer YOUR_SECRET_KEY" \
+  "http://localhost:3000/api/torrents?imdbCode=tt0133093"
+```
+
+Available endpoints:
+
+- `GET /api/torrents/:hash`
+- `GET /api/torrents?imdbCode=tt1234567`
+- `POST /api/torrents`
+- `PUT /api/torrents/:hash`
 
 ## Development
 
@@ -75,8 +90,9 @@ npm run format    # Auto-format code
 
 ## Project Structure
 
-- `src/provider/` - Torrent source integrations (EZTV, TPB, YTS, etc.)
-- `src/service/` - Core business logic (search, indexing, filtering)
-- `src/model/` - Data models
-- `src/client/` - External API clients
-- `test/` - Test suites
+- `apps/backend/src/provider/` - Torrent source integrations (EZTV, TPB, YTS, etc.)
+- `apps/backend/src/service/` - Core business logic (search, indexing, filtering)
+- `apps/backend/src/api/` - Backend JSON API routes and middleware
+- `apps/backend/src/model/` - Data models
+- `apps/backend/src/client/` - External API clients
+- `apps/backend/test/` - Test suites
