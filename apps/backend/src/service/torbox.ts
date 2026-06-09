@@ -18,7 +18,7 @@ import {
 } from "../model/enriched-torrent";
 import { CachedFile, StreamInfo } from "../model/stream";
 import { parseMetadata } from "./torrent-parser";
-import { DebridService } from "./types";
+import { CacheTorrentResult, DebridCacheService, DebridService } from "./types";
 import { TorrentDownloadingError } from "../common/error";
 import { TorrentCacheProvider } from "../provider/types";
 import { MediaInfo } from "../model/media-info";
@@ -63,7 +63,9 @@ type QualityBuckets<T extends EnrichedTorrent> = {
     other: T[];
 };
 
-export class TorBoxService implements DebridService, TorrentCacheProvider {
+export class TorBoxService
+    implements DebridService, DebridCacheService, TorrentCacheProvider
+{
     private readonly torBoxClient: HttpClient;
     private readonly apiToken: string;
 
@@ -101,6 +103,17 @@ export class TorBoxService implements DebridService, TorrentCacheProvider {
         console.debug(`Got ${torrents.length} from TorBox cache`);
 
         return torrents;
+    }
+
+    public async cacheTorrent(hash: string): Promise<CacheTorrentResult> {
+        const normalizedHash = hash.trim().toLowerCase();
+        const existingTorrent = await this.getExistingTorrent(normalizedHash);
+        if (existingTorrent) {
+            return this.toCacheTorrentResult(existingTorrent, true);
+        }
+
+        const torrent = await this.addNewTorrent(normalizedHash);
+        return this.toCacheTorrentResult(torrent, false);
     }
 
     public async buildDownloadLink({
@@ -416,6 +429,22 @@ export class TorBoxService implements DebridService, TorrentCacheProvider {
         }
 
         return undefined;
+    }
+
+    private toCacheTorrentResult(
+        torrent: TorBoxTorrent,
+        alreadyAdded: boolean,
+    ): CacheTorrentResult {
+        return {
+            hash: torrent.hash.toLowerCase(),
+            torrentId: torrent.id,
+            name: torrent.name,
+            size: torrent.size,
+            downloadState: torrent.download_state,
+            downloadFinished: torrent.download_finished,
+            downloadPresent: torrent.download_present,
+            alreadyAdded,
+        };
     }
 
     private invalidateCachedTorrents() {

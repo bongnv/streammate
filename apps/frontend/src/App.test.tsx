@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { App } from "./App";
 import {
   archiveTorrent,
+  cacheTorrent,
   createTorrent,
   listTorrentsByImdbCode,
   TorrentDto,
@@ -30,6 +31,7 @@ vi.mock("./api/torrents", async () => {
     listTorrentsByImdbCode: vi.fn(),
     updateTorrent: vi.fn(),
     archiveTorrent: vi.fn(),
+    cacheTorrent: vi.fn(),
   };
 });
 
@@ -40,6 +42,7 @@ const torrent: TorrentDto = {
   seeders: 24,
   imdbCode: "tt1234567",
   updatedAt: "2026-06-09T00:00:00.000Z",
+  lastCachedAt: "2026-06-08T00:00:00.000Z",
 };
 
 describe("App", () => {
@@ -53,6 +56,7 @@ describe("App", () => {
   beforeEach(() => {
     window.sessionStorage.clear();
     vi.mocked(archiveTorrent).mockReset();
+    vi.mocked(cacheTorrent).mockReset();
     vi.mocked(createTorrent).mockReset();
     vi.mocked(listTorrentsByImdbCode).mockReset();
   });
@@ -91,12 +95,49 @@ describe("App", () => {
     expect(await screen.findByText(torrent.name)).toBeTruthy();
     expect(screen.getByText("1.46 KB")).toBeTruthy();
     expect(screen.getByText("24")).toBeTruthy();
+    expect(
+      screen.getAllByRole("columnheader", { name: "Last cached" }),
+    ).toHaveLength(1);
+  });
+
+  test("paginates large torrent result sets", async () => {
+    setSecretKey("secret");
+    const torrents = Array.from({ length: 26 }, (_, index) =>
+      mockTorrent(index + 1),
+    );
+    vi.mocked(listTorrentsByImdbCode).mockResolvedValue(torrents);
+
+    renderApp();
+
+    const imdbSearch = screen.getByRole("group", { name: "Search by IMDb" });
+    await userEvent.type(
+      within(imdbSearch).getByLabelText(/imdb code/i),
+      "tt1234567",
+    );
+    await userEvent.click(
+      within(imdbSearch).getByRole("button", { name: "Search" }),
+    );
+
+    expect(await screen.findByText("Torrent 1")).toBeTruthy();
+    expect(screen.getByText("1-25 of 26")).toBeTruthy();
+    expect(screen.queryByText("Torrent 26")).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "2" }));
+
+    expect(await screen.findByText("Torrent 26")).toBeTruthy();
+    expect(screen.getByText("26-26 of 26")).toBeTruthy();
+    expect(screen.queryByText("Torrent 1")).toBeNull();
   });
 
   test("keeps search results visible when optional display fields are invalid", async () => {
     setSecretKey("secret");
     vi.mocked(listTorrentsByImdbCode).mockResolvedValue([
-      { ...torrent, size: Number.NaN, updatedAt: "not-a-date" },
+      {
+        ...torrent,
+        size: Number.NaN,
+        updatedAt: "not-a-date",
+        lastCachedAt: "not-a-date",
+      },
     ]);
 
     renderApp();
@@ -193,6 +234,71 @@ describe("App", () => {
     expect(archiveTorrent).toHaveBeenCalledWith(torrent.hash);
     await waitFor(() => expect(screen.queryByText(torrent.name)).toBeNull());
   });
+
+  test("caches a typed hash in TorBox", async () => {
+    setSecretKey("secret");
+    vi.mocked(cacheTorrent).mockResolvedValue({
+      hash: torrent.hash,
+      torrentId: 42,
+      name: torrent.name,
+      size: torrent.size,
+      downloadState: "downloading",
+      downloadFinished: false,
+      downloadPresent: false,
+      alreadyAdded: false,
+    });
+
+    renderApp();
+
+    const hashSearch = screen.getByRole("group", { name: "Search by hash" });
+    await userEvent.type(
+      within(hashSearch).getByLabelText(/torrent hash/i),
+      torrent.hash,
+    );
+    await userEvent.click(
+      within(hashSearch).getByRole("button", { name: "Cache" }),
+    );
+
+    await waitFor(() =>
+      expect(cacheTorrent).toHaveBeenCalledWith(torrent.hash),
+    );
+  });
+
+  test("caches torrents from search result rows", async () => {
+    setSecretKey("secret");
+    vi.mocked(listTorrentsByImdbCode).mockResolvedValue([torrent]);
+    vi.mocked(cacheTorrent).mockResolvedValue({
+      hash: torrent.hash,
+      torrentId: 42,
+      name: torrent.name,
+      size: torrent.size,
+      downloadState: "cached",
+      downloadFinished: true,
+      downloadPresent: true,
+      alreadyAdded: true,
+    });
+
+    renderApp();
+
+    const imdbSearch = screen.getByRole("group", { name: "Search by IMDb" });
+    await userEvent.type(
+      within(imdbSearch).getByLabelText(/imdb code/i),
+      "tt1234567",
+    );
+    await userEvent.click(
+      within(imdbSearch).getByRole("button", { name: "Search" }),
+    );
+
+    const row = (await screen.findByText(torrent.name)).closest("tr");
+    if (!row) {
+      throw new Error("Torrent row was not rendered");
+    }
+    await userEvent.click(within(row).getByRole("button", { name: "Cache" }));
+
+    await waitFor(() =>
+      expect(cacheTorrent).toHaveBeenCalledWith(torrent.hash),
+    );
+  });
 });
 
 function renderApp() {
@@ -202,4 +308,13 @@ function renderApp() {
       <App />
     </MantineProvider>,
   );
+}
+
+function mockTorrent(index: number): TorrentDto {
+  return {
+    ...torrent,
+    hash: index.toString(16).padStart(40, "0"),
+    name: `Torrent ${index}`,
+    seeders: 100 - index,
+  };
 }

@@ -3,6 +3,7 @@ import { ApiError } from "./errors";
 import { setSecretKey } from "../auth/session-key";
 import {
   archiveTorrent,
+  cacheTorrent,
   createTorrent,
   getTorrentByHash,
   listTorrentsByImdbCode,
@@ -16,6 +17,17 @@ const TORRENT = {
   size: 1500,
   seeders: 24,
   imdbCode: "tt1234567",
+  lastCachedAt: "2026-06-08T00:00:00.000Z",
+};
+const CACHE_RESULT = {
+  hash: HASH,
+  torrentId: 42,
+  name: "Example.Movie.2026.1080p",
+  size: 1500,
+  downloadState: "downloading",
+  downloadFinished: false,
+  downloadPresent: false,
+  alreadyAdded: false,
 };
 
 describe("torrent API client", () => {
@@ -60,6 +72,7 @@ describe("torrent API client", () => {
             seeds: "24",
             imdbId: 1234567,
             updatedAt: "not-a-date",
+            lastCachedAt: "2026-06-08T00:00:00.000Z",
           },
         ],
       }),
@@ -75,6 +88,7 @@ describe("torrent API client", () => {
         seeders: 24,
         imdbCode: "tt1234567",
         updatedAt: "not-a-date",
+        lastCachedAt: "2026-06-08T00:00:00.000Z",
       },
     ]);
   });
@@ -125,6 +139,18 @@ describe("torrent API client", () => {
       expect.objectContaining({ method: "POST" }),
     );
     expect(result).toEqual({ ...TORRENT, imdbCode: "0", archived: true });
+  });
+
+  test("caches a torrent in TorBox", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(CACHE_RESULT));
+
+    const result = await cacheTorrent(HASH);
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/torrents/${HASH}/cache`,
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(result).toEqual(CACHE_RESULT);
   });
 });
 

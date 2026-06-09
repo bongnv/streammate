@@ -52,3 +52,18 @@ export interface DebridService {
         episode: number;
     }): Promise<string>;
 }
+
+export type CacheTorrentResult = {
+    hash: string;
+    torrentId: number;
+    name: string;
+    size: number;
+    downloadState: string;
+    downloadFinished: boolean;
+    downloadPresent: boolean;
+    alreadyAdded: boolean;
+};
+
+export interface DebridCacheService {
+    cacheTorrent(hash: string): Promise<CacheTorrentResult>;
+}

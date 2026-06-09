@@ -39,6 +39,10 @@ export function createTorrentApi(adminService: AdminService): Hono {
         return ctx.json(await adminService.archiveTorrent(getHashParam(ctx)));
     });
 
+    api.post("/:hash/cache", async (ctx: Context) => {
+        return ctx.json(await adminService.cacheTorrent(getHashParam(ctx)));
+    });
+
     return api;
 }
 

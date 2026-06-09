@@ -2,6 +2,7 @@ import { AppError } from "../common/error";
 import { ARCHIVED_IMDB_ID } from "../common/constants";
 import { parseImdbId } from "../common/utils";
 import { IndexedTorrent } from "../model/indexed-torrent";
+import { CacheTorrentResult, DebridCacheService } from "./types";
 import { IndexedTorrentRepository } from "./repository";
 
 export type TorrentDto = {
@@ -12,12 +13,16 @@ export type TorrentDto = {
     imdbCode: string;
     archived: boolean;
     updatedAt?: string;
+    lastCachedAt?: string;
 };
 
 export class AdminService {
     private readonly torrentRepository: IndexedTorrentRepository;
 
-    constructor(torrentRepository: IndexedTorrentRepository) {
+    constructor(
+        torrentRepository: IndexedTorrentRepository,
+        private readonly debridCacheService?: DebridCacheService,
+    ) {
         this.torrentRepository = torrentRepository;
     }
 
@@ -60,6 +65,15 @@ export class AdminService {
         };
         await this.torrentRepository.upsert(torrent);
         return mapToTorrentDto(torrent);
+    }
+
+    public async cacheTorrent(hash: string): Promise<CacheTorrentResult> {
+        const normalizedHash = validateHash(hash);
+        if (!this.debridCacheService) {
+            throw new AppError(503, "Debrid cache service is not configured");
+        }
+
+        return await this.debridCacheService.cacheTorrent(normalizedHash);
     }
 
     public async updateTorrent(
@@ -197,6 +211,9 @@ function mapToTorrentDto(torrent: IndexedTorrent): TorrentDto {
         imdbCode: formatImdbCode(torrent.imdbId),
         archived: torrent.imdbId === ARCHIVED_IMDB_ID,
         updatedAt: torrent.updatedAt.toISOString(),
+        ...(torrent.lastCachedAt
+            ? { lastCachedAt: torrent.lastCachedAt.toISOString() }
+            : {}),
     };
 }
 

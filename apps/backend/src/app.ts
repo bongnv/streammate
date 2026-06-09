@@ -137,7 +137,7 @@ const addonService = new AddonService({
     debridService: torBoxService,
     catalogService,
 });
-const adminService = new AdminService(torrentRepository);
+const adminService = new AdminService(torrentRepository, torBoxService);
 const authService = new AuthService(process.env.NODE_ENV == "development");
 const appBaseUrl = process.env.WEBSITE_HOSTNAME
     ? `https://${process.env.WEBSITE_HOSTNAME}`

@@ -10,6 +10,7 @@ export type TorrentDto = {
   imdbCode: string;
   archived?: boolean;
   updatedAt?: string;
+  lastCachedAt?: string;
 };
 
 export type CreateTorrentInput = {
@@ -26,6 +27,17 @@ export type UpdateTorrentInput = {
   size: number;
   seeders: number;
   imdbCode: string;
+};
+
+export type CacheTorrentResult = {
+  hash: string;
+  torrentId: number;
+  name: string;
+  size: number;
+  downloadState: string;
+  downloadFinished: boolean;
+  downloadPresent: boolean;
+  alreadyAdded: boolean;
 };
 
 export function getTorrentByHash(hash: string): Promise<TorrentDto> {
@@ -69,6 +81,15 @@ export function archiveTorrent(hash: string): Promise<TorrentDto> {
   ).then(normalizeTorrent);
 }
 
+export function cacheTorrent(hash: string): Promise<CacheTorrentResult> {
+  return apiRequest<unknown>(
+    `/api/torrents/${encodeURIComponent(hash)}/cache`,
+    {
+      method: "POST",
+    },
+  ).then(normalizeCacheTorrentResult);
+}
+
 function normalizeTorrentList(response: unknown): TorrentDto[] {
   const torrents = Array.isArray(response)
     ? response
@@ -93,6 +114,7 @@ function normalizeTorrent(response: unknown): TorrentDto {
   const imdbCode = getImdbCode(response);
   const archived = getBooleanProperty(response, "archived") ?? imdbCode === "0";
   const updatedAt = getStringProperty(response, "updatedAt");
+  const lastCachedAt = getStringProperty(response, "lastCachedAt");
 
   if (!hash || !name || size === null || seeders === null || !imdbCode) {
     throw new ApiError(500, "Torrent response was missing fields", response);
@@ -106,6 +128,45 @@ function normalizeTorrent(response: unknown): TorrentDto {
     imdbCode,
     ...(archived ? { archived } : {}),
     ...(updatedAt ? { updatedAt } : {}),
+    ...(lastCachedAt ? { lastCachedAt } : {}),
+  };
+}
+
+function normalizeCacheTorrentResult(response: unknown): CacheTorrentResult {
+  if (!isRecord(response)) {
+    throw new ApiError(500, "Cache response was not an object", response);
+  }
+
+  const hash = getStringProperty(response, "hash");
+  const torrentId = getNumberProperty(response, "torrentId");
+  const name = getStringProperty(response, "name");
+  const size = getSizeProperty(response, "size");
+  const downloadState = getStringProperty(response, "downloadState") || "";
+  const downloadFinished = getBooleanProperty(response, "downloadFinished");
+  const downloadPresent = getBooleanProperty(response, "downloadPresent");
+  const alreadyAdded = getBooleanProperty(response, "alreadyAdded");
+
+  if (
+    !hash ||
+    torrentId === null ||
+    !name ||
+    size === null ||
+    downloadFinished === undefined ||
+    downloadPresent === undefined ||
+    alreadyAdded === undefined
+  ) {
+    throw new ApiError(500, "Cache response was missing fields", response);
+  }
+
+  return {
+    hash,
+    torrentId,
+    name,
+    size,
+    downloadState,
+    downloadFinished,
+    downloadPresent,
+    alreadyAdded,
   };
 }
 

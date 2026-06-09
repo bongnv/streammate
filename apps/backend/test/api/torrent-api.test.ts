@@ -3,6 +3,7 @@ import { createTorrentApi } from "../../src/api/torrent-api";
 import { AppError } from "../../src/common/error";
 import { AdminService, TorrentDto } from "../../src/service/admin-service";
 import { AuthService } from "../../src/service/auth";
+import { CacheTorrentResult } from "../../src/service/types";
 
 const HASH = "abcdefabcdefabcdefabcdefabcdefabcdefabcd";
 const TORRENT: TorrentDto = {
@@ -13,6 +14,17 @@ const TORRENT: TorrentDto = {
     imdbCode: "tt1234567",
     archived: false,
     updatedAt: "2026-06-09T00:00:00.000Z",
+    lastCachedAt: "2026-06-08T00:00:00.000Z",
+};
+const CACHE_RESULT: CacheTorrentResult = {
+    hash: HASH,
+    torrentId: 42,
+    name: "Example.Movie.2026.1080p",
+    size: 1500,
+    downloadState: "downloading",
+    downloadFinished: false,
+    downloadPresent: false,
+    alreadyAdded: false,
 };
 
 function createTestApp(adminService: jest.Mocked<AdminService>): Hono {
@@ -49,6 +61,7 @@ describe("torrent API", () => {
             createTorrent: jest.fn(),
             updateTorrent: jest.fn(),
             archiveTorrent: jest.fn(),
+            cacheTorrent: jest.fn(),
         } as unknown as jest.Mocked<AdminService>;
     });
 
@@ -164,6 +177,20 @@ describe("torrent API", () => {
             archived: true,
         });
         expect(adminService.archiveTorrent).toHaveBeenCalledWith(HASH);
+    });
+
+    test("caches a torrent in TorBox by hash", async () => {
+        adminService.cacheTorrent.mockResolvedValue(CACHE_RESULT);
+        const app = createTestApp(adminService);
+
+        const response = await app.request(`/api/torrents/${HASH}/cache`, {
+            method: "POST",
+            headers: authHeaders(),
+        });
+
+        expect(response.status).toBe(200);
+        await expect(response.json()).resolves.toEqual(CACHE_RESULT);
+        expect(adminService.cacheTorrent).toHaveBeenCalledWith(HASH);
     });
 
     test("returns 400 for invalid JSON bodies", async () => {

@@ -9,6 +9,7 @@ import {
   Group,
   Modal,
   NumberInput,
+  Pagination,
   PasswordInput,
   SimpleGrid,
   Stack,
@@ -21,10 +22,12 @@ import {
 import { useForm, type UseFormReturnType } from "@mantine/form";
 import { useDisclosure } from "@mantine/hooks";
 import { notifications } from "@mantine/notifications";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ApiAuthenticationError, ApiError } from "./api/errors";
 import {
   archiveTorrent,
+  cacheTorrent,
+  CacheTorrentResult,
   createTorrent,
   getTorrentByHash,
   listTorrentsByImdbCode,
@@ -49,6 +52,7 @@ const emptyTorrentFormValues: TorrentFormValues = {
   seeders: 0,
   imdbCode: "",
 };
+const TORRENT_TABLE_PAGE_SIZE = 25;
 
 export function App() {
   const [hasSecretKey, setHasSecretKey] = useState(
@@ -63,6 +67,7 @@ export function App() {
   const [createLoading, setCreateLoading] = useState(false);
   const [editLoading, setEditLoading] = useState(false);
   const [archiveLoading, setArchiveLoading] = useState<string | null>(null);
+  const [cacheLoading, setCacheLoading] = useState<string | null>(null);
   const [selectedTorrent, setSelectedTorrent] = useState<TorrentDto | null>(
     null,
   );
@@ -119,6 +124,7 @@ export function App() {
     setImdbResults(null);
     setHashResult(null);
     setSelectedTorrent(null);
+    setCacheLoading(null);
     notifications.show({
       color: "gray",
       message: "Secret key cleared",
@@ -150,6 +156,15 @@ export function App() {
     } finally {
       setSearchLoading(null);
     }
+  }
+
+  async function handleHashCacheClick() {
+    const validation = hashSearchForm.validate();
+    if (validation.hasErrors) {
+      return;
+    }
+
+    await handleCacheTorrent(hashSearchForm.values.hash);
   }
 
   async function handleCreate(values: TorrentFormValues) {
@@ -201,6 +216,24 @@ export function App() {
     }
   }
 
+  async function handleCacheTorrent(hash: string) {
+    const normalizedHash = normalizeHashValue(hash);
+    setCacheLoading(normalizedHash);
+    try {
+      const result = await cacheTorrent(normalizedHash);
+      notifications.show({
+        color: "teal",
+        message: getCacheSuccessMessage(result),
+      });
+    } catch (error) {
+      handleApiError(error, (message) =>
+        notifications.show({ color: "red", message }),
+      );
+    } finally {
+      setCacheLoading(null);
+    }
+  }
+
   function handleEditClick(torrent: TorrentDto) {
     setSelectedTorrent(torrent);
     editForm.setValues(toFormValues(torrent));
@@ -211,6 +244,10 @@ export function App() {
   function handleArchiveClick(torrent: TorrentDto) {
     setArchiveCandidate(torrent);
     archiveModal.open();
+  }
+
+  function handleCacheClick(torrent: TorrentDto) {
+    void handleCacheTorrent(torrent.hash);
   }
 
   async function handleArchiveConfirm() {
@@ -323,7 +360,7 @@ export function App() {
                           onSubmit={hashSearchForm.onSubmit(handleHashSearch)}
                         >
                           <Grid align="flex-end">
-                            <Grid.Col span={{ base: 12, sm: 8 }}>
+                            <Grid.Col span={{ base: 12, sm: 6 }}>
                               <TextInput
                                 label="Torrent hash"
                                 placeholder="40 hex characters"
@@ -331,13 +368,27 @@ export function App() {
                                 {...hashSearchForm.getInputProps("hash")}
                               />
                             </Grid.Col>
-                            <Grid.Col span={{ base: 12, sm: 4 }}>
+                            <Grid.Col span={{ base: 6, sm: 3 }}>
                               <Button
                                 type="submit"
                                 fullWidth
                                 loading={searchLoading === "hash"}
                               >
                                 Search
+                              </Button>
+                            </Grid.Col>
+                            <Grid.Col span={{ base: 6, sm: 3 }}>
+                              <Button
+                                type="button"
+                                fullWidth
+                                variant="light"
+                                loading={
+                                  cacheLoading ===
+                                  normalizeHashValue(hashSearchForm.values.hash)
+                                }
+                                onClick={handleHashCacheClick}
+                              >
+                                Cache
                               </Button>
                             </Grid.Col>
                           </Grid>
@@ -353,24 +404,28 @@ export function App() {
 
                     <Stack gap="sm">
                       <Title order={3}>IMDb results</Title>
-                      {renderTorrentTable(
-                        imdbResults,
-                        "No IMDb search results loaded.",
-                        handleEditClick,
-                        handleArchiveClick,
-                        archiveLoading,
-                      )}
+                      <TorrentTable
+                        torrents={imdbResults}
+                        emptyMessage="No IMDb search results loaded."
+                        onEdit={handleEditClick}
+                        onArchive={handleArchiveClick}
+                        onCache={handleCacheClick}
+                        archiveLoading={archiveLoading}
+                        cacheLoading={cacheLoading}
+                      />
                     </Stack>
 
                     <Stack gap="sm">
                       <Title order={3}>Hash result</Title>
-                      {renderTorrentTable(
-                        hashResult ? [hashResult] : null,
-                        "No hash result loaded.",
-                        handleEditClick,
-                        handleArchiveClick,
-                        archiveLoading,
-                      )}
+                      <TorrentTable
+                        torrents={hashResult ? [hashResult] : null}
+                        emptyMessage="No hash result loaded."
+                        onEdit={handleEditClick}
+                        onArchive={handleArchiveClick}
+                        onCache={handleCacheClick}
+                        archiveLoading={archiveLoading}
+                        cacheLoading={cacheLoading}
+                      />
                     </Stack>
                   </Stack>
                 </Tabs.Panel>
@@ -520,13 +575,31 @@ function renderTorrentForm(
   );
 }
 
-function renderTorrentTable(
-  torrents: TorrentDto[] | null,
-  emptyMessage: string,
-  onEdit: (torrent: TorrentDto) => void,
-  onArchive: (torrent: TorrentDto) => void,
-  archiveLoading: string | null,
-) {
+type TorrentTableProps = {
+  torrents: TorrentDto[] | null;
+  emptyMessage: string;
+  onEdit: (torrent: TorrentDto) => void;
+  onArchive: (torrent: TorrentDto) => void;
+  onCache: (torrent: TorrentDto) => void;
+  archiveLoading: string | null;
+  cacheLoading: string | null;
+};
+
+function TorrentTable({
+  torrents,
+  emptyMessage,
+  onEdit,
+  onArchive,
+  onCache,
+  archiveLoading,
+  cacheLoading,
+}: TorrentTableProps) {
+  const [page, setPage] = useState(1);
+
+  useEffect(() => {
+    setPage(1);
+  }, [torrents]);
+
   if (torrents === null) {
     return (
       <Alert color="gray" variant="light">
@@ -543,69 +616,108 @@ function renderTorrentTable(
     );
   }
 
+  const totalPages = Math.ceil(torrents.length / TORRENT_TABLE_PAGE_SIZE);
+  const activePage = Math.min(page, totalPages);
+  const startIndex = (activePage - 1) * TORRENT_TABLE_PAGE_SIZE;
+  const endIndex = Math.min(
+    startIndex + TORRENT_TABLE_PAGE_SIZE,
+    torrents.length,
+  );
+  const visibleTorrents = torrents.slice(startIndex, endIndex);
+
   return (
-    <Table.ScrollContainer minWidth={760}>
-      <Table striped highlightOnHover withTableBorder>
-        <Table.Thead>
-          <Table.Tr>
-            <Table.Th>Name</Table.Th>
-            <Table.Th>Size</Table.Th>
-            <Table.Th>Seeders</Table.Th>
-            <Table.Th>IMDb</Table.Th>
-            <Table.Th>Updated</Table.Th>
-            <Table.Th />
-          </Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {torrents.map((torrent) => (
-            <Table.Tr key={torrent.hash}>
-              <Table.Td>
-                <Stack gap={2}>
-                  <Text fw={500}>{torrent.name}</Text>
-                  <Text size="xs" c="dimmed">
-                    {torrent.hash}
-                  </Text>
-                </Stack>
-              </Table.Td>
-              <Table.Td>{formatTorrentSize(torrent.size)}</Table.Td>
-              <Table.Td>{torrent.seeders}</Table.Td>
-              <Table.Td>
-                {torrent.archived ? (
-                  <Badge color="gray" variant="light">
-                    Archived
-                  </Badge>
-                ) : (
-                  torrent.imdbCode
-                )}
-              </Table.Td>
-              <Table.Td>{formatUpdatedAt(torrent.updatedAt)}</Table.Td>
-              <Table.Td>
-                <Group justify="flex-end">
-                  <Button
-                    size="compact-sm"
-                    variant="light"
-                    disabled={archiveLoading === torrent.hash}
-                    onClick={() => onEdit(torrent)}
-                  >
-                    Edit
-                  </Button>
-                  <Button
-                    color="red"
-                    disabled={torrent.archived}
-                    loading={archiveLoading === torrent.hash}
-                    size="compact-sm"
-                    variant="light"
-                    onClick={() => onArchive(torrent)}
-                  >
-                    Archive
-                  </Button>
-                </Group>
-              </Table.Td>
+    <Stack gap="xs">
+      <Table.ScrollContainer minWidth={960}>
+        <Table striped highlightOnHover withTableBorder>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>Name</Table.Th>
+              <Table.Th>Size</Table.Th>
+              <Table.Th>Seeders</Table.Th>
+              <Table.Th>IMDb</Table.Th>
+              <Table.Th>Last cached</Table.Th>
+              <Table.Th>Updated</Table.Th>
+              <Table.Th />
             </Table.Tr>
-          ))}
-        </Table.Tbody>
-      </Table>
-    </Table.ScrollContainer>
+          </Table.Thead>
+          <Table.Tbody>
+            {visibleTorrents.map((torrent) => (
+              <Table.Tr key={torrent.hash}>
+                <Table.Td>
+                  <Stack gap={2}>
+                    <Text fw={500}>{torrent.name}</Text>
+                    <Text size="xs" c="dimmed">
+                      {torrent.hash}
+                    </Text>
+                  </Stack>
+                </Table.Td>
+                <Table.Td>{formatTorrentSize(torrent.size)}</Table.Td>
+                <Table.Td>{torrent.seeders}</Table.Td>
+                <Table.Td>
+                  {torrent.archived ? (
+                    <Badge color="gray" variant="light">
+                      Archived
+                    </Badge>
+                  ) : (
+                    torrent.imdbCode
+                  )}
+                </Table.Td>
+                <Table.Td>{formatUpdatedAt(torrent.lastCachedAt)}</Table.Td>
+                <Table.Td>{formatUpdatedAt(torrent.updatedAt)}</Table.Td>
+                <Table.Td>
+                  <Group justify="flex-end">
+                    <Button
+                      size="compact-sm"
+                      variant="light"
+                      disabled={
+                        archiveLoading === torrent.hash ||
+                        cacheLoading === torrent.hash
+                      }
+                      onClick={() => onEdit(torrent)}
+                    >
+                      Edit
+                    </Button>
+                    <Button
+                      loading={cacheLoading === torrent.hash}
+                      size="compact-sm"
+                      variant="light"
+                      onClick={() => onCache(torrent)}
+                    >
+                      Cache
+                    </Button>
+                    <Button
+                      color="red"
+                      disabled={
+                        torrent.archived || cacheLoading === torrent.hash
+                      }
+                      loading={archiveLoading === torrent.hash}
+                      size="compact-sm"
+                      variant="light"
+                      onClick={() => onArchive(torrent)}
+                    >
+                      Archive
+                    </Button>
+                  </Group>
+                </Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      </Table.ScrollContainer>
+      {totalPages > 1 && (
+        <Group justify="space-between">
+          <Text size="sm" c="dimmed">
+            {startIndex + 1}-{endIndex} of {torrents.length}
+          </Text>
+          <Pagination
+            size="sm"
+            total={totalPages}
+            value={activePage}
+            onChange={setPage}
+          />
+        </Group>
+      )}
+    </Stack>
   );
 }
 
@@ -623,6 +735,26 @@ function validateHash(value: string) {
   return /^[a-fA-F0-9]{40}$/.test(value.trim())
     ? null
     : "Hash must be 40 hexadecimal characters";
+}
+
+function normalizeHashValue(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+function getCacheSuccessMessage(result: CacheTorrentResult): string {
+  if (result.downloadFinished && result.downloadPresent) {
+    return result.alreadyAdded
+      ? "Torrent is already downloaded in TorBox"
+      : "Torrent cached in TorBox";
+  }
+
+  return result.alreadyAdded
+    ? `Torrent is already in TorBox (${formatDownloadState(result.downloadState)})`
+    : "Torrent sent to TorBox";
+}
+
+function formatDownloadState(downloadState: string): string {
+  return downloadState.trim() || "downloading";
 }
 
 function validateImdbCode(value: string) {

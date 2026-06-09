@@ -2,10 +2,15 @@ import { AppError } from "../../src/common/error";
 import { IndexedTorrent } from "../../src/model/indexed-torrent";
 import { AdminService } from "../../src/service/admin-service";
 import { IndexedTorrentRepository } from "../../src/service/repository";
+import {
+    CacheTorrentResult,
+    DebridCacheService,
+} from "../../src/service/types";
 
 const HASH = "abcdefabcdefabcdefabcdefabcdefabcdefabcd";
 const UPPERCASE_HASH = HASH.toUpperCase();
 const UPDATED_AT = new Date("2026-06-09T00:00:00.000Z");
+const LAST_CACHED_AT = new Date("2026-06-08T00:00:00.000Z");
 
 function mockIndexedTorrent(
     overrides: Partial<IndexedTorrent> = {},
@@ -52,6 +57,16 @@ describe("AdminService", () => {
                 archived: false,
                 updatedAt: UPDATED_AT.toISOString(),
             });
+        });
+
+        test("includes the last cached timestamp when present", async () => {
+            torrentRepository.findByHash.mockResolvedValue(
+                mockIndexedTorrent({ lastCachedAt: LAST_CACHED_AT }),
+            );
+
+            const result = await adminService.getTorrent(HASH);
+
+            expect(result.lastCachedAt).toBe(LAST_CACHED_AT.toISOString());
         });
 
         test("returns 404 when the torrent is missing", async () => {
@@ -264,6 +279,57 @@ describe("AdminService", () => {
                 message: "Torrent not found",
             });
             expect(torrentRepository.upsert).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("cacheTorrent", () => {
+        test("validates the hash and delegates to the debrid cache service", async () => {
+            const cacheResult: CacheTorrentResult = {
+                hash: HASH,
+                torrentId: 42,
+                name: "Example.Movie.2026.1080p",
+                size: 1500,
+                downloadState: "downloading",
+                downloadFinished: false,
+                downloadPresent: false,
+                alreadyAdded: false,
+            };
+            const debridCacheService: jest.Mocked<DebridCacheService> = {
+                cacheTorrent: jest.fn().mockResolvedValue(cacheResult),
+            };
+            adminService = new AdminService(
+                torrentRepository,
+                debridCacheService,
+            );
+
+            const result = await adminService.cacheTorrent(UPPERCASE_HASH);
+
+            expect(debridCacheService.cacheTorrent).toHaveBeenCalledWith(HASH);
+            expect(result).toEqual(cacheResult);
+        });
+
+        test("rejects invalid hashes without calling the debrid cache service", async () => {
+            const debridCacheService: jest.Mocked<DebridCacheService> = {
+                cacheTorrent: jest.fn(),
+            };
+            adminService = new AdminService(
+                torrentRepository,
+                debridCacheService,
+            );
+
+            await expect(
+                adminService.cacheTorrent("bad"),
+            ).rejects.toBeInstanceOf(AppError);
+            expect(debridCacheService.cacheTorrent).not.toHaveBeenCalled();
+        });
+
+        test("returns 503 when no debrid cache service is configured", async () => {
+            await expect(adminService.cacheTorrent(HASH)).rejects.toMatchObject(
+                {
+                    status: 503,
+                    message: "Debrid cache service is not configured",
+                },
+            );
         });
     });
 });

@@ -7,8 +7,107 @@ import {
 } from "../../src/common/constants";
 
 const STREAM_SIZE = 5 * (1 << 30);
+const HASH = "abcdefabcdefabcdefabcdefabcdefabcdefabcd";
+const UPPERCASE_HASH = HASH.toUpperCase();
 
 describe("TorBoxService", () => {
+    test("adds a torrent hash to TorBox when it is not already cached", async () => {
+        const service = new TorBoxService("token");
+        const get = jest.fn(async (path: string, options?: unknown) => {
+            const params = (options as { params?: { id?: number } } | undefined)
+                ?.params;
+            if (path === "/torrents/mylist" && params?.id === 42) {
+                return jsonResponse({
+                    success: true,
+                    data: mockTorBoxTorrent({
+                        id: 42,
+                        hash: HASH,
+                        download_state: "downloading",
+                    }),
+                });
+            }
+
+            return jsonResponse({ success: true, data: [] });
+        });
+        const postForm = jest.fn().mockResolvedValue(
+            jsonResponse({
+                success: true,
+                data: { torrent_id: 42 },
+            }),
+        );
+        (
+            service as unknown as {
+                torBoxClient: {
+                    get: typeof get;
+                    postForm: typeof postForm;
+                };
+            }
+        ).torBoxClient = { get, postForm };
+
+        const result = await service.cacheTorrent(UPPERCASE_HASH);
+
+        expect(postForm).toHaveBeenCalledWith("/torrents/createtorrent", {
+            magnet: `magnet:?xt=urn:btih:${HASH}`,
+            allow_zip: "false",
+            seed: "3",
+        });
+        expect(result).toEqual({
+            hash: HASH,
+            torrentId: 42,
+            name: "Example.Movie.2026.1080p",
+            size: STREAM_SIZE,
+            downloadState: "downloading",
+            downloadFinished: false,
+            downloadPresent: false,
+            alreadyAdded: false,
+        });
+    });
+
+    test("returns the existing TorBox torrent without adding it again", async () => {
+        const service = new TorBoxService("token");
+        const get = jest.fn(async (path: string) => {
+            if (path === "/torrents/mylist") {
+                return jsonResponse({
+                    success: true,
+                    data: [
+                        mockTorBoxTorrent({
+                            id: 7,
+                            hash: HASH,
+                            download_state: "cached",
+                            download_finished: true,
+                            download_present: true,
+                        }),
+                    ],
+                });
+            }
+
+            return jsonResponse({ success: true, data: [] });
+        });
+        const postForm = jest.fn();
+        (
+            service as unknown as {
+                torBoxClient: {
+                    get: typeof get;
+                    postForm: typeof postForm;
+                };
+            }
+        ).torBoxClient = { get, postForm };
+
+        const result = await service.cacheTorrent(HASH);
+
+        expect(postForm).not.toHaveBeenCalled();
+        expect(result).toEqual(
+            expect.objectContaining({
+                hash: HASH,
+                torrentId: 7,
+                downloadState: "cached",
+                downloadFinished: true,
+                downloadPresent: true,
+                alreadyAdded: true,
+            }),
+        );
+    });
+
     test("marks cache hits after checking torrents", async () => {
         const torrentRepository = {
             markLastCachedAt: jest.fn().mockResolvedValue(undefined),
@@ -309,6 +408,31 @@ describe("TorBoxService", () => {
 function jsonResponse(body: unknown) {
     return {
         json: jest.fn().mockResolvedValue(body),
+    };
+}
+
+function mockTorBoxTorrent(
+    overrides: Partial<{
+        id: number;
+        hash: string;
+        name: string;
+        size: number;
+        download_state: string;
+        download_finished: boolean;
+        download_present: boolean;
+        files: { id: number; name: string; size: number }[];
+    }> = {},
+) {
+    return {
+        id: 1,
+        hash: HASH,
+        name: "Example.Movie.2026.1080p",
+        size: STREAM_SIZE,
+        download_state: "downloading",
+        download_finished: false,
+        download_present: false,
+        files: [],
+        ...overrides,
     };
 }
 
