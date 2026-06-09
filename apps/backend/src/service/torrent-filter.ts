@@ -2,10 +2,6 @@ import {
     EXCLUDED_SOURCES,
     FILE_SIZE_MAX,
     FILE_SIZE_MIN,
-    MAX_4K_HDR_RESULTS,
-    MAX_4K_RESULTS,
-    MAX_RESULTS,
-    RESOLUTION_4K,
     SEEDS_MIN,
     TORRENT_SIZE_MAX,
 } from "../common/constants";
@@ -38,32 +34,7 @@ export function filterTorrents(torrents: EnrichedTorrent[]): EnrichedTorrent[] {
         `Found ${foundHashes.size} torrents and got ${filteredTorrents.length} after filtering`,
     );
 
-    const _4kHdrTorrents = filteredTorrents
-        .filter(
-            (torrent) =>
-                torrent.metadata.resolution >= RESOLUTION_4K &&
-                isHdr(torrent.metadata.color),
-        )
-        .sort(compareTorrent);
-    const _4kSdrTorrents = filteredTorrents
-        .filter(
-            (torrent) =>
-                torrent.metadata.resolution >= RESOLUTION_4K &&
-                torrent.metadata.color == VideoColor.SDR,
-        )
-        .sort(compareTorrent);
-    const otherTorrents = filteredTorrents
-        .filter((torrent) => torrent.metadata.resolution < RESOLUTION_4K)
-        .sort(compareTorrent);
-
-    console.debug(
-        `Found ${_4kHdrTorrents.length} 4K DHR, ${_4kSdrTorrents.length} 4K SDR and ${otherTorrents.length} others`,
-    );
-    const results: EnrichedTorrent[] = [];
-    results.push(..._4kHdrTorrents.slice(0, MAX_4K_HDR_RESULTS));
-    results.push(..._4kSdrTorrents.slice(0, MAX_4K_RESULTS - results.length));
-    results.push(...otherTorrents.slice(0, MAX_RESULTS - results.length));
-    return results;
+    return filteredTorrents;
 }
 
 export function compareStream(first: StreamInfo, second: StreamInfo): number {
@@ -93,7 +64,7 @@ function compareMetadata(first: Metadata, second: Metadata): number {
     );
 }
 
-function compareTorrent(
+export function compareTorrent(
     first: EnrichedTorrent,
     second: EnrichedTorrent,
 ): number {

@@ -1,6 +1,12 @@
 import { TorBoxService } from "../../src/service/torbox";
 import { IndexedTorrentRepository } from "../../src/service/repository";
 import { mockEnrichedTorrent } from "./test-utils";
+import {
+    CACHE_CHECK_BATCH_SIZE,
+    MAX_CACHE_CHECK_BATCHES,
+} from "../../src/common/constants";
+
+const STREAM_SIZE = 5 * (1 << 30);
 
 describe("TorBoxService", () => {
     test("marks cache hits after checking torrents", async () => {
@@ -49,13 +55,13 @@ describe("TorBoxService", () => {
             }
         ).torBoxClient = { get };
 
-        await service.buildStreams([oldTorrent, recentTorrent]);
+        const streams = await service.buildStreams([oldTorrent, recentTorrent]);
 
         expect(get).toHaveBeenCalledWith(
             "/torrents/checkcached",
             expect.objectContaining({
                 params: expect.objectContaining({
-                    hash: ["old", "recent"],
+                    hash: ["recent", "old"],
                 }),
             }),
         );
@@ -63,6 +69,240 @@ describe("TorBoxService", () => {
             ["recent"],
             expect.any(Date),
         );
+        expect(streams).toHaveLength(1);
+        expect(streams[0].hash).toBe("recent");
+    });
+
+    test("checks one cache batch and returns all cached streams once targets are covered", async () => {
+        const service = new TorBoxService("token");
+        const torrents = Array.from({ length: 100 }, (_, i) =>
+            mockEnrichedTorrent({
+                hash: `hash-${i}`,
+                name: `Movie 2023 1080p WEB x264 ${i}`,
+                size: STREAM_SIZE,
+                seeds: 100,
+            }),
+        );
+        const cacheCheckBatches: string[][] = [];
+        const get = jest.fn(async (path: string, options?: unknown) => {
+            if (path === "/torrents/checkcached") {
+                const hashes = (options as { params: { hash: string[] } })
+                    .params.hash;
+                cacheCheckBatches.push(hashes);
+                return jsonResponse({
+                    success: true,
+                    data: hashes.map((hash, i) => ({
+                        hash,
+                        files: [
+                            {
+                                id: i + 1,
+                                name: `Movie 2023 1080p WEB x264 ${hash}.mkv`,
+                                size: 5 * (1 << 30),
+                            },
+                        ],
+                    })),
+                });
+            }
+
+            return jsonResponse({ success: true, data: [] });
+        });
+        (
+            service as unknown as {
+                torBoxClient: { get: typeof get };
+            }
+        ).torBoxClient = { get };
+
+        const streams = await service.buildStreams(torrents);
+
+        expect(streams).toHaveLength(CACHE_CHECK_BATCH_SIZE);
+        expect(streams.every((stream) => !!stream.cachedFile)).toBe(true);
+        expect(cacheCheckBatches).toHaveLength(1);
+        expect(cacheCheckBatches[0]).toHaveLength(CACHE_CHECK_BATCH_SIZE);
+    });
+
+    test("allocates cached streams across 4k hdr, 4k sdr, and other buckets", async () => {
+        const service = new TorBoxService("token");
+        const torrents = [
+            ...mockTorrents({
+                prefix: "hdr",
+                count: 25,
+                name: "Movie 2023 2160p BluRay DV HDR x265",
+            }),
+            ...mockTorrents({
+                prefix: "sdr",
+                count: 25,
+                name: "Movie 2023 2160p WEB x264",
+            }),
+            ...mockTorrents({
+                prefix: "other",
+                count: 25,
+                name: "Movie 2023 1080p WEB x264",
+            }),
+        ];
+        const torrentNames = new Map(
+            torrents.map((torrent) => [torrent.hash, torrent.name]),
+        );
+        const cacheCheckBatches: string[][] = [];
+        const get = mockCachedGet(cacheCheckBatches, torrentNames);
+        (
+            service as unknown as {
+                torBoxClient: { get: typeof get };
+            }
+        ).torBoxClient = { get };
+
+        const streams = await service.buildStreams(torrents);
+
+        expect(cacheCheckBatches).toHaveLength(1);
+        expect(countHashesWithPrefix(cacheCheckBatches[0], "hdr")).toBe(20);
+        expect(countHashesWithPrefix(cacheCheckBatches[0], "sdr")).toBe(10);
+        expect(countHashesWithPrefix(cacheCheckBatches[0], "other")).toBe(10);
+        expect(countStreamsWithPrefix(streams, "hdr")).toBe(20);
+        expect(countStreamsWithPrefix(streams, "sdr")).toBe(10);
+        expect(countStreamsWithPrefix(streams, "other")).toBe(10);
+    });
+
+    test("does not check more 4k hdr candidates after hdr slots are filled", async () => {
+        const service = new TorBoxService("token");
+        const torrents = [
+            ...mockTorrents({
+                prefix: "hdr",
+                count: 40,
+                name: "Movie 2023 2160p BluRay DV HDR x265",
+            }),
+            ...mockTorrents({
+                prefix: "sdr",
+                count: 25,
+                name: "Movie 2023 2160p WEB x264",
+            }),
+            ...mockTorrents({
+                prefix: "other",
+                count: 25,
+                name: "Movie 2023 1080p WEB x264",
+            }),
+        ];
+        const torrentNames = new Map(
+            torrents.map((torrent) => [torrent.hash, torrent.name]),
+        );
+        const cacheCheckBatches: string[][] = [];
+        const get = jest.fn(async (path: string, options?: unknown) => {
+            if (path === "/torrents/checkcached") {
+                const hashes = (options as { params: { hash: string[] } })
+                    .params.hash;
+                cacheCheckBatches.push(hashes);
+
+                const cachedHashes =
+                    cacheCheckBatches.length == 1
+                        ? hashes.filter(
+                              (hash) =>
+                                  hash.startsWith("hdr") ||
+                                  hash.startsWith("other"),
+                          )
+                        : [];
+                return jsonResponse({
+                    success: true,
+                    data: cachedHashes.map((hash, i) => ({
+                        hash,
+                        files: [
+                            {
+                                id: i + 1,
+                                name: `${torrentNames.get(hash)}.mkv`,
+                                size: STREAM_SIZE,
+                            },
+                        ],
+                    })),
+                });
+            }
+
+            return jsonResponse({ success: true, data: [] });
+        });
+        (
+            service as unknown as {
+                torBoxClient: { get: typeof get };
+            }
+        ).torBoxClient = { get };
+
+        const streams = await service.buildStreams(torrents);
+
+        expect(streams).toHaveLength(30);
+        expect(countStreamsWithPrefix(streams, "hdr")).toBe(20);
+        expect(cacheCheckBatches).toHaveLength(MAX_CACHE_CHECK_BATCHES);
+        expect(
+            cacheCheckBatches[1].some((hash) => hash.startsWith("hdr")),
+        ).toBe(false);
+        expect(
+            cacheCheckBatches[2].some((hash) => hash.startsWith("hdr")),
+        ).toBe(false);
+    });
+
+    test("allocates unused 4k hdr stream slots to 4k sdr", async () => {
+        const service = new TorBoxService("token");
+        const torrents = [
+            ...mockTorrents({
+                prefix: "hdr",
+                count: 5,
+                name: "Movie 2023 2160p BluRay DV HDR x265",
+            }),
+            ...mockTorrents({
+                prefix: "sdr",
+                count: 35,
+                name: "Movie 2023 2160p WEB x264",
+            }),
+            ...mockTorrents({
+                prefix: "other",
+                count: 20,
+                name: "Movie 2023 1080p WEB x264",
+            }),
+        ];
+        const torrentNames = new Map(
+            torrents.map((torrent) => [torrent.hash, torrent.name]),
+        );
+        const cacheCheckBatches: string[][] = [];
+        const get = mockCachedGet(cacheCheckBatches, torrentNames);
+        (
+            service as unknown as {
+                torBoxClient: { get: typeof get };
+            }
+        ).torBoxClient = { get };
+
+        const streams = await service.buildStreams(torrents);
+
+        expect(countStreamsWithPrefix(streams, "hdr")).toBe(5);
+        expect(countStreamsWithPrefix(streams, "sdr")).toBe(25);
+        expect(countStreamsWithPrefix(streams, "other")).toBe(10);
+    });
+
+    test("limits cache checks to three batches", async () => {
+        const service = new TorBoxService("token");
+        const torrents = mockTorrents({
+            prefix: "other",
+            count: CACHE_CHECK_BATCH_SIZE * (MAX_CACHE_CHECK_BATCHES + 1),
+            name: "Movie 2023 1080p WEB x264",
+        });
+        const cacheCheckBatches: string[][] = [];
+        const get = jest.fn(async (path: string, options?: unknown) => {
+            if (path === "/torrents/checkcached") {
+                const hashes = (options as { params: { hash: string[] } })
+                    .params.hash;
+                cacheCheckBatches.push(hashes);
+            }
+
+            return jsonResponse({ success: true, data: [] });
+        });
+        (
+            service as unknown as {
+                torBoxClient: { get: typeof get };
+            }
+        ).torBoxClient = { get };
+
+        const streams = await service.buildStreams(torrents);
+
+        expect(streams).toHaveLength(0);
+        expect(cacheCheckBatches).toHaveLength(MAX_CACHE_CHECK_BATCHES);
+        expect(
+            cacheCheckBatches.every(
+                (batch) => batch.length == CACHE_CHECK_BATCH_SIZE,
+            ),
+        ).toBe(true);
     });
 });
 
@@ -70,4 +310,62 @@ function jsonResponse(body: unknown) {
     return {
         json: jest.fn().mockResolvedValue(body),
     };
+}
+
+function mockTorrents({
+    prefix,
+    count,
+    name,
+}: {
+    prefix: string;
+    count: number;
+    name: string;
+}) {
+    return Array.from({ length: count }, (_, i) =>
+        mockEnrichedTorrent({
+            hash: `${prefix}-${i}`,
+            name: `${name} ${i}`,
+            size: STREAM_SIZE,
+            seeds: 100,
+        }),
+    );
+}
+
+function mockCachedGet(
+    cacheCheckBatches: string[][],
+    torrentNames: Map<string, string>,
+) {
+    return jest.fn(async (path: string, options?: unknown) => {
+        if (path === "/torrents/checkcached") {
+            const hashes = (options as { params: { hash: string[] } }).params
+                .hash;
+            cacheCheckBatches.push(hashes);
+            return jsonResponse({
+                success: true,
+                data: hashes.map((hash, i) => ({
+                    hash,
+                    files: [
+                        {
+                            id: i + 1,
+                            name: `${torrentNames.get(hash)}.mkv`,
+                            size: STREAM_SIZE,
+                        },
+                    ],
+                })),
+            });
+        }
+
+        return jsonResponse({ success: true, data: [] });
+    });
+}
+
+function countHashesWithPrefix(hashes: string[], prefix: string): number {
+    return hashes.filter((hash) => hash.startsWith(prefix)).length;
+}
+
+function countStreamsWithPrefix(
+    streams: { hash: string }[],
+    prefix: string,
+): number {
+    return streams.filter((stream) => stream.hash.startsWith(prefix)).length;
 }

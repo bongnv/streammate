@@ -11,10 +11,11 @@ export const EXCLUDED_SOURCES: Set<TorrentSource> = new Set([
     TorrentSource.CAM,
     TorrentSource.TS,
 ]);
-export const MAX_4K_HDR_RESULTS: number = 20;
-export const MAX_4K_RESULTS: number = MAX_4K_HDR_RESULTS + 10;
-export const MAX_RESULTS: number = MAX_4K_RESULTS + 10;
-export const CACHE_CHECK_BATCH_SIZE: number = 10;
+export const MAX_4K_HDR_RESULTS: number = 10;
+export const MAX_4K_RESULTS: number = MAX_4K_HDR_RESULTS + 5;
+export const MAX_STREAM_RESULTS: number = MAX_4K_RESULTS + 5;
+export const CACHE_CHECK_BATCH_SIZE: number = 40;
+export const MAX_CACHE_CHECK_BATCHES: number = 3;
 export const ARCHIVED_IMDB_ID = 0;
 export const TORRENT_FRESH_DURATION = 3 * 30 * 24 * 60 * 60 * 1000; // 3 months
 export const MY_TORRENTS_CACHE_DURATION = 24 * 60 * 60 * 1000; // 1 day

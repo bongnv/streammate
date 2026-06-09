@@ -6,6 +6,7 @@ import { EnrichedTorrent } from "../../src/model/enriched-torrent";
 import { StreamInfo } from "../../src/model/stream";
 import { ContentType } from "../../src/model/media-info";
 import { CatalogService } from "../../src/service/catalog-service";
+import { MAX_STREAM_RESULTS } from "../../src/common/constants";
 
 describe("AddonService", () => {
     let mockIndexService: jest.Mocked<IndexService>;
@@ -173,6 +174,70 @@ describe("AddonService", () => {
 
             expect(result.shouldCache).toBe(false);
             expect(result.streams).toHaveLength(0);
+        });
+
+        test("should return all cached stream results after cache lookup", async () => {
+            const mediaInfo = mockMediaInfo();
+            const candidates = Array.from(
+                { length: MAX_STREAM_RESULTS + 5 },
+                (_, i) =>
+                    mockEnrichedTorrent({
+                        hash: `torrent-${i}`,
+                        name: `Movie 2023 1080p WEB x264 ${i}`,
+                        size: 5 * (1 << 30),
+                        seeds: 20,
+                    }),
+            );
+
+            mockIndexService.getCandidates.mockResolvedValue({
+                candidates,
+                isDataFresh: true,
+            });
+            mockDebridService.buildStreams.mockResolvedValue(
+                candidates.map(createMockStreamInfo),
+            );
+
+            const result = await addonService.getStreams(
+                "http://localhost",
+                mediaInfo,
+            );
+
+            expect(result.streams).toHaveLength(MAX_STREAM_RESULTS + 5);
+        });
+
+        test("should only return cached stream results", async () => {
+            const mediaInfo = mockMediaInfo();
+            const cachedCandidate = mockEnrichedTorrent({
+                hash: "cached",
+                name: "Movie 2023 1080p WEB x264",
+                size: 5 * (1 << 30),
+                seeds: 20,
+            });
+            const uncachedCandidate = mockEnrichedTorrent({
+                hash: "uncached",
+                name: "Movie 2023 1080p WEB x264",
+                size: 5 * (1 << 30),
+                seeds: 20,
+            });
+
+            mockIndexService.getCandidates.mockResolvedValue({
+                candidates: [cachedCandidate, uncachedCandidate],
+                isDataFresh: true,
+            });
+            mockDebridService.buildStreams.mockResolvedValue([
+                createMockStreamInfo(cachedCandidate),
+                {
+                    ...uncachedCandidate,
+                    isDownloaded: false,
+                },
+            ]);
+
+            const result = await addonService.getStreams(
+                "http://localhost",
+                mediaInfo,
+            );
+
+            expect(result.streams).toHaveLength(1);
         });
     });
 

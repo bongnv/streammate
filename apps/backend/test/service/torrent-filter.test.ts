@@ -32,7 +32,7 @@ test("should filter out invalid seeds", () => {
     expect(results).toHaveLength(1);
 });
 
-test("should prefer recently cached torrents in the same quality bucket", () => {
+test("should preserve candidate order before cache lookup", () => {
     const cachedAt = new Date("2026-06-09T00:00:00.000Z");
     const cachedTorrent = mockEnrichedTorrent({
         hash: "cached hash",
@@ -51,7 +51,44 @@ test("should prefer recently cached torrents in the same quality bucket", () => 
     const results = filterTorrents([uncachedTorrent, cachedTorrent]);
 
     expect(results.map((torrent) => torrent.hash)).toEqual([
-        "cached hash",
         "uncached hash",
+        "cached hash",
     ]);
+});
+
+test("should return all valid candidates before cache lookup", () => {
+    const hdrTorrents = Array.from({ length: 12 }, (_, i) =>
+        mockEnrichedTorrent({
+            hash: `hdr-${i}`,
+            name: `Movie 2023 2160p BluRay DV HDR x265 ${i}`,
+            size: 5 * (1 << 30),
+            seeds: 100,
+        }),
+    );
+    const sdrTorrents = Array.from({ length: 8 }, (_, i) =>
+        mockEnrichedTorrent({
+            hash: `sdr-${i}`,
+            name: `Movie 2023 2160p WEB x264 ${i}`,
+            size: 5 * (1 << 30),
+            seeds: 100,
+        }),
+    );
+    const otherTorrents = Array.from({ length: 30 }, (_, i) =>
+        mockEnrichedTorrent({
+            hash: `other-${i}`,
+            name: `Movie 2023 1080p WEB x264 ${i}`,
+            size: 5 * (1 << 30),
+            seeds: 100,
+        }),
+    );
+
+    const results = filterTorrents([
+        ...otherTorrents,
+        ...sdrTorrents,
+        ...hdrTorrents,
+    ]);
+
+    expect(results).toHaveLength(
+        hdrTorrents.length + sdrTorrents.length + otherTorrents.length,
+    );
 });

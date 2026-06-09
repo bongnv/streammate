@@ -3,10 +3,19 @@ import {
     CACHE_CHECK_BATCH_SIZE,
     FILE_SIZE_MAX,
     FILE_SIZE_MIN,
+    MAX_4K_HDR_RESULTS,
+    MAX_4K_RESULTS,
+    MAX_CACHE_CHECK_BATCHES,
+    MAX_STREAM_RESULTS,
     MY_TORRENTS_CACHE_DURATION,
+    RESOLUTION_4K,
     TORBOX_REQUEST_TIMEOUT,
 } from "../common/constants";
-import { EnrichedTorrent, Torrent } from "../model/enriched-torrent";
+import {
+    EnrichedTorrent,
+    Torrent,
+    VideoColor,
+} from "../model/enriched-torrent";
 import { CachedFile, StreamInfo } from "../model/stream";
 import { parseMetadata } from "./torrent-parser";
 import { DebridService } from "./types";
@@ -14,6 +23,7 @@ import { TorrentDownloadingError } from "../common/error";
 import { TorrentCacheProvider } from "../provider/types";
 import { MediaInfo } from "../model/media-info";
 import { IndexedTorrentRepository } from "./repository";
+import { compareTorrent } from "./torrent-filter";
 
 const MEDIA_CONTAINERS: string[] = ["mkv", "mk3d", "mp4", "m4v", "mov", "avi"];
 const EPISODE_PATTERNS: RegExp[] = [
@@ -46,6 +56,12 @@ interface TorBoxCheckCachedItem {
     hash: string;
     files: CachedFile[];
 }
+
+type QualityBuckets<T extends EnrichedTorrent> = {
+    hdr4k: T[];
+    sdr4k: T[];
+    other: T[];
+};
 
 export class TorBoxService implements DebridService, TorrentCacheProvider {
     private readonly torBoxClient: HttpClient;
@@ -109,21 +125,207 @@ export class TorBoxService implements DebridService, TorrentCacheProvider {
     public async buildStreams(
         torrents: EnrichedTorrent[],
     ): Promise<StreamInfo[]> {
-        const cachedFiles = await this.getCachedFiles(torrents);
-        console.debug(`Found ${cachedFiles.size} cached torrents`);
-        await this.markTorrentsCached(cachedFiles);
-        const streams: StreamInfo[] = [];
-        for (const torrent of torrents) {
-            const stream = await this.buildStream(
-                torrent,
-                cachedFiles.get(torrent.hash) || [],
-            );
+        const candidateBuckets = this.groupByQuality(torrents);
+        this.sortCandidateBuckets(candidateBuckets);
+        const streamBuckets = this.createQualityBuckets<StreamInfo>();
 
-            if (stream) {
-                streams.push(stream);
+        for (let i = 0; i < MAX_CACHE_CHECK_BATCHES; i++) {
+            if (this.isSelectionSatisfied(streamBuckets, candidateBuckets)) {
+                return this.flattenQualityBuckets(streamBuckets);
+            }
+
+            const batch = this.getNextBatch(candidateBuckets, streamBuckets);
+            if (batch.length == 0) {
+                break;
+            }
+
+            const cachedFiles = await this.getCachedFiles(batch);
+            console.debug(`Found ${cachedFiles.size} cached torrents`);
+            await this.markTorrentsCached(cachedFiles);
+
+            for (const torrent of batch) {
+                const stream = await this.buildStream(
+                    torrent,
+                    cachedFiles.get(torrent.hash.toLowerCase()) || [],
+                );
+
+                if (stream) {
+                    this.addToQualityBucket(streamBuckets, stream);
+                }
             }
         }
-        return streams;
+
+        return this.flattenQualityBuckets(streamBuckets);
+    }
+
+    private sortCandidateBuckets(
+        buckets: QualityBuckets<EnrichedTorrent>,
+    ): void {
+        buckets.hdr4k.sort(compareTorrent);
+        buckets.sdr4k.sort(compareTorrent);
+        buckets.other.sort(compareTorrent);
+    }
+
+    private getNextBatch(
+        buckets: QualityBuckets<EnrichedTorrent>,
+        streamBuckets: QualityBuckets<StreamInfo>,
+    ): EnrichedTorrent[] {
+        const missingSlots = this.getMissingStreamSlots(streamBuckets);
+        const hdrCandidateLimit = this.toCandidateLimit(missingSlots.hdr4k);
+        const fourKCandidateLimit = this.toCandidateLimit(
+            Math.max(missingSlots.hdr4k, missingSlots.total4k),
+        );
+        const totalCandidateLimit = this.toCandidateLimit(
+            Math.max(
+                missingSlots.hdr4k,
+                missingSlots.total4k,
+                missingSlots.total,
+            ),
+        );
+        const batch: EnrichedTorrent[] = [];
+        batch.push(...this.takeCandidates(buckets.hdr4k, hdrCandidateLimit));
+        batch.push(
+            ...this.takeCandidates(
+                buckets.sdr4k,
+                fourKCandidateLimit - batch.length,
+            ),
+        );
+        batch.push(
+            ...this.takeCandidates(
+                buckets.other,
+                totalCandidateLimit - batch.length,
+            ),
+        );
+        return batch;
+    }
+
+    private getMissingStreamSlots(streamBuckets: QualityBuckets<StreamInfo>): {
+        hdr4k: number;
+        total4k: number;
+        total: number;
+    } {
+        const targetCounts = this.getTargetStreamCounts(streamBuckets);
+
+        return {
+            hdr4k: Math.max(0, MAX_4K_HDR_RESULTS - targetCounts.hdr4k),
+            total4k: Math.max(0, MAX_4K_RESULTS - targetCounts.total4k),
+            total: Math.max(0, MAX_STREAM_RESULTS - targetCounts.total),
+        };
+    }
+
+    private toCandidateLimit(missingStreamSlots: number): number {
+        return Math.min(
+            CACHE_CHECK_BATCH_SIZE,
+            Math.ceil(
+                (missingStreamSlots * CACHE_CHECK_BATCH_SIZE) /
+                    MAX_STREAM_RESULTS,
+            ),
+        );
+    }
+
+    private isSelectionSatisfied(
+        streamBuckets: QualityBuckets<StreamInfo>,
+        remainingCandidates: QualityBuckets<EnrichedTorrent>,
+    ): boolean {
+        const targetCounts = this.getTargetStreamCounts(streamBuckets);
+        if (targetCounts.total < MAX_STREAM_RESULTS) {
+            return false;
+        }
+
+        const hasMoreHdrCandidates = remainingCandidates.hdr4k.length > 0;
+        if (targetCounts.hdr4k < MAX_4K_HDR_RESULTS && hasMoreHdrCandidates) {
+            return false;
+        }
+
+        const hasMore4kCandidates =
+            remainingCandidates.hdr4k.length +
+                remainingCandidates.sdr4k.length >
+            0;
+        if (targetCounts.total4k < MAX_4K_RESULTS && hasMore4kCandidates) {
+            return false;
+        }
+
+        return true;
+    }
+
+    private takeCandidates<T>(candidates: T[], count: number): T[] {
+        return candidates.splice(0, Math.max(0, count));
+    }
+
+    private flattenQualityBuckets<T extends EnrichedTorrent>(
+        buckets: QualityBuckets<T>,
+    ): T[] {
+        return [...buckets.hdr4k, ...buckets.sdr4k, ...buckets.other];
+    }
+
+    private getTargetStreamCounts(buckets: QualityBuckets<StreamInfo>): {
+        hdr4k: number;
+        total4k: number;
+        total: number;
+    } {
+        const hdr4k = Math.min(buckets.hdr4k.length, MAX_4K_HDR_RESULTS);
+        const sdr4k = Math.min(buckets.sdr4k.length, MAX_4K_RESULTS - hdr4k);
+        const total4k = hdr4k + sdr4k;
+        const other = Math.min(
+            buckets.other.length,
+            MAX_STREAM_RESULTS - total4k,
+        );
+
+        return {
+            hdr4k,
+            total4k,
+            total: total4k + other,
+        };
+    }
+
+    private groupByQuality<T extends EnrichedTorrent>(
+        torrents: T[],
+    ): QualityBuckets<T> {
+        const buckets = this.createQualityBuckets<T>();
+
+        for (const torrent of torrents) {
+            this.addToQualityBucket(buckets, torrent);
+        }
+
+        return buckets;
+    }
+
+    private createQualityBuckets<
+        T extends EnrichedTorrent,
+    >(): QualityBuckets<T> {
+        return {
+            hdr4k: [],
+            sdr4k: [],
+            other: [],
+        };
+    }
+
+    private addToQualityBucket<T extends EnrichedTorrent>(
+        buckets: QualityBuckets<T>,
+        torrent: T,
+    ): void {
+        if (this.is4kHdr(torrent)) {
+            buckets.hdr4k.push(torrent);
+        } else if (this.is4kSdr(torrent)) {
+            buckets.sdr4k.push(torrent);
+        } else {
+            buckets.other.push(torrent);
+        }
+    }
+
+    private is4kHdr(torrent: EnrichedTorrent): boolean {
+        return (
+            torrent.metadata.resolution >= RESOLUTION_4K &&
+            (torrent.metadata.color == VideoColor.DV ||
+                torrent.metadata.color == VideoColor.HDR)
+        );
+    }
+
+    private is4kSdr(torrent: EnrichedTorrent): boolean {
+        return (
+            torrent.metadata.resolution >= RESOLUTION_4K &&
+            torrent.metadata.color == VideoColor.SDR
+        );
     }
 
     private async fetchCachedTorrents(): Promise<TorBoxTorrent[]> {
@@ -348,34 +550,12 @@ export class TorBoxService implements DebridService, TorrentCacheProvider {
     ): Promise<Map<string, CachedFile[]>> {
         const hashes = torrents.map((torrent) => torrent.hash);
         console.debug(`Fetching cached files for ${hashes}`);
-        const chunks: string[][] = [];
-        for (let i = 0; i < hashes.length; i += CACHE_CHECK_BATCH_SIZE) {
-            chunks.push(hashes.slice(i, i + CACHE_CHECK_BATCH_SIZE));
+        try {
+            return await this.checkCachedFiles(hashes);
+        } catch (error) {
+            console.warn("failure when checking cached files", error);
+            return new Map<string, CachedFile[]>();
         }
-
-        const cachedFiles = new Map<string, CachedFile[]>();
-        const allCheckResults = await Promise.allSettled(
-            chunks.map((chunk) => this.checkCachedFiles(chunk)),
-        );
-        allCheckResults
-            .map((result) => {
-                if (result.status === "fulfilled") {
-                    return result.value;
-                }
-
-                console.warn(
-                    "failure when checking cached files",
-                    result.reason,
-                );
-                return new Map<string, CachedFile[]>();
-            })
-            .map((cachedMap) => {
-                cachedMap.forEach((files, hash) => {
-                    cachedFiles.set(hash, files);
-                });
-            });
-
-        return cachedFiles;
     }
 
     private async markTorrentsCached(
@@ -426,10 +606,7 @@ export class TorBoxService implements DebridService, TorrentCacheProvider {
         cachedFiles: CachedFile[],
     ): Promise<StreamInfo | undefined> {
         if (cachedFiles.length == 0) {
-            return {
-                ...torrent,
-                isDownloaded: false,
-            };
+            return undefined;
         }
 
         const { season, episode } = torrent.mediaInfo;

@@ -63,6 +63,7 @@ export class AddonService {
         const streams = (
             await this.debridService.buildStreams(filteredCandidates)
         )
+            .filter((stream) => stream.cachedFile)
             .filter((stream) => isMetadataOk(stream))
             .sort(compareStream);
 
