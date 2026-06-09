@@ -4,6 +4,11 @@ import {
     IndexedTorrentRepository,
 } from "../../src/service/repository";
 import { mockEnrichedTorrent, mockMediaInfo } from "./test-utils";
+import {
+    DEFAULT_INDEX_FRESH_DURATION,
+    EPISODE_INDEX_FRESH_DURATION,
+} from "../../src/common/constants";
+import { ContentType, MediaInfo } from "../../src/model/media-info";
 
 describe("IndexingContext", () => {
     test("preserves archived hashes when they are fetched for a real IMDb id", async () => {
@@ -77,5 +82,123 @@ describe("IndexingContext", () => {
         expect(imdbRepository.markIndexed).not.toHaveBeenCalled();
 
         warnSpy.mockRestore();
+    });
+
+    test("reindexes when the queued job sees a stale movie timestamp", async () => {
+        const staleLastIndexedAt = new Date(
+            Date.now() - DEFAULT_INDEX_FRESH_DURATION - 1,
+        );
+        const torrentRepository = {
+            findByImdbId: jest.fn().mockResolvedValue([]),
+            findByHashes: jest.fn().mockResolvedValue([]),
+            bulkWrite: jest.fn().mockResolvedValue(undefined),
+        } as unknown as IndexedTorrentRepository;
+        const imdbRepository = {
+            getLastIndexedAt: jest.fn().mockResolvedValue(staleLastIndexedAt),
+            markIndexed: jest.fn(),
+        } as unknown as IndexedImdbRepository;
+        const context = new IndexingContext(torrentRepository, imdbRepository);
+        const mediaInfo = mockMediaInfo();
+        const fetchedTorrent = mockEnrichedTorrent({
+            name: "Movie.2024.1080p.WEB.x264",
+            hash: "hash1",
+            size: 200 * 1024 * 1024,
+            seeds: 10,
+        });
+        const fetchTorrents = jest.fn().mockResolvedValue([fetchedTorrent]);
+
+        const result = await context.queueIndexing(
+            "12345",
+            mediaInfo,
+            [],
+            fetchTorrents,
+        );
+
+        expect(result).toEqual([fetchedTorrent]);
+        expect(fetchTorrents).toHaveBeenCalledTimes(1);
+        expect(torrentRepository.bulkWrite).toHaveBeenCalled();
+        expect(imdbRepository.markIndexed).toHaveBeenCalledWith("12345");
+    });
+
+    test("skips when the queued job sees a fresh movie timestamp", async () => {
+        const refreshedLastIndexedAt = new Date();
+        const cachedTorrent = {
+            _id: "hash1",
+            name: "Movie.2024.1080p.WEB.x264",
+            size: 200 * 1024 * 1024,
+            seeders: 10,
+            imdbId: 12345,
+            updatedAt: refreshedLastIndexedAt,
+        };
+        const torrentRepository = {
+            findByImdbId: jest.fn().mockResolvedValue([cachedTorrent]),
+            findByHashes: jest.fn(),
+            bulkWrite: jest.fn(),
+        } as unknown as IndexedTorrentRepository;
+        const imdbRepository = {
+            getLastIndexedAt: jest
+                .fn()
+                .mockResolvedValue(refreshedLastIndexedAt),
+            markIndexed: jest.fn(),
+        } as unknown as IndexedImdbRepository;
+        const context = new IndexingContext(torrentRepository, imdbRepository);
+        const mediaInfo = mockMediaInfo();
+        const fetchTorrents = jest.fn();
+
+        const result = await context.queueIndexing(
+            "12345",
+            mediaInfo,
+            [],
+            fetchTorrents,
+        );
+
+        expect(fetchTorrents).not.toHaveBeenCalled();
+        expect(torrentRepository.findByImdbId).toHaveBeenCalledWith(
+            mediaInfo.imdbId,
+        );
+        expect(torrentRepository.bulkWrite).not.toHaveBeenCalled();
+        expect(imdbRepository.markIndexed).not.toHaveBeenCalled();
+        expect(result).toHaveLength(1);
+        expect(result[0].hash).toBe(cachedTorrent._id);
+    });
+
+    test("uses the shorter episode freshness duration", async () => {
+        const staleEpisodeLastIndexedAt = new Date(
+            Date.now() - EPISODE_INDEX_FRESH_DURATION - 1,
+        );
+        const torrentRepository = {
+            findByImdbId: jest.fn().mockResolvedValue([]),
+            findByHashes: jest.fn().mockResolvedValue([]),
+            bulkWrite: jest.fn().mockResolvedValue(undefined),
+        } as unknown as IndexedTorrentRepository;
+        const imdbRepository = {
+            getLastIndexedAt: jest
+                .fn()
+                .mockResolvedValue(staleEpisodeLastIndexedAt),
+            markIndexed: jest.fn(),
+        } as unknown as IndexedImdbRepository;
+        const context = new IndexingContext(torrentRepository, imdbRepository);
+        const mediaInfo = new MediaInfo({
+            contentType: ContentType.SERIES,
+            imdbCode: "tt12345",
+            season: "1",
+            episode: "1",
+        });
+        const fetchedTorrent = {
+            ...mockEnrichedTorrent({
+                name: "Show.S01E01.1080p.WEB.x264",
+                hash: "hash1",
+                size: 200 * 1024 * 1024,
+                seeds: 10,
+            }),
+            mediaInfo,
+        };
+        const fetchTorrents = jest.fn().mockResolvedValue([fetchedTorrent]);
+
+        await context.queueIndexing("12345:1:1", mediaInfo, [], fetchTorrents);
+
+        expect(fetchTorrents).toHaveBeenCalledTimes(1);
+        expect(torrentRepository.bulkWrite).toHaveBeenCalled();
+        expect(imdbRepository.markIndexed).toHaveBeenCalledWith("12345:1:1");
     });
 });

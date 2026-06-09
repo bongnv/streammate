@@ -9,7 +9,6 @@ import { IndexedTorrent } from "../model/indexed-torrent";
 export abstract class BaseSearchStrategy<
     T extends TorrentProvider,
 > implements TorrentSearchStrategy {
-    protected abstract readonly freshnessDuration: number;
     protected abstract readonly strategyName: string;
     protected readonly indexingContext: IndexingContext;
 
@@ -114,7 +113,10 @@ export abstract class BaseSearchStrategy<
         }
 
         // Check if data is fresh
-        const isFresh = this.isDataFresh(lastIndexedAt);
+        const isFresh = this.indexingContext.isIndexFresh(
+            lastIndexedAt,
+            mediaInfo,
+        );
 
         // Fresh data - return cached torrents immediately
         if (isFresh) {
@@ -193,13 +195,6 @@ export abstract class BaseSearchStrategy<
             ),
             isDataFresh,
         };
-    }
-
-    private isDataFresh(lastIndexedAt: Date): boolean {
-        const freshCutOff = new Date(
-            new Date().getTime() - this.freshnessDuration,
-        );
-        return lastIndexedAt > freshCutOff;
     }
 
     protected mergeTorrents(torrents: EnrichedTorrent[]): EnrichedTorrent[] {

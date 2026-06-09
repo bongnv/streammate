@@ -4,7 +4,11 @@ import { MediaInfo } from "../model/media-info";
 import { IndexedTorrentRepository, IndexedImdbRepository } from "./repository";
 import { parseMetadata } from "./torrent-parser";
 import { KeyedPromiseQueue } from "../common/promise-queue";
-import { TORRENT_FRESH_DURATION } from "../common/constants";
+import {
+    DEFAULT_INDEX_FRESH_DURATION,
+    EPISODE_INDEX_FRESH_DURATION,
+    TORRENT_FRESH_DURATION,
+} from "../common/constants";
 
 type UpsertTorrentOperation = {
     updateOne: {
@@ -87,9 +91,9 @@ export class IndexingContext {
         return this.indexingQueue.push(indexKey, async () => {
             console.debug(`Queue handler: Processing ${indexKey}`);
 
-            // Check if this job was already completed by another request
+            // Check at execution time so duplicate queued refreshes can no-op.
             const lastIndexedAt = await this.getLastIndexedAt(indexKey);
-            if (lastIndexedAt) {
+            if (this.isIndexFresh(lastIndexedAt, mediaInfo)) {
                 console.debug(
                     `Job for ${indexKey} already indexed at ${lastIndexedAt}, skipping`,
                 );
@@ -127,6 +131,28 @@ export class IndexingContext {
 
             return fetchedTorrents;
         });
+    }
+
+    isIndexFresh(
+        lastIndexedAt: Date | undefined,
+        mediaInfo: MediaInfo,
+    ): boolean {
+        if (!lastIndexedAt) {
+            return false;
+        }
+
+        const freshCutOff = new Date(
+            new Date().getTime() - this.getFreshnessDuration(mediaInfo),
+        );
+        return lastIndexedAt > freshCutOff;
+    }
+
+    private getFreshnessDuration(mediaInfo: MediaInfo): number {
+        if (mediaInfo.episode > 0) {
+            return EPISODE_INDEX_FRESH_DURATION;
+        }
+
+        return DEFAULT_INDEX_FRESH_DURATION;
     }
 
     private async indexTorrents(

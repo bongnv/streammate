@@ -5,17 +5,12 @@ import {
     EpisodeTorrentProvider,
 } from "../provider/types";
 import { BaseSearchStrategy } from "./base-search-strategy";
-import {
-    DEFAULT_INDEX_FRESH_DURATION,
-    EPISODE_INDEX_FRESH_DURATION,
-} from "../common/constants";
 import { MediaInfo } from "../model/media-info";
 import { IndexingContext } from "./indexing-context";
 import { EnrichedTorrent } from "../model/enriched-torrent";
 
 export class MovieSearchStrategy extends BaseSearchStrategy<MovieTorrentProvider> {
     protected readonly strategyName = "MovieSearchStrategy";
-    protected readonly freshnessDuration = DEFAULT_INDEX_FRESH_DURATION;
     private readonly providers: MovieTorrentProvider[];
 
     constructor(
@@ -44,7 +39,6 @@ export class MovieSearchStrategy extends BaseSearchStrategy<MovieTorrentProvider
 
 export class CompleteSeriesSearchStrategy extends BaseSearchStrategy<CompleteSeriesTorrentProvider> {
     protected readonly strategyName = "CompleteSeriesSearchStrategy";
-    protected readonly freshnessDuration = DEFAULT_INDEX_FRESH_DURATION;
     private readonly providers: CompleteSeriesTorrentProvider[];
 
     constructor(
@@ -73,7 +67,6 @@ export class CompleteSeriesSearchStrategy extends BaseSearchStrategy<CompleteSer
 
 export class SeasonPackSearchStrategy extends BaseSearchStrategy<SeasonPackTorrentProvider> {
     protected readonly strategyName = "SeasonPackSearchStrategy";
-    protected readonly freshnessDuration = DEFAULT_INDEX_FRESH_DURATION;
     private readonly providers: SeasonPackTorrentProvider[];
 
     constructor(
@@ -102,7 +95,6 @@ export class SeasonPackSearchStrategy extends BaseSearchStrategy<SeasonPackTorre
 
 export class EpisodeSearchStrategy extends BaseSearchStrategy<EpisodeTorrentProvider> {
     protected readonly strategyName = "EpisodeSearchStrategy";
-    protected readonly freshnessDuration = EPISODE_INDEX_FRESH_DURATION;
     private readonly providers: EpisodeTorrentProvider[];
 
     constructor(
