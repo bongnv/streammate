@@ -204,11 +204,14 @@ type TorrentDto = {
 ### Tasks
 
 - Add CORS middleware for `/api/*`.
-- Add environment variable:
+- Add environment variables:
 
 ```env
-ADMIN_FRONTEND_ORIGINS=http://localhost:5173,https://your-cloudflare-domain.pages.dev
+VITE_DEV_SERVER_PORT=5173
+ADMIN_FRONTEND_ORIGINS=https://your-cloudflare-domain.pages.dev
 ```
+
+Local Vite origins are derived from `VITE_DEV_SERVER_PORT`; deployed frontend origins are configured through `ADMIN_FRONTEND_ORIGINS`.
 
 - Support `OPTIONS` preflight requests.
 - Allow headers:
@@ -274,15 +277,18 @@ ADMIN_FRONTEND_ORIGINS=http://localhost:5173,https://your-cloudflare-domain.page
   - `preview`
   - `lint`
 - Add `VITE_API_BASE_URL` support.
-- Configure Vite dev proxy for local API calls.
+- Configure Vite dev proxy for local API calls using the backend `PORT` from the root dotenv file.
 
 ### Environment
 
 ```env
+PORT=3001
+VITE_DEV_SERVER_PORT=5173
+VITE_BACKEND_URL=
 VITE_API_BASE_URL=https://your-backend-host.example.com
 ```
 
-For local development, the Vite proxy can forward `/api` to `http://localhost:3000`.
+For local development, leave `VITE_API_BASE_URL` blank so the Vite proxy forwards `/api` to `http://localhost:${PORT}`.
 
 ### Acceptance Criteria
 
@@ -340,6 +346,7 @@ For local development, the Vite proxy can forward `/api` to `http://localhost:30
 ### Tasks
 
 - Build a compact admin layout suitable for repeated management tasks.
+- Prioritize existing Mantine components, forms, tables, modals, notifications, layout primitives, and theme props over custom components or custom styles.
 - Provide clear empty states for no search results.
 - Validate form input before API calls.
 - Convert size input like `1.4GB` to bytes before submit.
@@ -392,12 +399,15 @@ For local development, the Vite proxy can forward `/api` to `http://localhost:30
 - Update README project structure.
 - Update Quick Start.
 - Document required backend env vars:
+  - `PORT`
   - `SECRET_KEYS`
+  - `VITE_DEV_SERVER_PORT`
   - `ADMIN_FRONTEND_ORIGINS`
   - `DB_CONN_STRING`
   - `DB_NAME`
   - existing provider API keys
 - Document required frontend env vars:
+  - `VITE_BACKEND_URL`
   - `VITE_API_BASE_URL`
 - Document the security model:
   - secret key is entered by the user.

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { ApiError } from "./errors";
 import { setSecretKey } from "../auth/session-key";
 import {
   createTorrent,
@@ -44,6 +45,44 @@ describe("torrent API client", () => {
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/torrents?imdbCode=tt1234567",
       expect.objectContaining({ method: "GET" }),
+    );
+  });
+
+  test("normalizes legacy list response fields", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({
+        torrents: [
+          {
+            _id: HASH,
+            name: TORRENT.name,
+            size: "1.4GB",
+            seeds: "24",
+            imdbId: 1234567,
+            updatedAt: "not-a-date",
+          },
+        ],
+      }),
+    );
+
+    const result = await listTorrentsByImdbCode("tt1234567");
+
+    expect(result).toEqual([
+      {
+        hash: HASH,
+        name: TORRENT.name,
+        size: Math.floor(1.4 * (1 << 30)),
+        seeders: 24,
+        imdbCode: "tt1234567",
+        updatedAt: "not-a-date",
+      },
+    ]);
+  });
+
+  test("rejects unexpected list response shapes", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ items: [] }));
+
+    await expect(listTorrentsByImdbCode("tt1234567")).rejects.toBeInstanceOf(
+      ApiError,
     );
   });
 

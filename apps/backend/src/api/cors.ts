@@ -1,14 +1,18 @@
 import { cors } from "hono/cors";
 import { MiddlewareHandler } from "hono";
 
-const DEFAULT_ADMIN_FRONTEND_ORIGINS = ["http://localhost:5173"];
+const DEFAULT_ADMIN_FRONTEND_HOSTS = ["localhost", "127.0.0.1"];
 const ALLOWED_API_METHODS = ["GET", "POST", "PUT", "OPTIONS"];
 const ALLOWED_API_HEADERS = ["Authorization", "Content-Type"];
 
 export function createApiCorsMiddleware(
     originsConfig = process.env.ADMIN_FRONTEND_ORIGINS || "",
+    localFrontendPort = process.env.VITE_DEV_SERVER_PORT || "",
 ): MiddlewareHandler {
-    const allowedOrigins = parseAllowedOrigins(originsConfig);
+    const allowedOrigins = parseAllowedOrigins(
+        originsConfig,
+        localFrontendPort,
+    );
 
     return cors({
         origin: (origin) => (allowedOrigins.has(origin) ? origin : null),
@@ -17,11 +21,25 @@ export function createApiCorsMiddleware(
     });
 }
 
-export function parseAllowedOrigins(originsConfig: string): Set<string> {
+export function parseAllowedOrigins(
+    originsConfig: string,
+    localFrontendPort = "",
+): Set<string> {
     return new Set([
-        ...DEFAULT_ADMIN_FRONTEND_ORIGINS,
+        ...getLocalFrontendOrigins(localFrontendPort),
         ...originsConfig.split(",").map(normalizeOrigin).filter(Boolean),
     ]);
+}
+
+function getLocalFrontendOrigins(localFrontendPort: string): string[] {
+    const normalizedPort = localFrontendPort.trim();
+    if (!/^\d+$/.test(normalizedPort)) {
+        return [];
+    }
+
+    return DEFAULT_ADMIN_FRONTEND_HOSTS.map(
+        (host) => `http://${host}:${normalizedPort}`,
+    );
 }
 
 function normalizeOrigin(origin: string): string {

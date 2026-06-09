@@ -29,23 +29,32 @@ npm install
 cp .env.example .env
 # Edit .env and add SCRAPINGANT_API_KEY and TORBOX_API_TOKEN
 docker-compose up -d
-npm run dev
+npm run dev:backend
 ```
 
-The server will start on `http://localhost:3000`
+The backend will start on `http://localhost:3001` by default. To run the admin frontend locally, start a second terminal:
+
+```bash
+npm run dev:frontend
+```
+
+The frontend will start on `http://localhost:5173` and proxy `/api` requests to the backend port from `.env`.
 
 ## Configuration
 
 Required environment variables:
 
+- `PORT` - Backend server port
 - `SECRET_KEYS` - Comma-separated secret keys for authentication
-- `ADMIN_FRONTEND_ORIGINS` - Comma-separated frontend origins allowed to call `/api/*`, such as local Vite and Cloudflare Pages URLs
+- `VITE_DEV_SERVER_PORT` - Local Vite frontend port
+- `ADMIN_FRONTEND_ORIGINS` - Comma-separated deployed frontend origins allowed to call `/api/*`; local Vite origins are derived from `VITE_DEV_SERVER_PORT`
 - `SCRAPINGANT_API_KEY` - ScrapingAnt API key for web scraping (get from https://scrapingant.com/)
 - `TORBOX_API_TOKEN` - TorBox API token for streaming (get from https://torbox.app/)
 - `DB_CONN_STRING` - MongoDB connection string (default: docker-compose setup)
 
 Frontend environment variables:
 
+- `VITE_BACKEND_URL` - Optional Vite dev proxy target override. Leave blank locally to use `http://localhost:${PORT}`.
 - `VITE_API_BASE_URL` - Backend base URL for deployed frontend builds. Local development can use the Vite `/api` proxy.
 
 Torznab providers:
@@ -58,13 +67,13 @@ Torznab providers:
 ### Add to Stremio
 
 1. In Stremio, go to **Settings** → **Add-ons** → **Community**
-2. Enter: `http://localhost:3000/YOUR_SECRET_KEY/manifest.json`
+2. Enter: `http://localhost:3001/YOUR_SECRET_KEY/manifest.json`
 3. Replace `YOUR_SECRET_KEY` with a value from your `SECRET_KEYS` env variable
 
 ### Test Streams
 
-- Movie: `http://localhost:3000/YOUR_SECRET_KEY/stream/movie/tt0133093.json`
-- TV: `http://localhost:3000/YOUR_SECRET_KEY/stream/series/tt0959621:1:1.json`
+- Movie: `http://localhost:3001/YOUR_SECRET_KEY/stream/movie/tt0133093.json`
+- TV: `http://localhost:3001/YOUR_SECRET_KEY/stream/series/tt0959621:1:1.json`
 
 ### Admin API
 
@@ -73,7 +82,7 @@ Use the JSON admin API to manage indexed torrents. Requests require a secret key
 ```bash
 curl \
   -H "Authorization: Bearer YOUR_SECRET_KEY" \
-  "http://localhost:3000/api/torrents?imdbCode=tt0133093"
+  "http://localhost:3001/api/torrents?imdbCode=tt0133093"
 ```
 
 Available endpoints:

@@ -1,4 +1,6 @@
 import { apiRequest } from "./client";
+import { ApiError } from "./errors";
+import { parseFileSize } from "../utils/file-size";
 
 export type TorrentDto = {
   hash: string;
@@ -26,29 +28,145 @@ export type UpdateTorrentInput = {
 };
 
 export function getTorrentByHash(hash: string): Promise<TorrentDto> {
-  return apiRequest<TorrentDto>(`/api/torrents/${encodeURIComponent(hash)}`);
+  return apiRequest<unknown>(`/api/torrents/${encodeURIComponent(hash)}`).then(
+    normalizeTorrent,
+  );
 }
 
 export function listTorrentsByImdbCode(
   imdbCode: string,
 ): Promise<TorrentDto[]> {
   const params = new URLSearchParams({ imdbCode });
-  return apiRequest<TorrentDto[]>(`/api/torrents?${params.toString()}`);
+  return apiRequest<unknown>(`/api/torrents?${params.toString()}`).then(
+    normalizeTorrentList,
+  );
 }
 
 export function createTorrent(input: CreateTorrentInput): Promise<TorrentDto> {
-  return apiRequest<TorrentDto>("/api/torrents", {
+  return apiRequest<unknown>("/api/torrents", {
     method: "POST",
     body: input,
-  });
+  }).then(normalizeTorrent);
 }
 
 export function updateTorrent(
   hash: string,
   input: UpdateTorrentInput,
 ): Promise<TorrentDto> {
-  return apiRequest<TorrentDto>(`/api/torrents/${encodeURIComponent(hash)}`, {
+  return apiRequest<unknown>(`/api/torrents/${encodeURIComponent(hash)}`, {
     method: "PUT",
     body: input,
-  });
+  }).then(normalizeTorrent);
+}
+
+function normalizeTorrentList(response: unknown): TorrentDto[] {
+  const torrents = Array.isArray(response)
+    ? response
+    : getArrayProperty(response, "torrents");
+
+  if (!torrents) {
+    throw new ApiError(500, "Torrent list response was not an array", response);
+  }
+
+  return torrents.map(normalizeTorrent);
+}
+
+function normalizeTorrent(response: unknown): TorrentDto {
+  if (!isRecord(response)) {
+    throw new ApiError(500, "Torrent response was not an object", response);
+  }
+
+  const hash = getStringProperty(response, "hash", "_id");
+  const name = getStringProperty(response, "name");
+  const size = getSizeProperty(response, "size");
+  const seeders = getNumberProperty(response, "seeders", "seeds");
+  const imdbCode = getImdbCode(response);
+  const updatedAt = getStringProperty(response, "updatedAt");
+
+  if (!hash || !name || size === null || seeders === null || !imdbCode) {
+    throw new ApiError(500, "Torrent response was missing fields", response);
+  }
+
+  return {
+    hash,
+    name,
+    size,
+    seeders,
+    imdbCode,
+    ...(updatedAt ? { updatedAt } : {}),
+  };
+}
+
+function getArrayProperty(value: unknown, key: string): unknown[] | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+
+  const property = value[key];
+  return Array.isArray(property) ? property : undefined;
+}
+
+function getStringProperty(
+  value: Record<string, unknown>,
+  ...keys: string[]
+): string | undefined {
+  for (const key of keys) {
+    const property = value[key];
+    if (typeof property === "string" && property.trim()) {
+      return property.trim();
+    }
+  }
+
+  return undefined;
+}
+
+function getNumberProperty(
+  value: Record<string, unknown>,
+  ...keys: string[]
+): number | null {
+  for (const key of keys) {
+    const property = value[key];
+    if (typeof property === "number" && Number.isFinite(property)) {
+      return property;
+    }
+
+    if (typeof property === "string") {
+      const parsed = Number(property.trim());
+      if (Number.isFinite(parsed)) {
+        return parsed;
+      }
+    }
+  }
+
+  return null;
+}
+
+function getSizeProperty(
+  value: Record<string, unknown>,
+  key: string,
+): number | null {
+  const property = value[key];
+  if (typeof property === "string") {
+    try {
+      return parseFileSize(property);
+    } catch {
+      return getNumberProperty(value, key);
+    }
+  }
+
+  return getNumberProperty(value, key);
+}
+
+function getImdbCode(value: Record<string, unknown>): string | undefined {
+  const imdbCode = getStringProperty(value, "imdbCode");
+  if (imdbCode) {
+    return imdbCode;
+  }
+
+  const imdbId = getNumberProperty(value, "imdbId");
+  return imdbId === null ? undefined : `tt${`${imdbId}`.padStart(7, "0")}`;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

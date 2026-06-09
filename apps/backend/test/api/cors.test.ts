@@ -6,9 +6,15 @@ import {
 import { AppError } from "../../src/common/error";
 import { AuthService } from "../../src/service/auth";
 
-function createTestApp(originsConfig?: string): Hono {
+function createTestApp(
+    originsConfig?: string,
+    localFrontendPort = "5173",
+): Hono {
     const app = new Hono();
-    app.use("/api/*", createApiCorsMiddleware(originsConfig));
+    app.use(
+        "/api/*",
+        createApiCorsMiddleware(originsConfig, localFrontendPort),
+    );
     app.use("/api/*", new AuthService().apiAuthenticator());
     app.get("/api/health", (ctx) => ctx.json({ ok: true }));
     app.onError((err: Error, ctx) => {
@@ -34,8 +40,16 @@ describe("API CORS", () => {
         process.env.SECRET_KEYS = originalSecretKeys;
     });
 
-    test("includes localhost Vite origin by default", () => {
-        expect(parseAllowedOrigins("")).toContain("http://localhost:5173");
+    test("includes local Vite origins from configured frontend port", () => {
+        expect(parseAllowedOrigins("", "5173")).toContain(
+            "http://localhost:5173",
+        );
+        expect(parseAllowedOrigins("", "5173")).toContain(
+            "http://127.0.0.1:5173",
+        );
+        expect(parseAllowedOrigins("", "5173")).not.toContain(
+            "http://localhost:5174",
+        );
     });
 
     test("includes configured Cloudflare frontend origins", async () => {
