@@ -5,7 +5,7 @@
         "apps/*"
     ],
     "scripts": {
-        "build": "npm run build:backend",
+        "build": "npm run build:backend && npm run build:frontend",
         "build:backend": "npm run build -w apps/backend",
         "build:frontend": "npm run build -w apps/frontend",
         "dev": "npm run dev:backend",
@@ -15,10 +15,11 @@
         "format:backend": "npm run format -w apps/backend",
         "format:frontend": "npm run format -w apps/frontend",
         "format:check:frontend": "npm run format:check -w apps/frontend",
-        "lint": "npm run lint:backend",
+        "lint": "npm run lint:backend && npm run lint:frontend",
+        "lint:fix:backend": "npm run lint:fix -w apps/backend",
         "lint:backend": "npm run lint -w apps/backend",
         "lint:frontend": "npm run lint -w apps/frontend",
-        "lint:fix": "npm run lint:fix -w apps/backend",
+        "lint:fix": "npm run lint:fix:backend && npm run lint:fix:frontend",
         "lint:fix:frontend": "npm run lint:fix -w apps/frontend",
         "preview:frontend": "npm run preview -w apps/frontend",
         "start": "npm run start -w apps/backend",

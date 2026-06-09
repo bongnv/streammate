@@ -57,6 +57,25 @@ Frontend environment variables:
 - `VITE_BACKEND_URL` - Optional Vite dev proxy target override. Leave blank locally to use `http://localhost:${PORT}`.
 - `VITE_API_BASE_URL` - Backend base URL for deployed frontend builds. Local development can use the Vite `/api` proxy.
 
+## CI Deployment
+
+The single GitHub Actions workflow in `.github/workflows/ci.yml` validates pull requests and deploys pushes to `main`.
+Pull requests run backend tests/build and frontend lint/tests/build separately.
+Pushes to `main` run the same checks, then deploy the backend to Azure and the frontend to Cloudflare Pages.
+
+Required GitHub secrets:
+
+- `AZURE_WEBAPP_PUBLISH_PROFILE`
+- `CLOUDFLARE_API_TOKEN`
+
+Required GitHub repository or environment variables:
+
+- `CLOUDFLARE_ACCOUNT_ID`
+- `CLOUDFLARE_PROJECT_NAME`
+- `VITE_API_BASE_URL`
+
+`CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_PROJECT_NAME`, and `VITE_API_BASE_URL` may also be stored as secrets if you prefer not to use GitHub variables.
+
 Torznab providers:
 
 - StremThru is used for IMDb searches.

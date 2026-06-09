@@ -360,12 +360,14 @@ For local development, leave `VITE_API_BASE_URL` blank so the Vite proxy forward
 - User can search by hash and edit the matching torrent.
 - User can create a torrent with name, hash, IMDb code, seeders, and human-readable size.
 
-## Phase 9: Root Scripts and Developer Workflow
+## Phase 9: Root Scripts, Developer Workflow, and CI Deployment
 
 ### Goals
 
 - Make local development easy from the repository root.
 - Keep backend and frontend scripts independently runnable.
+- Keep backend CI/deployment working after the monorepo split.
+- Add frontend CI deployment to Cloudflare.
 
 ### Tasks
 
@@ -378,6 +380,20 @@ For local development, leave `VITE_API_BASE_URL` blank so the Vite proxy forward
   - `lint:backend`
   - `lint:frontend`
 - Optionally add a combined `dev` script using a process runner such as `concurrently`.
+- Update GitHub CI to run backend and frontend checks:
+  - backend lint/tests/build
+  - frontend lint/tests/build
+- Update the backend deployment job to continue building and packaging only `apps/backend`.
+- Add a Cloudflare frontend deployment job that:
+  - builds `apps/frontend`
+  - injects `VITE_API_BASE_URL` for the deployed backend API
+  - deploys the built frontend artifact to Cloudflare
+  - runs only on the intended deployment branch/environment
+- Add required GitHub secrets or environment variables for Cloudflare deployment:
+  - `CLOUDFLARE_API_TOKEN`
+  - `CLOUDFLARE_ACCOUNT_ID`
+  - `CLOUDFLARE_PROJECT_NAME`
+  - `VITE_API_BASE_URL`
 - Update README with local development commands.
 
 ### Acceptance Criteria
@@ -385,6 +401,10 @@ For local development, leave `VITE_API_BASE_URL` blank so the Vite proxy forward
 - Backend and frontend can be run independently.
 - Root commands document the main workflows.
 - New contributors can start both apps from README instructions.
+- GitHub CI validates backend and frontend changes.
+- Existing backend deployment still succeeds from the monorepo layout.
+- Frontend deployment publishes the Vite build to Cloudflare from CI.
+- Cloudflare deployment uses CI-provided environment values instead of hardcoded backend URLs.
 
 ## Phase 10: Documentation and Deployment Notes
 
