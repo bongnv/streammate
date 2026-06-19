@@ -61,9 +61,10 @@ describe("AddonService", () => {
                 {
                     name: "stream",
                     types: [ContentType.MOVIE, ContentType.SERIES],
-                    idPrefixes: ["tt"],
+                    idPrefixes: ["tt", "tmdb"],
                 },
             ]);
+            expect(manifest.idPrefixes).toEqual(["tt", "tmdb"]);
             expect(mockCatalogService.getAllCatalogs).toHaveBeenCalled();
         });
     });

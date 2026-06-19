@@ -14,7 +14,7 @@ export type CatalogExtra = {
 };
 
 export type MetaPreview = {
-    id: string; // IMDB ID (tt1234567)
+    id: string; // Stremio content ID, e.g. tt1234567 or tmdb:12345
     type: ContentType;
     name: string;
     poster?: string;

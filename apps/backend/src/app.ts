@@ -32,7 +32,7 @@ import { YTSProvider } from "./provider/yts";
 import { EztvProvider } from "./provider/eztv";
 import { TorznabProvider } from "./provider/torznab";
 import { AdminService } from "./service/admin-service";
-import { parseMediaInfo } from "./common/utils";
+import { parseMediaInfoRequest } from "./common/utils";
 import { connectToDatabase } from "./service/db-initialization";
 import {
     IndexedImdbRepository,
@@ -47,7 +47,9 @@ import {
     CATALOG_EXTRA_ROUTE,
     CATALOG_ROUTE,
     getCatalogRouteArgs,
+    STREAM_ROUTE,
 } from "./api/addon-routes";
+import { MediaInfoResolver } from "./service/media-info-resolver";
 
 const app = new Hono();
 
@@ -132,6 +134,7 @@ const indexService = new IndexService({
 });
 const tmdbCatalogProvider = new TMDBCatalogProvider(tmdbClient);
 const catalogService = new CatalogService(tmdbCatalogProvider);
+const mediaInfoResolver = new MediaInfoResolver(tmdbClient);
 const addonService = new AddonService({
     indexService,
     debridService: torBoxService,
@@ -192,21 +195,20 @@ app.get(
     handleCatalogRequest,
 );
 
-app.get(
-    "/:secretKey/stream/:contentType{(movie|series)}/:imdbCodeFile{tt[\\d:]+\\.json}",
-    authService.secretKeyAuthenticator(),
-    async (ctx: Context) => {
-        const { contentType, secretKey, imdbCodeFile } = ctx.req.param();
-        const streamsResponse = await addonService.getStreams(
-            `${appBaseUrl}/${secretKey}`,
-            parseMediaInfo(contentType as ContentType, imdbCodeFile),
-        );
-        if (streamsResponse.shouldCache) {
-            ctx.header(CACHE_CONTROL_HEADER, STREAMS_CACHE_CONTROL);
-        }
-        return ctx.json(streamsResponse);
-    },
-);
+app.get(STREAM_ROUTE, authService.secretKeyAuthenticator(), async (ctx) => {
+    const { contentType, secretKey, mediaIdFile } = ctx.req.param();
+    const mediaInfo = await mediaInfoResolver.resolve(
+        parseMediaInfoRequest(contentType as ContentType, mediaIdFile),
+    );
+    const streamsResponse = await addonService.getStreams(
+        `${appBaseUrl}/${secretKey}`,
+        mediaInfo,
+    );
+    if (streamsResponse.shouldCache) {
+        ctx.header(CACHE_CONTROL_HEADER, STREAMS_CACHE_CONTROL);
+    }
+    return ctx.json(streamsResponse);
+});
 
 app.get(
     "/:secretKey/download/:hash{[a-f0-9]{40}}/:seasonAndEpisode{\\d+:\\d+}",

@@ -1,6 +1,20 @@
 import { ContentType, MediaInfo } from "../model/media-info";
 import { AppError } from "./error";
 
+export type ParsedMediaInfoRequest =
+    | {
+          source: "imdb";
+          mediaInfo: MediaInfo;
+      }
+    | {
+          source: "tmdb";
+          contentType: ContentType;
+          tmdbId: number;
+          season: string;
+          episode: string;
+          originalId: string;
+      };
+
 export function padZero(n: number, digits: number): string {
     return n.toString().padStart(digits, "0");
 }
@@ -78,4 +92,151 @@ export function parseMediaInfo(
         }
     }
     throw new AppError(400, "invalid imdbCode");
+}
+
+export function parseMediaInfoRequest(
+    contentType: ContentType,
+    mediaIdFile: string,
+): ParsedMediaInfoRequest {
+    if (!mediaIdFile.endsWith(".json")) {
+        throw new AppError(400, "invalid mediaId");
+    }
+
+    const mediaId = mediaIdFile.slice(0, -".json".length);
+    const imdbRequest = parseImdbMediaInfoRequest(contentType, mediaId);
+    if (imdbRequest) {
+        return imdbRequest;
+    }
+
+    const tmdbRequest = parseTmdbMediaInfoRequest(contentType, mediaId);
+    if (tmdbRequest) {
+        return tmdbRequest;
+    }
+
+    throw new AppError(400, "invalid mediaId");
+}
+
+function parseImdbMediaInfoRequest(
+    contentType: ContentType,
+    mediaId: string,
+): ParsedMediaInfoRequest | undefined {
+    if (contentType === ContentType.MOVIE && /^tt\d+$/.test(mediaId)) {
+        return {
+            source: "imdb",
+            mediaInfo: new MediaInfo({ contentType, imdbCode: mediaId }),
+        };
+    }
+
+    const seriesMatch = mediaId.match(/^(tt\d+):(\d+):(\d+)$/);
+    if (contentType === ContentType.SERIES && seriesMatch) {
+        return {
+            source: "imdb",
+            mediaInfo: new MediaInfo({
+                contentType,
+                imdbCode: seriesMatch[1],
+                season: seriesMatch[2],
+                episode: seriesMatch[3],
+            }),
+        };
+    }
+
+    return undefined;
+}
+
+function parseTmdbMediaInfoRequest(
+    contentType: ContentType,
+    mediaId: string,
+): ParsedMediaInfoRequest | undefined {
+    const tmdbPrefixMatch = mediaId.match(/^tmdb(:?)(.+)$/i);
+    if (!tmdbPrefixMatch) {
+        return undefined;
+    }
+
+    const hasSeparator = tmdbPrefixMatch[1] === ":";
+    const payload = tmdbPrefixMatch[2];
+    if (!hasSeparator && !/^\d+(?::\d+:\d+)?$/.test(payload)) {
+        return undefined;
+    }
+
+    const parts = payload.split(":");
+    const typeHint = parseTmdbTypeHint(parts[0]);
+    const expectedPartCount = getExpectedTmdbPartCount(
+        contentType,
+        Boolean(typeHint),
+    );
+    if (parts.length !== expectedPartCount) {
+        return undefined;
+    }
+
+    const idPart = typeHint ? parts[1] : parts[0];
+    const seasonPart = parts[typeHint ? 2 : 1];
+    const episodePart = parts[typeHint ? 3 : 2];
+
+    if (!idPart || !/^\d+$/.test(idPart)) {
+        return undefined;
+    }
+
+    if (typeHint && typeHint !== contentType) {
+        return undefined;
+    }
+
+    const tmdbId = parseInt(idPart, 10);
+    if (tmdbId <= 0) {
+        return undefined;
+    }
+
+    if (contentType === ContentType.MOVIE) {
+        if (seasonPart || episodePart) {
+            return undefined;
+        }
+
+        return {
+            source: "tmdb",
+            contentType,
+            tmdbId,
+            season: "0",
+            episode: "0",
+            originalId: mediaId,
+        };
+    }
+
+    if (!seasonPart || !episodePart) {
+        return undefined;
+    }
+
+    if (!/^\d+$/.test(seasonPart) || !/^\d+$/.test(episodePart)) {
+        return undefined;
+    }
+
+    return {
+        source: "tmdb",
+        contentType,
+        tmdbId,
+        season: seasonPart,
+        episode: episodePart,
+        originalId: mediaId,
+    };
+}
+
+function getExpectedTmdbPartCount(
+    contentType: ContentType,
+    hasTypeHint: boolean,
+): number {
+    if (contentType === ContentType.MOVIE) {
+        return hasTypeHint ? 2 : 1;
+    }
+
+    return hasTypeHint ? 4 : 3;
+}
+
+function parseTmdbTypeHint(value: string): ContentType | undefined {
+    switch (value.toLowerCase()) {
+        case "movie":
+            return ContentType.MOVIE;
+        case "tv":
+        case "series":
+            return ContentType.SERIES;
+        default:
+            return undefined;
+    }
 }

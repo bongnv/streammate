@@ -27,7 +27,7 @@ A Stremio addon that aggregates torrents from multiple sources to provide instan
 ```bash
 npm install
 cp .env.example .env
-# Edit .env and add SCRAPINGANT_API_KEY and TORBOX_API_TOKEN
+# Edit .env and add SCRAPINGANT_API_KEY, TMDB_API_KEY, and TORBOX_API_TOKEN
 docker-compose up -d
 npm run dev:backend
 ```
@@ -49,6 +49,7 @@ Required environment variables:
 - `VITE_DEV_SERVER_PORT` - Local Vite frontend port
 - `ADMIN_FRONTEND_ORIGINS` - Comma-separated deployed frontend origins allowed to call `/api/*`; local Vite origins are derived from `VITE_DEV_SERVER_PORT`
 - `SCRAPINGANT_API_KEY` - ScrapingAnt API key for web scraping (get from https://scrapingant.com/)
+- `TMDB_API_KEY` - TMDB API key for catalogs and TMDB-to-IMDb ID resolution
 - `TORBOX_API_TOKEN` - TorBox API token for streaming (get from https://torbox.app/)
 - `DB_CONN_STRING` - MongoDB connection string (default: docker-compose setup)
 
@@ -94,8 +95,10 @@ Torznab providers:
 
 ### Test Streams
 
-- Movie: `http://localhost:3001/YOUR_SECRET_KEY/stream/movie/tt0133093.json`
-- TV: `http://localhost:3001/YOUR_SECRET_KEY/stream/series/tt0959621:1:1.json`
+- Movie by IMDb: `http://localhost:3001/YOUR_SECRET_KEY/stream/movie/tt0133093.json`
+- Movie by TMDB: `http://localhost:3001/YOUR_SECRET_KEY/stream/movie/tmdb:603.json`
+- TV by IMDb: `http://localhost:3001/YOUR_SECRET_KEY/stream/series/tt0959621:1:1.json`
+- TV by TMDB: `http://localhost:3001/YOUR_SECRET_KEY/stream/series/tmdb:1399:1:1.json`
 
 ### Admin API
 

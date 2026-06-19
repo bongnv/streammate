@@ -7,6 +7,8 @@ import { toGetStreamsResponse } from "./mapper";
 import { CatalogService } from "./catalog-service";
 import { MetaPreview } from "../model/catalog";
 
+const SUPPORTED_ID_PREFIXES = ["tt", "tmdb"];
+
 export class AddonService {
     private readonly indexService: IndexService;
     private readonly debridService: DebridService;
@@ -32,7 +34,7 @@ export class AddonService {
             name: "Stream Mate",
             description: "An addon for streaming movies and shows in Stremio",
             version: "1.0.0",
-            idPrefixes: ["tt"],
+            idPrefixes: SUPPORTED_ID_PREFIXES,
             behaviorHints: {
                 configurable: false,
                 configurationRequired: false,
@@ -44,7 +46,7 @@ export class AddonService {
                 {
                     name: "stream",
                     types: [ContentType.MOVIE, ContentType.SERIES],
-                    idPrefixes: ["tt"],
+                    idPrefixes: SUPPORTED_ID_PREFIXES,
                 },
             ],
         };

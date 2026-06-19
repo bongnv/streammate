@@ -4,6 +4,9 @@ export const CATALOG_ROUTE =
 export const CATALOG_EXTRA_ROUTE =
     "/:secretKey/catalog/:contentType{(movie|series)}/:catalogId{[\\w-]+}/:extraArgsFile{[^/]+\\.json}";
 
+export const STREAM_ROUTE =
+    "/:secretKey/stream/:contentType{(movie|series)}/:mediaIdFile{[^/]+\\.json}";
+
 const JSON_SUFFIX = ".json";
 
 export function getCatalogRouteArgs({

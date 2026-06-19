@@ -5,6 +5,7 @@ import {
     parseImdbId,
     formatFileSize,
     parseMediaInfo,
+    parseMediaInfoRequest,
 } from "../../src/common/utils";
 import { ContentType } from "../../src/model/media-info";
 import { AppError } from "../../src/common/error";
@@ -266,6 +267,130 @@ describe("utils", () => {
             );
             expect(mediaInfo.season).toBe(0);
             expect(mediaInfo.episode).toBe(0);
+        });
+    });
+
+    describe("parseMediaInfoRequest", () => {
+        it("should return canonical MediaInfo for IMDb movie IDs", () => {
+            const request = parseMediaInfoRequest(
+                ContentType.MOVIE,
+                "tt0133093.json",
+            );
+
+            expect(request.source).toBe("imdb");
+            if (request.source === "imdb") {
+                expect(request.mediaInfo.imdbCode).toBe("tt0133093");
+                expect(request.mediaInfo.season).toBe(0);
+                expect(request.mediaInfo.episode).toBe(0);
+            }
+        });
+
+        it("should return canonical MediaInfo for IMDb series episode IDs", () => {
+            const request = parseMediaInfoRequest(
+                ContentType.SERIES,
+                "tt0959621:1:5.json",
+            );
+
+            expect(request.source).toBe("imdb");
+            if (request.source === "imdb") {
+                expect(request.mediaInfo.imdbCode).toBe("tt0959621");
+                expect(request.mediaInfo.season).toBe(1);
+                expect(request.mediaInfo.episode).toBe(5);
+            }
+        });
+
+        it("should parse TMDB movie IDs", () => {
+            const request = parseMediaInfoRequest(
+                ContentType.MOVIE,
+                "tmdb:603.json",
+            );
+
+            expect(request).toEqual({
+                source: "tmdb",
+                contentType: ContentType.MOVIE,
+                tmdbId: 603,
+                season: "0",
+                episode: "0",
+                originalId: "tmdb:603",
+            });
+        });
+
+        it("should parse TMDB movie IDs with type hints", () => {
+            const request = parseMediaInfoRequest(
+                ContentType.MOVIE,
+                "tmdb:movie:603.json",
+            );
+
+            expect(request).toEqual({
+                source: "tmdb",
+                contentType: ContentType.MOVIE,
+                tmdbId: 603,
+                season: "0",
+                episode: "0",
+                originalId: "tmdb:movie:603",
+            });
+        });
+
+        it("should parse TMDB series episode IDs", () => {
+            const request = parseMediaInfoRequest(
+                ContentType.SERIES,
+                "tmdb:1399:2:10.json",
+            );
+
+            expect(request).toEqual({
+                source: "tmdb",
+                contentType: ContentType.SERIES,
+                tmdbId: 1399,
+                season: "2",
+                episode: "10",
+                originalId: "tmdb:1399:2:10",
+            });
+        });
+
+        it("should parse TMDB series episode IDs with TV type hints", () => {
+            const request = parseMediaInfoRequest(
+                ContentType.SERIES,
+                "tmdb:tv:1399:2:10.json",
+            );
+
+            expect(request).toEqual({
+                source: "tmdb",
+                contentType: ContentType.SERIES,
+                tmdbId: 1399,
+                season: "2",
+                episode: "10",
+                originalId: "tmdb:tv:1399:2:10",
+            });
+        });
+
+        it("should reject TMDB IDs with mismatched type hints", () => {
+            expect(() =>
+                parseMediaInfoRequest(ContentType.MOVIE, "tmdb:tv:1399.json"),
+            ).toThrow(AppError);
+
+            expect(() =>
+                parseMediaInfoRequest(
+                    ContentType.SERIES,
+                    "tmdb:movie:603:1:1.json",
+                ),
+            ).toThrow(AppError);
+        });
+
+        it("should reject invalid TMDB episode IDs", () => {
+            expect(() =>
+                parseMediaInfoRequest(ContentType.SERIES, "tmdb:1399.json"),
+            ).toThrow(AppError);
+
+            expect(() =>
+                parseMediaInfoRequest(ContentType.SERIES, "tmdb:1399:1.json"),
+            ).toThrow(AppError);
+
+            expect(() =>
+                parseMediaInfoRequest(
+                    ContentType.SERIES,
+                    "tmdb:1399:1:1:extra.json",
+                ),
+            ).toThrow(AppError);
         });
     });
 });
