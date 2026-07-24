@@ -405,6 +405,206 @@ describe("TorBoxService", () => {
     });
 });
 
+describe("TorBoxService episode file selection", () => {
+    const SEASON_PACK_HASH = "e6d803764d64635c6a5179ed13498ed04ad22b78";
+
+    // Real-world Korean drama season pack: files are tagged with a bare "Exx"
+    // (no SxxExx) and the season only appears in the parent folder name.
+    function heirsSeasonPackFiles(): {
+        id: number;
+        name: string;
+        size: number;
+    }[] {
+        const folder =
+            "The.Heirs.2013.S01.Korean.1080p.NF.WEBRip.DDP2.0.x265.10bit.HEVC-EmHD";
+        return Array.from({ length: 20 }, (_, i) => {
+            const ep = String(i + 1).padStart(2, "0");
+            const suffix = i + 1 === 20 ? "E20.END" : `E${ep}`;
+            return {
+                id: i + 1,
+                name: `${folder}/The.Heirs.2013.${suffix}.1080p.NF.WEBRip.DDP2.0.x265.10bit.HEVC-EmHD.mkv`,
+                size: 1_000_000_000 + i, // roughly equal, distinct sizes
+            };
+        });
+    }
+
+    function buildService(
+        files: { id: number; name: string; size: number }[],
+    ): {
+        service: TorBoxService;
+        requestedFileIds: number[];
+    } {
+        const service = new TorBoxService("token");
+        const requestedFileIds: number[] = [];
+        const get = jest.fn(async (path: string, options?: unknown) => {
+            if (path === "/torrents/mylist") {
+                return jsonResponse({
+                    success: true,
+                    data: [
+                        mockTorBoxTorrent({
+                            id: 500,
+                            hash: SEASON_PACK_HASH,
+                            download_state: "cached",
+                            download_finished: true,
+                            download_present: true,
+                            files,
+                        }),
+                    ],
+                });
+            }
+            if (path === "/torrents/requestdl") {
+                const params = (
+                    options as { params?: { file_id?: number } } | undefined
+                )?.params;
+                if (params?.file_id !== undefined) {
+                    requestedFileIds.push(params.file_id);
+                }
+                return jsonResponse({
+                    success: true,
+                    data: "https://torbox.example/download",
+                });
+            }
+            return jsonResponse({ success: true, data: [] });
+        });
+        (
+            service as unknown as { torBoxClient: { get: typeof get } }
+        ).torBoxClient = { get };
+        return { service, requestedFileIds };
+    }
+
+    test("selects E02 file for a season pack tagged with bare Exx", async () => {
+        const files = heirsSeasonPackFiles();
+        const { service, requestedFileIds } = buildService(files);
+
+        await service.buildDownloadLink({
+            hash: SEASON_PACK_HASH,
+            season: 1,
+            episode: 2,
+        });
+
+        const expected = files.find((f) => f.name.includes(".E02."));
+        expect(requestedFileIds).toEqual([expected!.id]);
+    });
+
+    test("selects E03 file (not E02) when requesting episode 3", async () => {
+        const files = heirsSeasonPackFiles();
+        const { service, requestedFileIds } = buildService(files);
+
+        await service.buildDownloadLink({
+            hash: SEASON_PACK_HASH,
+            season: 1,
+            episode: 3,
+        });
+
+        const expected = files.find((f) => f.name.includes(".E03."));
+        expect(requestedFileIds).toEqual([expected!.id]);
+    });
+
+    test("does not confuse E20 with E02", async () => {
+        const files = heirsSeasonPackFiles();
+        const { service, requestedFileIds } = buildService(files);
+
+        await service.buildDownloadLink({
+            hash: SEASON_PACK_HASH,
+            season: 1,
+            episode: 20,
+        });
+
+        const expected = files.find((f) => f.name.includes(".E20."));
+        expect(requestedFileIds).toEqual([expected!.id]);
+    });
+
+    test("selects correct file for standard SxxExx naming", async () => {
+        const files = [
+            { id: 1, name: "Show.S01E01.1080p.WEB.mkv", size: 1_000_000_000 },
+            { id: 2, name: "Show.S01E02.1080p.WEB.mkv", size: 1_000_000_000 },
+            { id: 3, name: "Show.S01E03.1080p.WEB.mkv", size: 1_000_000_000 },
+        ];
+        const { service, requestedFileIds } = buildService(files);
+
+        await service.buildDownloadLink({
+            hash: SEASON_PACK_HASH,
+            season: 1,
+            episode: 2,
+        });
+
+        expect(requestedFileIds).toEqual([2]);
+    });
+
+    // Naming-style matrix: each style provides an unambiguous set of files where
+    // exactly one corresponds to S01E02. All must resolve to that file.
+    const namingStyles: { style: string; files: [number, string][] }[] = [
+        {
+            style: "SxxExx compact",
+            files: [
+                [1, "Show.S01E01.1080p.WEB.mkv"],
+                [2, "Show.S01E02.1080p.WEB.mkv"],
+                [3, "Show.S01E03.1080p.WEB.mkv"],
+            ],
+        },
+        {
+            style: "S1E2 short",
+            files: [
+                [1, "Show S1E1 1080p.mkv"],
+                [2, "Show S1E2 1080p.mkv"],
+                [3, "Show S1E3 1080p.mkv"],
+            ],
+        },
+        {
+            style: "1x02 cross",
+            files: [
+                [1, "Show 1x01 1080p.mkv"],
+                [2, "Show 1x02 1080p.mkv"],
+                [3, "Show 1x03 1080p.mkv"],
+            ],
+        },
+        {
+            style: "Season/Episode words",
+            files: [
+                [1, "Show Season 1 Episode 1.mkv"],
+                [2, "Show Season 1 Episode 2.mkv"],
+                [3, "Show Season 1 Episode 3.mkv"],
+            ],
+        },
+        {
+            style: "bare Exx in filename",
+            files: [
+                [1, "The.Heirs.2013.E01.1080p.mkv"],
+                [2, "The.Heirs.2013.E02.1080p.mkv"],
+                [3, "The.Heirs.2013.E03.1080p.mkv"],
+            ],
+        },
+        {
+            style: "folder Sxx + file Exx",
+            files: [
+                [1, "The.Heirs.2013.S01/The.Heirs.E01.1080p.mkv"],
+                [2, "The.Heirs.2013.S01/The.Heirs.E02.1080p.mkv"],
+                [3, "The.Heirs.2013.S01/The.Heirs.E03.1080p.mkv"],
+            ],
+        },
+    ];
+
+    test.each(namingStyles)(
+        "resolves S01E02 for naming style: $style",
+        async ({ files }) => {
+            const cachedFiles = files.map(([id, name]) => ({
+                id,
+                name,
+                size: 1_000_000_000 + id,
+            }));
+            const { service, requestedFileIds } = buildService(cachedFiles);
+
+            await service.buildDownloadLink({
+                hash: SEASON_PACK_HASH,
+                season: 1,
+                episode: 2,
+            });
+
+            expect(requestedFileIds).toEqual([2]);
+        },
+    );
+});
+
 function jsonResponse(body: unknown) {
     return {
         json: jest.fn().mockResolvedValue(body),

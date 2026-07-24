@@ -110,7 +110,17 @@ export class MetaSearchProvider
         mediaInfo: MediaInfo,
         keywordStrategies: KeyworkStrategy[],
     ): Promise<EnrichedTorrent[]> {
-        const metaInfo = await this.fetchMetaInfo(mediaInfo);
+        let metaInfo: MediaMetaInfo;
+        try {
+            metaInfo = await this.fetchMetaInfo(mediaInfo);
+        } catch (error) {
+            const message =
+                error instanceof Error ? error.message : String(error);
+            console.warn(
+                `[MetaSearch] Skipping search for ${mediaInfo.imdbCode}: ${message}`,
+            );
+            return [];
+        }
         console.debug("Found metaInfo:", metaInfo);
 
         // Generate keywords using provided strategies

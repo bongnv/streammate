@@ -1,10 +1,9 @@
-import { HttpClient } from "../common/http-client";
 import { EnrichedTorrent } from "../model/enriched-torrent";
 import { MediaInfo } from "../model/media-info";
 import { MovieTorrentProvider, EpisodeTorrentProvider } from "./types";
-import { REQUEST_TIMEOUT } from "../common/constants";
 import { parseMetadata } from "../service/torrent-parser";
 import { parseBytes } from "../common/utils";
+import { ScrapingAntClient } from "../client/scrapingant-client";
 
 interface TorrentioStream {
     infoHash: string;
@@ -42,10 +41,9 @@ function parseTorrentioItem({
 export class TorrentioProvider
     implements MovieTorrentProvider, EpisodeTorrentProvider
 {
-    private readonly torrentioClient: HttpClient = new HttpClient({
-        baseURL: "https://torrentio.strem.fun",
-        timeout: REQUEST_TIMEOUT,
-    });
+    private static readonly BASE_URL = "https://torrentio.strem.fun";
+
+    constructor(private readonly scrapingAntClient: ScrapingAntClient) {}
 
     public getName(): string {
         return "Torrentio";
@@ -54,9 +52,8 @@ export class TorrentioProvider
     public async fetchMovieTorrents(
         mediaInfo: MediaInfo,
     ): Promise<EnrichedTorrent[]> {
-        const response = await this.torrentioClient.get(
-            `/qualityfilter=threed,scr,cam/stream/movie/${mediaInfo.imdbCode}.json`,
-        );
+        const url = `${TorrentioProvider.BASE_URL}/qualityfilter=threed,scr,cam/stream/movie/${mediaInfo.imdbCode}.json`;
+        const response = await this.scrapingAntClient.get(url);
         const data = (await response.json()) as TorrentioResponse;
         const torrents = data.streams.map((item) =>
             parseTorrentioItem({
@@ -72,9 +69,8 @@ export class TorrentioProvider
     public async fetchEpisodeTorrents(
         mediaInfo: MediaInfo,
     ): Promise<EnrichedTorrent[]> {
-        const response = await this.torrentioClient.get(
-            `/qualityfilter=threed,scr,cam/stream/series/${mediaInfo.imdbCode}:${mediaInfo.season}:${mediaInfo.episode}.json`,
-        );
+        const url = `${TorrentioProvider.BASE_URL}/qualityfilter=threed,scr,cam/stream/series/${mediaInfo.imdbCode}:${mediaInfo.season}:${mediaInfo.episode}.json`;
+        const response = await this.scrapingAntClient.get(url);
         const data = (await response.json()) as TorrentioResponse;
         const torrents = data.streams.map((item) =>
             parseTorrentioItem({

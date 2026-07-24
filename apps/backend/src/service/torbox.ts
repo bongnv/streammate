@@ -26,11 +26,27 @@ import { IndexedTorrentRepository } from "./repository";
 import { compareTorrent } from "./torrent-filter";
 
 const MEDIA_CONTAINERS: string[] = ["mkv", "mk3d", "mp4", "m4v", "mov", "avi"];
-const EPISODE_PATTERNS: RegExp[] = [
-    /(?:\b|_)S(\d{2})E(\d{2})(?:\b|_)/i,
-    /\b(\d{1,2})[-x](\d{1,2})\b/i,
-    /\bSeason\s+(\d{1,2})\s+Episode\s+(\d{1,2})\b/i,
+
+// Patterns that yield both a season and an episode number (capture groups 1, 2).
+const SEASON_EPISODE_PATTERNS: RegExp[] = [
+    /(?:\b|_)S(\d{1,2})E(\d{1,3})(?:\b|_)/i,
+    /\b(\d{1,2})[-x](\d{1,3})\b/i,
+    /\bSeason\s+(\d{1,2})\s+Episode\s+(\d{1,3})\b/i,
 ];
+
+// Pattern that yields only an episode number (capture group 1). Requires an
+// explicit "E" prefix so it never matches stray digits such as years or codecs.
+const EPISODE_ONLY_PATTERN = /(?:\b|_)E(\d{1,3})(?:\b|_)/i;
+
+// Pattern that yields only a season number (capture group 1), used to derive the
+// season for files whose name carries just an episode tag (e.g. season packs
+// where "Sxx" lives in the parent folder).
+const SEASON_ONLY_PATTERN = /(?:\b|_)S(\d{1,2})(?:\b|_)/i;
+
+interface EpisodeMatch {
+    season: number;
+    episode: number;
+}
 
 type TorBoxTorrent = {
     id: number;
@@ -748,47 +764,73 @@ export class TorBoxService
         episode: number;
         season: number;
     }): CachedFile | undefined {
+        const mediaFiles = cachedFiles.filter((f) => this.isMediaFile(f.name));
+
+        // Tier 1: files carrying a recognisable season+episode (or bare episode
+        // with an explicit "E" prefix). This is an exact match on the episode
+        // number, so it can never confuse E02 with E20 or a stray year digit.
         let bestFile: CachedFile | undefined = undefined;
-        let isAmbiguous = true;
-        const ambiguousFiles = [];
-        for (const cachedFile of cachedFiles) {
-            if (!this.isMediaFile(cachedFile.name)) {
+        let anyFileHadEpisodeTag = false;
+        for (const cachedFile of mediaFiles) {
+            const match = this.getEpisodeMatch(cachedFile.name);
+            if (!match) {
                 continue;
             }
-
-            const matches = this.getEpisodeMatch(cachedFile.name);
-            if (matches) {
-                isAmbiguous = false;
-                if (
-                    parseInt(matches[1]) == season &&
-                    parseInt(matches[2]) == episode &&
-                    (!bestFile || bestFile.size < cachedFile.size)
-                ) {
-                    bestFile = cachedFile;
-                }
-            } else {
-                ambiguousFiles.push(cachedFile);
+            anyFileHadEpisodeTag = true;
+            if (
+                match.season == season &&
+                match.episode == episode &&
+                (!bestFile || bestFile.size < cachedFile.size)
+            ) {
+                bestFile = cachedFile;
             }
         }
 
-        if (isAmbiguous && !bestFile) {
-            const longEpisode = String(episode).padStart(2, "0");
-            const longSeason = String(season).padStart(2, "0");
-            const ambiguousRegexes = [
-                `(\\b|\\w+)(${season}|${longSeason})\\b.*(\\b|\\w+)(${longEpisode}|${episode})\\b`,
-                `\\b(${season}|${longSeason})${longEpisode}\\b`,
-                `\\bE?(${longEpisode}|${episode})\\b`,
-            ].map((str) => new RegExp(str, "i"));
+        if (bestFile) {
+            console.debug(
+                `[EpisodeSelect] Selected S${season}E${episode} via episode tag: "${bestFile.name}"`,
+            );
+            return bestFile;
+        }
 
-            for (const regex of ambiguousRegexes) {
-                bestFile = this.findBestMatchedEpisode(cachedFiles, regex);
-                if (bestFile) {
-                    return bestFile;
-                }
+        // If at least one file had a clear episode tag but none matched the
+        // requested episode, the pack simply does not contain it. Falling back
+        // to fuzzy matching here would pick an unrelated file, so stop.
+        if (anyFileHadEpisodeTag) {
+            console.debug(
+                `[EpisodeSelect] No file matched S${season}E${episode} (files were tagged, requested episode absent)`,
+            );
+            return undefined;
+        }
+
+        // Tier 2: fuzzy fallback for files with no recognisable episode tag,
+        // ordered strictly from most specific to least specific so a precise
+        // match always wins before a loose one is even attempted.
+        const longEpisode = String(episode).padStart(2, "0");
+        const longSeason = String(season).padStart(2, "0");
+        const fuzzyRegexes = [
+            // Compact combined form, e.g. "102" or "0102" for S01E02.
+            `\\b(${season}|${longSeason})${longEpisode}\\b`,
+            // Season number then episode number, both on word boundaries.
+            `\\b(${season}|${longSeason})\\b.*\\b(${longEpisode}|${episode})\\b`,
+            // Episode number alone on a word boundary (loosest, last resort).
+            `\\b(${longEpisode}|${episode})\\b`,
+        ].map((str) => new RegExp(str, "i"));
+
+        for (let i = 0; i < fuzzyRegexes.length; i++) {
+            const match = this.findBestMatchedEpisode(mediaFiles, fuzzyRegexes[i]);
+            if (match) {
+                console.debug(
+                    `[EpisodeSelect] Selected S${season}E${episode} via fuzzy regex #${i} (${fuzzyRegexes[i]}): "${match.name}"`,
+                );
+                return match;
             }
         }
 
-        return bestFile;
+        console.debug(
+            `[EpisodeSelect] No file matched for S${season}E${episode}`,
+        );
+        return undefined;
     }
 
     private findBestMatchedEpisode(
@@ -807,12 +849,30 @@ export class TorBoxService
         return bestFile;
     }
 
-    private getEpisodeMatch(filename: string): RegExpMatchArray | undefined {
-        for (const regex of EPISODE_PATTERNS) {
+    /**
+     * Extracts season and episode from a file name (which may include a parent
+     * folder). Recognises full "SxxExx" style tags as well as a bare episode
+     * tag ("Exx"), in which case the season is taken from any "Sxx" elsewhere in
+     * the path, defaulting to season 1.
+     */
+    private getEpisodeMatch(filename: string): EpisodeMatch | undefined {
+        for (const regex of SEASON_EPISODE_PATTERNS) {
             const matches = filename.match(regex);
             if (matches) {
-                return matches;
+                return {
+                    season: parseInt(matches[1], 10),
+                    episode: parseInt(matches[2], 10),
+                };
             }
+        }
+
+        const episodeOnly = filename.match(EPISODE_ONLY_PATTERN);
+        if (episodeOnly) {
+            const seasonMatch = filename.match(SEASON_ONLY_PATTERN);
+            return {
+                season: seasonMatch ? parseInt(seasonMatch[1], 10) : 1,
+                episode: parseInt(episodeOnly[1], 10),
+            };
         }
 
         return undefined;

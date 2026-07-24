@@ -31,6 +31,7 @@ import { TPBProvider } from "./provider/tpb";
 import { YTSProvider } from "./provider/yts";
 import { EztvProvider } from "./provider/eztv";
 import { TorznabProvider } from "./provider/torznab";
+import { MagnetzSearchProvider } from "./provider/magnetz";
 import { AdminService } from "./service/admin-service";
 import { parseMediaInfoRequest } from "./common/utils";
 import { connectToDatabase } from "./service/db-initialization";
@@ -81,6 +82,7 @@ const bitmagnet = new TorznabProvider({
 const searchProviders: TorrentSearchProvider[] = [
     new TPBSearch(tpbClient),
     bitmagnet,
+    new MagnetzSearchProvider(),
 ];
 const cacheProviders: TorrentCacheProvider[] = [torBoxService];
 const metaSearchProvider = new MetaSearchProvider(
@@ -89,7 +91,7 @@ const metaSearchProvider = new MetaSearchProvider(
     createDefaultKeywordStrategyConfig(),
 );
 const zileanProvider = new ZileanProvider();
-const torrentioProvider = new TorrentioProvider();
+const torrentioProvider = new TorrentioProvider(scrapingAntClient);
 const ytsProvider = new YTSProvider();
 const tpbProvider = new TPBProvider(tpbClient);
 const eztvProvider = new EztvProvider(scrapingAntClient);
