@@ -818,7 +818,10 @@ export class TorBoxService
         ].map((str) => new RegExp(str, "i"));
 
         for (let i = 0; i < fuzzyRegexes.length; i++) {
-            const match = this.findBestMatchedEpisode(mediaFiles, fuzzyRegexes[i]);
+            const match = this.findBestMatchedEpisode(
+                mediaFiles,
+                fuzzyRegexes[i],
+            );
             if (match) {
                 console.debug(
                     `[EpisodeSelect] Selected S${season}E${episode} via fuzzy regex #${i} (${fuzzyRegexes[i]}): "${match.name}"`,
