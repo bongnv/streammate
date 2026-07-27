@@ -103,6 +103,7 @@ const indexingContext = new IndexingContext(torrentRepository, imdbRepository);
 const movieStrategy = new MovieSearchStrategy(
     [
         stremThru,
+        bitmagnet,
         zileanProvider,
         torrentioProvider,
         ytsProvider,
@@ -113,17 +114,24 @@ const movieStrategy = new MovieSearchStrategy(
 );
 
 const completeSeriesStrategy = new CompleteSeriesSearchStrategy(
-    [stremThru, zileanProvider, eztvProvider, tpbProvider, metaSearchProvider],
+    [
+        stremThru,
+        bitmagnet,
+        zileanProvider,
+        eztvProvider,
+        tpbProvider,
+        metaSearchProvider,
+    ],
     indexingContext,
 );
 
 const seasonPackStrategy = new SeasonPackSearchStrategy(
-    [stremThru, metaSearchProvider],
+    [stremThru, bitmagnet, metaSearchProvider],
     indexingContext,
 );
 
 const episodeStrategy = new EpisodeSearchStrategy(
-    [stremThru, torrentioProvider, metaSearchProvider],
+    [stremThru, bitmagnet, torrentioProvider, metaSearchProvider],
     indexingContext,
 );
 
