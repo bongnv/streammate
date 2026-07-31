@@ -4,28 +4,22 @@ import { IndexService } from "./index-service";
 import { compareStream, filterTorrents, isMetadataOk } from "./torrent-filter";
 import { DebridService, GetStreamsResponse } from "./types";
 import { toGetStreamsResponse } from "./mapper";
-import { CatalogService } from "./catalog-service";
-import { MetaPreview } from "../model/catalog";
 
 const SUPPORTED_ID_PREFIXES = ["tt", "tmdb"];
 
 export class AddonService {
     private readonly indexService: IndexService;
     private readonly debridService: DebridService;
-    private readonly catalogService: CatalogService;
 
     constructor({
         indexService,
         debridService,
-        catalogService,
     }: {
         indexService: IndexService;
         debridService: DebridService;
-        catalogService: CatalogService;
     }) {
         this.indexService = indexService;
         this.debridService = debridService;
-        this.catalogService = catalogService;
     }
 
     public getManifest(): Manifest {
@@ -39,10 +33,9 @@ export class AddonService {
                 configurable: false,
                 configurationRequired: false,
             },
-            catalogs: this.catalogService.getAllCatalogs(),
+            catalogs: [],
             types: [ContentType.MOVIE, ContentType.SERIES],
             resources: [
-                "catalog",
                 {
                     name: "stream",
                     types: [ContentType.MOVIE, ContentType.SERIES],
@@ -84,13 +77,5 @@ export class AddonService {
         episode: number;
     }): Promise<string> {
         return this.debridService.buildDownloadLink({ hash, season, episode });
-    }
-
-    public async getCatalog(
-        type: ContentType,
-        catalogId: string,
-        skip: number,
-    ): Promise<MetaPreview[]> {
-        return this.catalogService.getCatalog(type, catalogId, skip);
     }
 }

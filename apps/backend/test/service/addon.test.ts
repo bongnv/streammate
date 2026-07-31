@@ -5,13 +5,11 @@ import { mockEnrichedTorrent, mockMediaInfo } from "./test-utils";
 import { EnrichedTorrent } from "../../src/model/enriched-torrent";
 import { StreamInfo } from "../../src/model/stream";
 import { ContentType } from "../../src/model/media-info";
-import { CatalogService } from "../../src/service/catalog-service";
 import { MAX_STREAM_RESULTS } from "../../src/common/constants";
 
 describe("AddonService", () => {
     let mockIndexService: jest.Mocked<IndexService>;
     let mockDebridService: jest.Mocked<DebridService>;
-    let mockCatalogService: jest.Mocked<CatalogService>;
     let addonService: AddonService;
 
     const createMockStreamInfo = (torrent: EnrichedTorrent): StreamInfo => ({
@@ -34,20 +32,14 @@ describe("AddonService", () => {
             buildDownloadLink: jest.fn(),
         };
 
-        mockCatalogService = {
-            getAllCatalogs: jest.fn().mockReturnValue([]),
-            getCatalog: jest.fn(),
-        } as unknown as jest.Mocked<CatalogService>;
-
         addonService = new AddonService({
             indexService: mockIndexService,
             debridService: mockDebridService,
-            catalogService: mockCatalogService,
         });
     });
 
     describe("getManifest", () => {
-        test("should return valid manifest with correct types and resources", () => {
+        test("should return valid manifest with stream only resources", () => {
             const manifest = addonService.getManifest();
 
             expect(manifest.id).toBe("stremio.addon.streammate");
@@ -57,15 +49,14 @@ describe("AddonService", () => {
                 ContentType.SERIES,
             ]);
             expect(manifest.resources).toEqual([
-                "catalog",
                 {
                     name: "stream",
                     types: [ContentType.MOVIE, ContentType.SERIES],
                     idPrefixes: ["tt", "tmdb"],
                 },
             ]);
+            expect(manifest.catalogs).toEqual([]);
             expect(manifest.idPrefixes).toEqual(["tt", "tmdb"]);
-            expect(mockCatalogService.getAllCatalogs).toHaveBeenCalled();
         });
     });
 
@@ -98,48 +89,19 @@ describe("AddonService", () => {
                 mediaInfo,
             );
             expect(mockDebridService.buildStreams).toHaveBeenCalledWith(
-                expect.arrayContaining([
-                    expect.objectContaining({ hash: "torrent1" }),
-                ]),
-            );
-            expect(result.streams.length).toBe(1);
-        });
-
-        test("should cache when data is fresh AND has results", async () => {
-            const mediaInfo = mockMediaInfo();
-            const candidates = [
-                mockEnrichedTorrent({
-                    hash: "test",
-                    name: "Movie 2023",
-                    size: 5 * (1 << 30),
-                    seeds: 10,
-                }),
-            ];
-
-            mockIndexService.getCandidates.mockResolvedValue({
                 candidates,
-                isDataFresh: true,
-            });
-            mockDebridService.buildStreams.mockResolvedValue(
-                candidates.map(createMockStreamInfo),
             );
-
-            const result = await addonService.getStreams(
-                "http://localhost",
-                mediaInfo,
-            );
-
-            expect(result.shouldCache).toBe(true);
+            expect(result.streams).toHaveLength(1);
         });
 
-        test("should not cache when data is not fresh", async () => {
+        test("should not cache when data is stale", async () => {
             const mediaInfo = mockMediaInfo();
             const candidates = [
                 mockEnrichedTorrent({
-                    hash: "test",
-                    name: "Movie 2023",
+                    hash: "torrent1",
+                    name: "Movie 2023 1080p",
                     size: 5 * (1 << 30),
-                    seeds: 10,
+                    seeds: 20,
                 }),
             ];
 
@@ -159,7 +121,34 @@ describe("AddonService", () => {
             expect(result.shouldCache).toBe(false);
         });
 
-        test("should not cache when no results", async () => {
+        test("should cache when data is fresh and streams exist", async () => {
+            const mediaInfo = mockMediaInfo();
+            const candidates = [
+                mockEnrichedTorrent({
+                    hash: "torrent1",
+                    name: "Movie 2023 1080p",
+                    size: 5 * (1 << 30),
+                    seeds: 20,
+                }),
+            ];
+
+            mockIndexService.getCandidates.mockResolvedValue({
+                candidates,
+                isDataFresh: true,
+            });
+            mockDebridService.buildStreams.mockResolvedValue(
+                candidates.map(createMockStreamInfo),
+            );
+
+            const result = await addonService.getStreams(
+                "http://localhost",
+                mediaInfo,
+            );
+
+            expect(result.shouldCache).toBe(true);
+        });
+
+        test("should not cache when streams are empty even if data is fresh", async () => {
             const mediaInfo = mockMediaInfo();
 
             mockIndexService.getCandidates.mockResolvedValue({

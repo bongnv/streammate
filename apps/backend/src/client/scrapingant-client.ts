@@ -25,16 +25,10 @@ import { PromiseQueue } from "../common/promise-queue";
 export class ScrapingAntClient {
     private readonly httpClient: HttpClient;
     private readonly queue: PromiseQueue<Response>;
-    private readonly apiKey: string;
+    private readonly apiKey?: string;
 
-    constructor(apiKey: string) {
-        if (!apiKey) {
-            throw new Error(
-                "SCRAPINGANT_API_KEY is required for ScrapingAntClient. Please set the environment variable.",
-            );
-        }
-
-        this.apiKey = apiKey;
+    constructor(apiKey?: string) {
+        this.apiKey = apiKey?.trim() || undefined;
 
         // Create queue with concurrency of 1
         this.queue = new PromiseQueue<Response>();
@@ -51,6 +45,12 @@ export class ScrapingAntClient {
      * @param config Optional request config
      */
     public async get(targetUrl: string, config?: unknown): Promise<Response> {
+        if (!this.apiKey) {
+            throw new Error(
+                "SCRAPINGANT_API_KEY is required to use ScrapingAnt-backed providers.",
+            );
+        }
+
         return this.queue.push(async () => {
             return await this.httpClient.get(
                 `/general?url=${encodeURIComponent(targetUrl)}&x-api-key=${this.apiKey}&browser=false`,

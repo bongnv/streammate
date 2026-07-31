@@ -1,0 +1,36 @@
+# Version control
+.git
+.gitignore
+
+# Local data and secrets
+.env
+.env.*
+!.env.example
+.data/
+
+# Build artifacts (rebuilt inside Docker)
+apps/backend/dist/
+apps/frontend/dist/
+apps/frontend/.vite/
+
+# Node modules (reinstalled inside Docker)
+node_modules/
+apps/*/node_modules/
+
+# Dev and test files
+apps/backend/test/
+apps/frontend/src/**/*.test.*
+apps/frontend/src/**/*.spec.*
+
+# Editor and OS files
+.DS_Store
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# CI and docs
+.github/
+.rovodev/
+README.md
+SOURCES.md

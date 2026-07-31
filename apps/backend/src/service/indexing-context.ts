@@ -1,7 +1,11 @@
 import { IndexedTorrent } from "../model/indexed-torrent";
 import { EnrichedTorrent, Torrent } from "../model/enriched-torrent";
 import { MediaInfo } from "../model/media-info";
-import { IndexedTorrentRepository, IndexedImdbRepository } from "./repository";
+import {
+    ITorrentRepository,
+    IImdbRepository,
+    TorrentUpsertOperation,
+} from "./repository/types";
 import { parseMetadata } from "./torrent-parser";
 import { KeyedPromiseQueue } from "../common/promise-queue";
 import {
@@ -9,23 +13,6 @@ import {
     EPISODE_INDEX_FRESH_DURATION,
     TORRENT_FRESH_DURATION,
 } from "../common/constants";
-
-type UpsertTorrentOperation = {
-    updateOne: {
-        filter: { _id: string };
-        update: {
-            $set: {
-                seeders: number;
-                updatedAt: Date;
-                lastCachedAt?: Date;
-            };
-            $setOnInsert: { size: number; name: string; imdbId: number };
-        };
-        upsert: true;
-    };
-};
-
-type IndexTorrentOperation = UpsertTorrentOperation;
 
 /**
  * Helper class that provides caching and indexing operations for strategies.
@@ -38,8 +25,8 @@ export class IndexingContext {
     >;
 
     constructor(
-        private readonly torrentRepository: IndexedTorrentRepository,
-        private readonly imdbRepository: IndexedImdbRepository,
+        private readonly torrentRepository: ITorrentRepository,
+        private readonly imdbRepository: IImdbRepository,
     ) {
         this.indexingQueue = new KeyedPromiseQueue<string, EnrichedTorrent[]>();
     }
@@ -183,7 +170,7 @@ export class IndexingContext {
             existingTorrents.map((torrent) => [torrent._id, torrent]),
         );
 
-        const operations = [
+        const operations: TorrentUpsertOperation[] = [
             ...this.updateOutDatedTorrents(torrents, indexedTorrentsByHash),
             ...this.upsertTorrents(newTorrents, existingTorrentsByHash),
         ];
@@ -194,39 +181,32 @@ export class IndexingContext {
     private upsertTorrents(
         torrents: EnrichedTorrent[],
         existingTorrentsByHash: Map<string, IndexedTorrent>,
-    ): IndexTorrentOperation[] {
+    ): TorrentUpsertOperation[] {
         const now = new Date();
-        const upsertOperations: UpsertTorrentOperation[] = torrents
+        const ops = torrents
             .filter((torrent) => !existingTorrentsByHash.has(torrent.hash))
             .map((torrent) => ({
-                updateOne: {
-                    filter: { _id: torrent.hash },
-                    update: {
-                        $set: this.buildMutableTorrentFields(torrent, now),
-                        $setOnInsert: {
-                            size: torrent.size,
-                            imdbId: torrent.mediaInfo.imdbId,
-                            name: torrent.name,
-                        },
-                    },
-                    upsert: true,
+                hash: torrent.hash,
+                mutableFields: this.buildMutableTorrentFields(torrent, now),
+                insertFields: {
+                    size: torrent.size,
+                    imdbId: torrent.mediaInfo.imdbId,
+                    name: torrent.name,
                 },
             }));
-        upsertOperations.forEach((operation) =>
-            console.debug(`Upserting ${operation.updateOne.filter._id}`),
-        );
-        return upsertOperations;
+        ops.forEach((op) => console.debug(`Upserting ${op.hash}`));
+        return ops;
     }
 
     private updateOutDatedTorrents(
         torrents: EnrichedTorrent[],
         indexedTorrentsByHash: Map<string, IndexedTorrent>,
-    ): IndexTorrentOperation[] {
+    ): TorrentUpsertOperation[] {
         const outDatedCutOff = new Date(
             new Date().getTime() - TORRENT_FRESH_DURATION,
         );
         const now = new Date();
-        const outDatedTorrents: UpsertTorrentOperation[] = torrents
+        const ops = torrents
             .filter((torrent) => {
                 const indexedTorrent = indexedTorrentsByHash.get(torrent.hash);
                 if (!indexedTorrent) {
@@ -250,23 +230,16 @@ export class IndexingContext {
                 );
             })
             .map((torrent) => ({
-                updateOne: {
-                    filter: { _id: torrent.hash },
-                    update: {
-                        $set: this.buildMutableTorrentFields(torrent, now),
-                        $setOnInsert: {
-                            size: torrent.size,
-                            name: torrent.name,
-                            imdbId: torrent.mediaInfo.imdbId,
-                        },
-                    },
-                    upsert: true,
+                hash: torrent.hash,
+                mutableFields: this.buildMutableTorrentFields(torrent, now),
+                insertFields: {
+                    size: torrent.size,
+                    name: torrent.name,
+                    imdbId: torrent.mediaInfo.imdbId,
                 },
             }));
-        outDatedTorrents.forEach((operation) =>
-            console.debug(`Updated outdated ${operation.updateOne.filter._id}`),
-        );
-        return outDatedTorrents;
+        ops.forEach((op) => console.debug(`Updated outdated ${op.hash}`));
+        return ops;
     }
 
     private buildMutableTorrentFields(

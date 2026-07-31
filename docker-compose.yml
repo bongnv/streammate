@@ -1,26 +1,47 @@
-version: "3.8"
-
 services:
+  # Backend service (stream-only Stremio addon)
+  # Requires DB_CONN_STRING in .env or as an environment variable.
+  #
+  # SQLite example (default for local use):
+  #   DB_CONN_STRING=sqlite:/data/streammate.db
+  #
+  # MongoDB example (use the mongo profile below):
+  #   DB_CONN_STRING=mongodb://mongoadmin:mongoadmin@mongo:27017/streammate?authSource=admin
+  backend:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3001}:3001"
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      DB_CONN_STRING: ${DB_CONN_STRING:?DB_CONN_STRING is required. Set it in .env (e.g. sqlite:/data/streammate.db)}
+      SECRET_KEYS: ${SECRET_KEYS:?SECRET_KEYS is required. Set one or more comma-separated keys in .env}
+      TORBOX_API_TOKEN: ${TORBOX_API_TOKEN:-}
+      SCRAPINGANT_API_KEY: ${SCRAPINGANT_API_KEY:-}
+      TMDB_API_KEY: ${TMDB_API_KEY:-}
+      ADMIN_FRONTEND_ORIGINS: ${ADMIN_FRONTEND_ORIGINS:-}
+    volumes:
+      # Mount a local directory for SQLite database persistence.
+      # Ignored when using MongoDB.
+      - ./.data/:/data/
+    profiles:
+      - ""
+      - mongo
+
+  # Optional MongoDB service. Start with: docker compose --profile mongo up
   mongo:
-    image: mongo
-    restart: always
+    image: mongo:7
+    restart: unless-stopped
     container_name: mongo
     ports:
-      - 27017:27017
+      - "27017:27017"
     environment:
       MONGO_INITDB_ROOT_USERNAME: mongoadmin
       MONGO_INITDB_ROOT_PASSWORD: mongoadmin
-      MONGO_INITDB_DATABASE: indexedTorrent
+      MONGO_INITDB_DATABASE: streammate
     volumes:
-      - ./.data/:/data/db/
+      - ./.data/mongo/:/data/db/
       - ./scripts/mongo-init.js:/docker-entrypoint-initdb.d/mongo-init.js:ro
-  mongo-express:
-    image: mongo-express
-    restart: always
-    ports:
-      - 8081:8081
-    environment:
-      ME_CONFIG_MONGODB_ADMINUSERNAME: mongoadmin
-      ME_CONFIG_MONGODB_ADMINPASSWORD: mongoadmin
-      ME_CONFIG_MONGODB_URL: mongodb://mongoadmin:mongoadmin@mongo:27017/
-      ME_CONFIG_BASICAUTH: false
+    profiles:
+      - mongo

@@ -1,11 +1,11 @@
 import { Collection, Db } from "mongodb";
 import { IndexedImdb } from "../../model/indexed-imdb";
+import { IImdbRepository } from "./types";
 
 /**
- * Repository for managing indexed IMDB metadata
- * Handles its own initialization with database connection
+ * MongoDB implementation of IImdbRepository.
  */
-export class IndexedImdbRepository {
+export class IndexedImdbRepository implements IImdbRepository {
     private collectionPromise: Promise<Collection<IndexedImdb>>;
 
     constructor(dbPromise: Promise<Db>) {

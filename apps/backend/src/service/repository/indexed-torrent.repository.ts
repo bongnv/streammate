@@ -1,5 +1,6 @@
-import { Collection, AnyBulkWriteOperation, Db } from "mongodb";
+import { Collection, Db } from "mongodb";
 import { IndexedTorrent } from "../../model/indexed-torrent";
+import { ITorrentRepository, TorrentUpsertOperation } from "./types";
 
 const BULK_WRITE_BATCH_SIZE = 100;
 const BULK_WRITE_MAX_ATTEMPTS = 3;
@@ -7,10 +8,9 @@ const BULK_WRITE_INITIAL_RETRY_DELAY_MS = 500;
 const BULK_WRITE_BACKOFF_FACTOR = 2;
 
 /**
- * Repository for managing indexed torrent data
- * Handles its own initialization with database connection
+ * MongoDB implementation of ITorrentRepository.
  */
-export class IndexedTorrentRepository {
+export class IndexedTorrentRepository implements ITorrentRepository {
     private collectionPromise: Promise<Collection<IndexedTorrent>>;
 
     constructor(dbPromise: Promise<Db>) {
@@ -63,9 +63,7 @@ export class IndexedTorrentRepository {
         };
         await collection.updateOne(
             { _id: torrent._id },
-            {
-                $set,
-            },
+            { $set },
             { upsert: true },
         );
     }
@@ -91,40 +89,51 @@ export class IndexedTorrentRepository {
         );
     }
 
-    async bulkWrite(
-        operations: AnyBulkWriteOperation<IndexedTorrent>[],
-    ): Promise<void> {
+    async bulkWrite(operations: TorrentUpsertOperation[]): Promise<void> {
         console.debug(
             `Repository: Executing ${operations.length} bulk operations`,
         );
-        if (operations.length > 0) {
-            const collection = await this.getCollection();
-            for (
-                let startIndex = 0;
-                startIndex < operations.length;
-                startIndex += BULK_WRITE_BATCH_SIZE
-            ) {
-                const batch = operations.slice(
-                    startIndex,
-                    startIndex + BULK_WRITE_BATCH_SIZE,
-                );
-                console.debug(
-                    `Repository: Executing bulk batch ${startIndex + 1}-${startIndex + batch.length} of ${operations.length}`,
-                );
-                await this.bulkWriteBatchWithRetry(collection, batch);
-            }
+        if (operations.length === 0) {
+            return;
+        }
+
+        const collection = await this.getCollection();
+        for (
+            let startIndex = 0;
+            startIndex < operations.length;
+            startIndex += BULK_WRITE_BATCH_SIZE
+        ) {
+            const batch = operations.slice(
+                startIndex,
+                startIndex + BULK_WRITE_BATCH_SIZE,
+            );
+            console.debug(
+                `Repository: Executing bulk batch ${startIndex + 1}-${startIndex + batch.length} of ${operations.length}`,
+            );
+            await this.bulkWriteBatchWithRetry(collection, batch);
         }
     }
 
     private async bulkWriteBatchWithRetry(
         collection: Collection<IndexedTorrent>,
-        batch: AnyBulkWriteOperation<IndexedTorrent>[],
+        batch: TorrentUpsertOperation[],
     ): Promise<void> {
+        const mongoOps = batch.map((op) => ({
+            updateOne: {
+                filter: { _id: op.hash },
+                update: {
+                    $set: op.mutableFields,
+                    $setOnInsert: op.insertFields,
+                },
+                upsert: true,
+            },
+        }));
+
         let retryDelayMs = BULK_WRITE_INITIAL_RETRY_DELAY_MS;
 
         for (let attempt = 1; attempt <= BULK_WRITE_MAX_ATTEMPTS; attempt++) {
             try {
-                await collection.bulkWrite(batch);
+                await collection.bulkWrite(mongoOps);
                 return;
             } catch (error) {
                 if (attempt === BULK_WRITE_MAX_ATTEMPTS) {

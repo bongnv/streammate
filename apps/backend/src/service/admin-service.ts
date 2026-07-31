@@ -3,7 +3,7 @@ import { ARCHIVED_IMDB_ID } from "../common/constants";
 import { parseImdbId } from "../common/utils";
 import { IndexedTorrent } from "../model/indexed-torrent";
 import { CacheTorrentResult, DebridCacheService } from "./types";
-import { IndexedTorrentRepository } from "./repository";
+import { ITorrentRepository } from "./repository";
 
 export type TorrentDto = {
     hash: string;
@@ -17,10 +17,10 @@ export type TorrentDto = {
 };
 
 export class AdminService {
-    private readonly torrentRepository: IndexedTorrentRepository;
+    private readonly torrentRepository: ITorrentRepository;
 
     constructor(
-        torrentRepository: IndexedTorrentRepository,
+        torrentRepository: ITorrentRepository,
         private readonly debridCacheService?: DebridCacheService,
     ) {
         this.torrentRepository = torrentRepository;

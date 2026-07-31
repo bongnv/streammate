@@ -100,3 +100,22 @@ test("throws when TMDB has no IMDb external ID", async () => {
         }) as AppError,
     );
 });
+
+test("propagates TMDB lookup failures for tmdb requests", async () => {
+    mockTMDBClient.getMovieExternalIds.mockRejectedValue(
+        new Error("Missing TMDB API key"),
+    );
+
+    const resolver = new MediaInfoResolver(mockTMDBClient);
+
+    await expect(
+        resolver.resolve({
+            source: "tmdb",
+            contentType: ContentType.MOVIE,
+            tmdbId: 603,
+            season: "0",
+            episode: "0",
+            originalId: "tmdb:603",
+        }),
+    ).rejects.toThrow("Missing TMDB API key");
+});

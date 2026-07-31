@@ -1,7 +1,7 @@
 import { AppError } from "../../src/common/error";
 import { IndexedTorrent } from "../../src/model/indexed-torrent";
 import { AdminService } from "../../src/service/admin-service";
-import { IndexedTorrentRepository } from "../../src/service/repository";
+import { ITorrentRepository } from "../../src/service/repository";
 import {
     CacheTorrentResult,
     DebridCacheService,
@@ -27,7 +27,7 @@ function mockIndexedTorrent(
 }
 
 describe("AdminService", () => {
-    let torrentRepository: jest.Mocked<IndexedTorrentRepository>;
+    let torrentRepository: jest.Mocked<ITorrentRepository>;
     let adminService: AdminService;
 
     beforeEach(() => {
@@ -35,7 +35,7 @@ describe("AdminService", () => {
             findByHash: jest.fn(),
             findByImdbId: jest.fn(),
             upsert: jest.fn(),
-        } as unknown as jest.Mocked<IndexedTorrentRepository>;
+        } as unknown as jest.Mocked<ITorrentRepository>;
         adminService = new AdminService(torrentRepository);
     });
 

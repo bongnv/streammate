@@ -38,6 +38,8 @@ export default {
     externalsType: "commonjs",
     externalsPresets: { node: true },
     externals: {
+        // Native module: must be loaded from node_modules at runtime
+        "better-sqlite3": "commonjs better-sqlite3",
         // MongoDB optional dependencies
         kerberos: "commonjs kerberos",
         "@mongodb-js/zstd": "commonjs @mongodb-js/zstd",

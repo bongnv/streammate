@@ -34,39 +34,27 @@ import { TorznabProvider } from "./provider/torznab";
 import { MagnetzSearchProvider } from "./provider/magnetz";
 import { AdminService } from "./service/admin-service";
 import { parseMediaInfoRequest } from "./common/utils";
-import { connectToDatabase } from "./service/db-initialization";
-import {
-    IndexedImdbRepository,
-    IndexedTorrentRepository,
-} from "./service/repository";
+import { bootstrapStorage } from "./service/db-initialization";
+import { STREAM_ROUTE } from "./api/addon-routes";
+import { MediaInfoResolver } from "./service/media-info-resolver";
+import { TMDBClient } from "./client/tmdb-client";
 import { TPBClient } from "./client/tpb-client";
 import { ScrapingAntClient } from "./client/scrapingant-client";
-import { TMDBClient } from "./client/tmdb-client";
-import { TMDBCatalogProvider } from "./provider/tmdb-catalog";
-import { CatalogService } from "./service/catalog-service";
-import {
-    CATALOG_EXTRA_ROUTE,
-    CATALOG_ROUTE,
-    getCatalogRouteArgs,
-    STREAM_ROUTE,
-} from "./api/addon-routes";
-import { MediaInfoResolver } from "./service/media-info-resolver";
 
 const app = new Hono();
 
 // Create shared ScrapingAnt client with rate limiting
 const scrapingAntClient = new ScrapingAntClient(
-    process.env.SCRAPINGANT_API_KEY || "",
+    process.env.SCRAPINGANT_API_KEY,
 );
 const tpbClient = new TPBClient(scrapingAntClient);
 const tmdbClient = new TMDBClient(process.env.TMDB_API_KEY || "");
-// Initialize database and repositories first
-const dbPromise = connectToDatabase(
-    process.env.DB_CONN_STRING || "",
-    process.env.DB_NAME || "",
+
+// Initialize storage from required DB_CONN_STRING
+const { torrentRepository, imdbRepository } = bootstrapStorage(
+    process.env.DB_CONN_STRING,
 );
-const torrentRepository = new IndexedTorrentRepository(dbPromise);
-const imdbRepository = new IndexedImdbRepository(dbPromise);
+
 const torBoxService = new TorBoxService(
     process.env.TORBOX_API_TOKEN || "",
     torrentRepository,
@@ -96,10 +84,9 @@ const ytsProvider = new YTSProvider();
 const tpbProvider = new TPBProvider(tpbClient);
 const eztvProvider = new EztvProvider(scrapingAntClient);
 
-// Create IndexingContext that will be shared by all strategies
+// Create IndexingContext shared by all strategies
 const indexingContext = new IndexingContext(torrentRepository, imdbRepository);
 
-// Initialize search strategies with providers and indexing context
 const movieStrategy = new MovieSearchStrategy(
     [
         stremThru,
@@ -135,36 +122,33 @@ const episodeStrategy = new EpisodeSearchStrategy(
     indexingContext,
 );
 
-// Initialize services in dependency order
 const indexService = new IndexService({
     movieStrategy,
     completeSeriesStrategy,
     seasonPackStrategy,
     episodeStrategy,
 });
-const tmdbCatalogProvider = new TMDBCatalogProvider(tmdbClient);
-const catalogService = new CatalogService(tmdbCatalogProvider);
+
 const mediaInfoResolver = new MediaInfoResolver(tmdbClient);
+
 const addonService = new AddonService({
     indexService,
     debridService: torBoxService,
-    catalogService,
 });
+
 const adminService = new AdminService(torrentRepository, torBoxService);
 const authService = new AuthService(process.env.NODE_ENV == "development");
 const appBaseUrl = process.env.WEBSITE_HOSTNAME
     ? `https://${process.env.WEBSITE_HOSTNAME}`
     : `http://localhost:${process.env.PORT}`;
+
 const CACHE_CONTROL_HEADER = "Cache-Control";
 
 app.use("/api/*", createApiCorsMiddleware());
 app.use("/api/*", authService.apiAuthenticator());
 app.route("/api/torrents", createTorrentApi(adminService));
 
-app.use("/:secretKey/manifest.json", createAddonCorsMiddleware());
-app.use("/:secretKey/catalog/*", createAddonCorsMiddleware());
-app.use("/:secretKey/stream/*", createAddonCorsMiddleware());
-app.use("/:secretKey/download/*", createAddonCorsMiddleware());
+app.use("/:secretKey/*", createAddonCorsMiddleware());
 
 app.get(
     "/:secretKey/manifest.json",
@@ -172,37 +156,6 @@ app.get(
     async (ctx: Context) => {
         return ctx.json(addonService.getManifest());
     },
-);
-
-const handleCatalogRequest = async (ctx: Context) => {
-    const { contentType, catalogId, catalogIdFile, extraArgsFile } =
-        ctx.req.param();
-    const catalogArgs = getCatalogRouteArgs({
-        catalogId,
-        catalogIdFile,
-        extraArgsFile,
-        querySkip: ctx.req.query("skip"),
-    });
-
-    const metas = await addonService.getCatalog(
-        contentType as ContentType,
-        catalogArgs.catalogId,
-        catalogArgs.skip,
-    );
-
-    ctx.header(CACHE_CONTROL_HEADER, "public, max-age=21600"); // 6 hours
-    return ctx.json({ metas });
-};
-
-app.get(
-    CATALOG_ROUTE,
-    authService.secretKeyAuthenticator(),
-    handleCatalogRequest,
-);
-app.get(
-    CATALOG_EXTRA_ROUTE,
-    authService.secretKeyAuthenticator(),
-    handleCatalogRequest,
 );
 
 app.get(STREAM_ROUTE, authService.secretKeyAuthenticator(), async (ctx) => {

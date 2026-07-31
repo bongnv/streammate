@@ -1,7 +1,6 @@
 import { AppError } from "../common/error";
 import { Context, MiddlewareHandler, Next } from "hono";
 
-const X_PRINCIPAL_HEADER = "x-ms-client-principal-name";
 const BEARER_PREFIX = "Bearer ";
 
 export class AuthService {
@@ -20,6 +19,11 @@ export class AuthService {
 
     public secretKeyAuthenticator(): MiddlewareHandler {
         return async (ctx: Context, next: Next): Promise<void | Response> => {
+            if (this.skipAuthentication) {
+                await next();
+                return;
+            }
+
             const secretKey = ctx.req.param("secretKey");
             if (!secretKey || !this.secretKeys.has(secretKey)) {
                 throw new AppError(403, "Invalid secret key");
@@ -49,28 +53,5 @@ export class AuthService {
 
             await next();
         };
-    }
-
-    public authenticator(): MiddlewareHandler {
-        return this.skipAuthentication
-            ? async (ctx: Context, next: Next): Promise<void> => {
-                  await next();
-              }
-            : async (ctx: Context, next: Next): Promise<void | Response> => {
-                  if (
-                      !ctx.req.header(X_PRINCIPAL_HEADER) &&
-                      !this.skipAuthentication
-                  ) {
-                      return ctx.redirect(
-                          `/.auth/login/aad?post_login_redirect_uri=${ctx.req.path}`,
-                      );
-                  }
-
-                  console.info(
-                      `Request is authenticated with`,
-                      ctx.req.header(X_PRINCIPAL_HEADER),
-                  );
-                  await next();
-              };
     }
 }

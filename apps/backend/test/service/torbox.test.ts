@@ -1,5 +1,5 @@
 import { TorBoxService } from "../../src/service/torbox";
-import { IndexedTorrentRepository } from "../../src/service/repository";
+import { ITorrentRepository } from "../../src/service/repository";
 import { mockEnrichedTorrent } from "./test-utils";
 import {
     CACHE_CHECK_BATCH_SIZE,
@@ -111,7 +111,7 @@ describe("TorBoxService", () => {
     test("marks cache hits after checking torrents", async () => {
         const torrentRepository = {
             markLastCachedAt: jest.fn().mockResolvedValue(undefined),
-        } as unknown as IndexedTorrentRepository;
+        } as unknown as ITorrentRepository;
         const service = new TorBoxService("token", torrentRepository);
         const recentTorrent = mockEnrichedTorrent({
             hash: "recent",

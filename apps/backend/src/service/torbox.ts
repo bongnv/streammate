@@ -22,7 +22,7 @@ import { CacheTorrentResult, DebridCacheService, DebridService } from "./types";
 import { TorrentDownloadingError } from "../common/error";
 import { TorrentCacheProvider } from "../provider/types";
 import { MediaInfo } from "../model/media-info";
-import { IndexedTorrentRepository } from "./repository";
+import { ITorrentRepository } from "./repository";
 import { compareTorrent } from "./torrent-filter";
 
 const MEDIA_CONTAINERS: string[] = ["mkv", "mk3d", "mp4", "m4v", "mov", "avi"];
@@ -91,7 +91,7 @@ export class TorBoxService
 
     constructor(
         apiToken: string,
-        private readonly torrentRepository?: IndexedTorrentRepository,
+        private readonly torrentRepository?: ITorrentRepository,
     ) {
         this.apiToken = apiToken;
         this.torBoxClient = new HttpClient({
