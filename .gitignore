@@ -129,6 +129,6 @@ dist
 .yarn/install-state.gz
 .pnp.*
 .data
-
+.rovodev/*
+graphify-out/*
 .idea/*
-
