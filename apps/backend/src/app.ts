@@ -144,6 +144,8 @@ const appBaseUrl = process.env.WEBSITE_HOSTNAME
 
 const CACHE_CONTROL_HEADER = "Cache-Control";
 
+app.get("/health", (ctx: Context) => ctx.json({ status: "ok" }));
+
 app.use("/api/*", createApiCorsMiddleware());
 app.use("/api/*", authService.apiAuthenticator());
 app.route("/api/torrents", createTorrentApi(adminService));

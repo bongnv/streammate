@@ -18,6 +18,12 @@ services:
       SCRAPINGANT_API_KEY: ${SCRAPINGANT_API_KEY:-}
       TMDB_API_KEY: ${TMDB_API_KEY:-}
       ADMIN_FRONTEND_ORIGINS: ${ADMIN_FRONTEND_ORIGINS:-}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3001/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     volumes:
       # Mount a local directory for SQLite database persistence.
       - ./.data/:/data/
