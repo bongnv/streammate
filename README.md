@@ -146,6 +146,7 @@ The GitHub Actions workflow in `.github/workflows/ci.yml`:
 - **Pull requests**: runs backend tests and build, frontend lint/tests/build, and a Docker image build (not pushed)
 - **Pushes to `main`**: same checks, then builds and pushes the image to GitHub Container Registry (`ghcr.io`)
 - **Version tags** (`v*`): same as main, with semantic version tags applied to the image
+- Docker images are published for both `linux/amd64` and `linux/arm64` so the same tag works on x86 and ARM VPS hosts
 
 The image is published to `ghcr.io/OWNER/streammate`. No additional secrets are required beyond the automatic `GITHUB_TOKEN`.
 
