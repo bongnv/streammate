@@ -33,14 +33,7 @@ COPY --from=builder /app/apps/backend/dist/ ./apps/backend/dist/
 COPY package.json ./
 COPY apps/backend/package.json ./apps/backend/
 
-# Create a non-root user and own the data directory before switching users.
-# This ensures the SQLite file can be created when a host volume is mounted.
-RUN addgroup -S streammate && adduser -S streammate -G streammate \
-    && mkdir -p /data && chown streammate:streammate /data
-
 VOLUME ["/data"]
-
-USER streammate
 
 EXPOSE 3001
 
