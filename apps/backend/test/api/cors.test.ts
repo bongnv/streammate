@@ -55,7 +55,7 @@ describe("API CORS", () => {
         );
     });
 
-    test("does not fall back to runtime origins", async () => {
+    test("reads allowed origins from ADMIN_FRONTEND_ORIGINS at runtime", async () => {
         process.env.ADMIN_FRONTEND_ORIGINS = "https://runtime.example.com";
         const app = createTestApp(undefined, "");
 
@@ -67,7 +67,9 @@ describe("API CORS", () => {
         });
 
         expect(response.status).toBe(200);
-        expect(response.headers.get("Access-Control-Allow-Origin")).toBeNull();
+        expect(response.headers.get("Access-Control-Allow-Origin")).toBe(
+            "https://runtime.example.com",
+        );
     });
 
     test("includes configured Cloudflare frontend origins", async () => {
