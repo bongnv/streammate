@@ -1,5 +1,8 @@
-import { HttpClient } from "../common/http-client";
-import { SCRAPPING_ANT_REQUEST_TIMEOUT } from "../common/constants";
+import { HttpClient, RequestOptions } from "../common/http-client";
+import {
+    SCRAPINGANT_SCRAPE_TIMEOUT_SECONDS,
+    SCRAPPING_ANT_REQUEST_TIMEOUT,
+} from "../common/constants";
 import { PromiseQueue } from "../common/promise-queue";
 
 /**
@@ -45,17 +48,26 @@ export class ScrapingAntClient {
      * @param config Optional request config
      */
     public async get(targetUrl: string, config?: unknown): Promise<Response> {
-        if (!this.apiKey) {
+        const apiKey = this.apiKey;
+        if (!apiKey) {
             throw new Error(
                 "SCRAPINGANT_API_KEY is required to use ScrapingAnt-backed providers.",
             );
         }
 
         return this.queue.push(async () => {
-            return await this.httpClient.get(
-                `/general?url=${encodeURIComponent(targetUrl)}&x-api-key=${this.apiKey}&browser=false`,
-                config as Record<string, unknown>,
-            );
+            const requestConfig = (config || {}) as RequestOptions;
+
+            return await this.httpClient.get("/general", {
+                ...requestConfig,
+                params: {
+                    ...requestConfig.params,
+                    url: targetUrl,
+                    "x-api-key": apiKey,
+                    browser: false,
+                    timeout: SCRAPINGANT_SCRAPE_TIMEOUT_SECONDS,
+                },
+            });
         });
     }
 }

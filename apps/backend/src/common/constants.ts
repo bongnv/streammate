@@ -23,6 +23,7 @@ export const EPISODE_INDEX_FRESH_DURATION = 4 * 60 * 60 * 1000; // 4 hours
 export const DEFAULT_INDEX_FRESH_DURATION = 24 * 60 * 60 * 1000; // 24 hours
 export const REQUEST_TIMEOUT = 8000; // 8s
 export const SCRAPPING_ANT_REQUEST_TIMEOUT = 10000; // 10s
+export const SCRAPINGANT_SCRAPE_TIMEOUT_SECONDS = 9;
 export const TORBOX_REQUEST_TIMEOUT = 10000; // 10s
 
 const STATIC_HOST = "https://torrentio.strem.fun/videos/";
