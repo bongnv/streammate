@@ -84,7 +84,7 @@ docker compose up -d
 | `WEBSITE_HOSTNAME` | Public hostname for the addon URL (e.g. `myserver.example.com`) |
 | `SCRAPINGANT_API_KEY` | ScrapingAnt key for scraping-protected sources. Startup works without it, but providers that rely on ScrapingAnt can fail or return no results until it is set |
 | `TMDB_API_KEY` | TMDB key for TMDB-to-IMDb ID resolution. Required only when using `tmdb:` stream IDs |
-| `ADMIN_FRONTEND_ORIGINS` | Comma-separated origins allowed to call `/api/*` |
+| `ADMIN_FRONTEND_ORIGINS` | Comma-separated origins allowed to call `/api/*`. Must include the full scheme, e.g. `https://streammate-portal.bongnv.com`. Supports multiple values: `https://app.example.com,http://localhost:5173` |
 
 ### Storage
 
