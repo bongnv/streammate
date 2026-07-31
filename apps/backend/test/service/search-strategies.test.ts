@@ -5,8 +5,10 @@ import {
     EpisodeSearchStrategy,
 } from "../../src/service/search-strategies";
 import { IndexingContext } from "../../src/service/indexing-context";
-import { IndexedTorrentRepository } from "../../src/service/repository";
-import { IndexedImdbRepository } from "../../src/service/repository";
+import type {
+    ITorrentRepository,
+    IImdbRepository,
+} from "../../src/service/repository";
 import { mockMediaInfo } from "./test-utils";
 import { IndexedTorrent } from "../../src/model/indexed-torrent";
 
@@ -14,8 +16,8 @@ describe("Search Strategies", () => {
     let mockIndexingContext: IndexingContext;
 
     beforeEach(() => {
-        const mockTorrentRepository = {} as IndexedTorrentRepository;
-        const mockImdbRepository = {} as IndexedImdbRepository;
+        const mockTorrentRepository = {} as ITorrentRepository;
+        const mockImdbRepository = {} as IImdbRepository;
         mockIndexingContext = new IndexingContext(
             mockTorrentRepository,
             mockImdbRepository,

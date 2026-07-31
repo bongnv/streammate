@@ -1,12 +1,9 @@
 import path from "path";
 import fs from "fs";
 import Database from "better-sqlite3";
-import { MongoClient } from "mongodb";
 import { ITorrentRepository, IImdbRepository } from "./repository/types";
 import { SqliteTorrentRepository } from "./repository/sqlite-torrent.repository";
 import { SqliteImdbRepository } from "./repository/sqlite-imdb.repository";
-import { IndexedTorrentRepository } from "./repository/indexed-torrent.repository";
-import { IndexedImdbRepository } from "./repository/indexed-imdb.repository";
 
 export type StorageBootstrap = {
     torrentRepository: ITorrentRepository;
@@ -14,12 +11,10 @@ export type StorageBootstrap = {
 };
 
 /**
- * Parse DB_CONN_STRING and construct the appropriate repository implementations.
+ * Parse DB_CONN_STRING and construct SQLite repository implementations.
  *
- * Supported schemes:
+ * Supported scheme:
  *   sqlite:<path>          e.g. sqlite:./data/streammate.db
- *   mongodb://...          MongoDB connection string
- *   mongodb+srv://...      MongoDB Atlas connection string
  *
  * Fails fast with a clear error when DB_CONN_STRING is absent or uses an
  * unsupported scheme.
@@ -30,8 +25,7 @@ export function bootstrapStorage(
     if (!dbConnString || dbConnString.trim() === "") {
         throw new Error(
             "DB_CONN_STRING is required. " +
-                "Set it to a SQLite path (sqlite:./data/streammate.db) " +
-                "or a MongoDB connection string (mongodb://...).",
+                "Set it to a SQLite path (sqlite:./data/streammate.db).",
         );
     }
 
@@ -41,16 +35,9 @@ export function bootstrapStorage(
         return bootstrapSqlite(connStr.slice("sqlite:".length));
     }
 
-    if (
-        connStr.startsWith("mongodb://") ||
-        connStr.startsWith("mongodb+srv://")
-    ) {
-        return bootstrapMongo(connStr);
-    }
-
     throw new Error(
         `Unsupported DB_CONN_STRING scheme: "${connStr.split(":")[0]}". ` +
-            'Use "sqlite:<path>" or "mongodb[+srv]://...".',
+            'Use "sqlite:<path>".',
     );
 }
 
@@ -76,24 +63,5 @@ function bootstrapSqlite(filePath: string): StorageBootstrap {
     return {
         torrentRepository: new SqliteTorrentRepository(db),
         imdbRepository: new SqliteImdbRepository(db),
-    };
-}
-
-function bootstrapMongo(connStr: string): StorageBootstrap {
-    // Parse the database name from the connection string path segment.
-    // e.g. mongodb://host/mydb?opts  -> "mydb"
-    // Falls back to "streammate" when no path segment is present.
-    const url = new URL(connStr);
-    const dbName = url.pathname.replace(/^\//, "") || "streammate";
-
-    const client = new MongoClient(connStr);
-    const dbPromise = client.connect().then(() => {
-        console.debug(`Storage: MongoDB at ${url.host}, db=${dbName}`);
-        return client.db(dbName);
-    });
-
-    return {
-        torrentRepository: new IndexedTorrentRepository(dbPromise),
-        imdbRepository: new IndexedImdbRepository(dbPromise),
     };
 }

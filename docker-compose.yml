@@ -2,11 +2,8 @@ services:
   # Backend service (stream-only Stremio addon)
   # Requires DB_CONN_STRING in .env or as an environment variable.
   #
-  # SQLite example (default for local use):
+  # SQLite example:
   #   DB_CONN_STRING=sqlite:/data/streammate.db
-  #
-  # MongoDB example (use the mongo profile below):
-  #   DB_CONN_STRING=mongodb://mongoadmin:mongoadmin@mongo:27017/streammate?authSource=admin
   backend:
     build: .
     restart: unless-stopped
@@ -23,25 +20,4 @@ services:
       ADMIN_FRONTEND_ORIGINS: ${ADMIN_FRONTEND_ORIGINS:-}
     volumes:
       # Mount a local directory for SQLite database persistence.
-      # Ignored when using MongoDB.
       - ./.data/:/data/
-    profiles:
-      - ""
-      - mongo
-
-  # Optional MongoDB service. Start with: docker compose --profile mongo up
-  mongo:
-    image: mongo:7
-    restart: unless-stopped
-    container_name: mongo
-    ports:
-      - "27017:27017"
-    environment:
-      MONGO_INITDB_ROOT_USERNAME: mongoadmin
-      MONGO_INITDB_ROOT_PASSWORD: mongoadmin
-      MONGO_INITDB_DATABASE: streammate
-    volumes:
-      - ./.data/mongo/:/data/db/
-      - ./scripts/mongo-init.js:/docker-entrypoint-initdb.d/mongo-init.js:ro
-    profiles:
-      - mongo

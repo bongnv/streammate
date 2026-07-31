@@ -7,15 +7,15 @@ A Stremio addon that aggregates torrents from multiple sources and streams them 
 - **Stream only** — no catalog browsing; works as a pure stream provider in Stremio
 - **Multi-source torrent search** — aggregates results from EZTV, TPB, YTS, Torrentio, Zilean, Torznab, and more
 - **Smart filtering** — automatic quality filtering and deduplication
-- **Flexible storage** — SQLite (default) or MongoDB, selected via `DB_CONN_STRING`
+- **SQLite storage** — simple local storage via `DB_CONN_STRING`
 - **Admin API** — JSON endpoints to inspect and manage indexed torrents
-- **Docker ready** — single container image, no external services required for SQLite mode
+- **Docker ready** — single container image, no external services required
 
 ## Tech Stack
 
 - **Runtime**: Node.js with TypeScript
 - **Framework**: Hono (lightweight web framework)
-- **Storage**: SQLite (via better-sqlite3) or MongoDB
+- **Storage**: SQLite via better-sqlite3
 - **Structure**: npm workspaces monorepo
 - **Backend build**: Webpack
 - **Frontend**: React, Vite, Mantine (admin UI)
@@ -66,14 +66,6 @@ cp .env.example .env
 docker compose up -d
 ```
 
-For MongoDB instead of SQLite:
-
-```bash
-# Start backend + MongoDB together
-DB_CONN_STRING=mongodb://mongoadmin:mongoadmin@mongo:27017/streammate?authSource=admin \
-  docker compose --profile mongo up -d
-```
-
 ## Configuration
 
 ### Required
@@ -81,7 +73,7 @@ DB_CONN_STRING=mongodb://mongoadmin:mongoadmin@mongo:27017/streammate?authSource
 | Variable | Description |
 |---|---|
 | `SECRET_KEYS` | Comma-separated secret keys used in addon URLs and the admin API |
-| `DB_CONN_STRING` | Storage backend. Use `sqlite:<path>` or `mongodb[+srv]://...` |
+| `DB_CONN_STRING` | SQLite database path in `sqlite:<path>` form |
 | `TORBOX_API_TOKEN` | TorBox API token for streaming. Get one at [torbox.app](https://torbox.app/) |
 
 ### Optional
@@ -94,21 +86,13 @@ DB_CONN_STRING=mongodb://mongoadmin:mongoadmin@mongo:27017/streammate?authSource
 | `TMDB_API_KEY` | TMDB key for TMDB-to-IMDb ID resolution. Required only when using `tmdb:` stream IDs |
 | `ADMIN_FRONTEND_ORIGINS` | Comma-separated origins allowed to call `/api/*` |
 
-### Storage selection
+### Storage
 
-**SQLite** (recommended for most users):
 ```
 DB_CONN_STRING=sqlite:./data/streammate.db
 ```
-The file is created automatically. Mount the directory as a Docker volume for persistence.
 
-**MongoDB** (for existing MongoDB users or multi-instance deployments):
-```
-DB_CONN_STRING=mongodb://user:pass@host:27017/streammate?authSource=admin
-DB_CONN_STRING=mongodb+srv://user:pass@cluster.mongodb.net/streammate
-```
-
-The database name is parsed from the connection string path. Existing MongoDB users can point `DB_CONN_STRING` at their current database without any data migration.
+The SQLite file is created automatically. Mount the parent directory as a Docker volume for persistence.
 
 ## Add to Stremio
 

@@ -29,27 +29,12 @@ export default {
             type: "commonjs",
         },
     },
-    optimization: {
-        // MongoDB's connection string parser depends on CommonJS exports from
-        // whatwg-url. Production used-export pruning strips one of those exports.
-        usedExports: false,
-    },
     target: "node24",
     externalsType: "commonjs",
     externalsPresets: { node: true },
     externals: {
         // Native module: must be loaded from node_modules at runtime
         "better-sqlite3": "commonjs better-sqlite3",
-        // MongoDB optional dependencies
-        kerberos: "commonjs kerberos",
-        "@mongodb-js/zstd": "commonjs @mongodb-js/zstd",
-        "@aws-sdk/credential-providers":
-            "commonjs @aws-sdk/credential-providers",
-        "gcp-metadata": "commonjs gcp-metadata",
-        snappy: "commonjs snappy",
-        socks: "commonjs socks",
-        aws4: "commonjs aws4",
-        "mongodb-client-encryption": "commonjs mongodb-client-encryption",
     },
     plugins: [
         new webpack.DefinePlugin({
