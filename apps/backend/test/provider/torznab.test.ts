@@ -2,7 +2,6 @@ import { TorznabProvider } from "../../src/provider/torznab";
 import { ContentType, MediaInfo } from "../../src/model/media-info";
 
 const HASH = "0123456789abcdef0123456789abcdef01234567";
-const FALLBACK_HASH = "abcdef0123456789abcdef0123456789abcdef01";
 
 function createXmlResponse(xml: string): Response {
     return {
@@ -109,7 +108,7 @@ test("searches series by keyword using the generic search endpoint", async () =>
     expect(url.searchParams.has("ep")).toBe(false);
 });
 
-test("searches movies by numeric imdb id first", async () => {
+test("searches movies by numeric IMDb ID", async () => {
     const fetchSpy = jest
         .spyOn(global, "fetch")
         .mockResolvedValue(createXmlResponse(rss(itemXml())));
@@ -187,54 +186,42 @@ test.each([
     expect(fetchSpy).toHaveBeenCalledTimes(1);
 });
 
-test("skips the prefixed IMDb retry when disabled", async () => {
-    const fetchSpy = jest
-        .spyOn(global, "fetch")
-        .mockResolvedValue(createXmlResponse(rss("")));
-    const provider = new TorznabProvider({
+test.each([
+    {
+        name: "StremThru",
+        apiUrl: "https://stremthru.13377001.xyz/v0/torznab/api",
+    },
+    {
+        name: "Bitmagnet",
+        apiUrl: "https://bitmagnetfortheweebs.midnightignite.me/torznab/api",
+    },
+    {
+        name: "Magnetz",
         apiUrl: "https://magnetz.eu/api/torznab",
         apiKey: "mgz_example",
-        retryWithPrefixedImdbId: false,
-    });
+    },
+])(
+    "makes one numeric IMDb request for an empty $name response",
+    async (options) => {
+        const fetchSpy = jest
+            .spyOn(global, "fetch")
+            .mockResolvedValue(createXmlResponse(rss("")));
+        const provider = new TorznabProvider(options);
 
-    await expect(
-        provider.fetchMovieTorrents(
-            new MediaInfo({
-                contentType: ContentType.MOVIE,
-                imdbCode: "tt0133093",
-            }),
-        ),
-    ).resolves.toEqual([]);
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
-});
+        await expect(
+            provider.fetchMovieTorrents(
+                new MediaInfo({
+                    contentType: ContentType.MOVIE,
+                    imdbCode: "tt0133093",
+                }),
+            ),
+        ).resolves.toEqual([]);
 
-test("falls back to tt-prefixed imdb id when numeric imdb search is empty", async () => {
-    const fetchSpy = jest
-        .spyOn(global, "fetch")
-        .mockResolvedValueOnce(createXmlResponse(rss("")))
-        .mockResolvedValueOnce(
-            createXmlResponse(rss(itemXml({ hash: FALLBACK_HASH }))),
-        );
-    const provider = new TorznabProvider({
-        apiUrl: "https://indexer.example/api",
-    });
-
-    const torrents = await provider.fetchMovieTorrents(
-        new MediaInfo({
-            contentType: ContentType.MOVIE,
-            imdbCode: "tt0133093",
-        }),
-    );
-
-    expect(torrents[0].hash).toBe(FALLBACK_HASH);
-    expect(fetchSpy).toHaveBeenCalledTimes(2);
-    expect(
-        new URL(fetchSpy.mock.calls[0][0] as string).searchParams.get("imdbid"),
-    ).toBe("0133093");
-    expect(
-        new URL(fetchSpy.mock.calls[1][0] as string).searchParams.get("imdbid"),
-    ).toBe("tt0133093");
-});
+        expect(fetchSpy).toHaveBeenCalledTimes(1);
+        const url = new URL(fetchSpy.mock.calls[0][0] as string);
+        expect(url.searchParams.get("imdbid")).toBe("0133093");
+    },
+);
 
 test("reads infohash attrs when guid and link do not contain hashes", async () => {
     jest.spyOn(global, "fetch").mockResolvedValue(

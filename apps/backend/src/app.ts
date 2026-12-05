@@ -79,7 +79,6 @@ if (magnetzApiKey) {
             apiUrl: "https://magnetz.eu/api/torznab",
             apiKey: magnetzApiKey,
             name: "Magnetz Torznab",
-            retryWithPrefixedImdbId: false,
         }),
     );
 } else {

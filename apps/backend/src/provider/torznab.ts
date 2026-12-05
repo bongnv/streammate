@@ -17,7 +17,6 @@ interface TorznabProviderOptions {
     apiUrl: string;
     apiKey?: string;
     name?: string;
-    retryWithPrefixedImdbId?: boolean;
 }
 
 interface TorznabQuery {
@@ -70,18 +69,11 @@ export class TorznabProvider
     private readonly apiUrl: string;
     private readonly apiKey?: string;
     private readonly name: string;
-    private readonly retryWithPrefixedImdbId: boolean;
 
-    constructor({
-        apiUrl,
-        apiKey,
-        name = "Torznab",
-        retryWithPrefixedImdbId = true,
-    }: TorznabProviderOptions) {
+    constructor({ apiUrl, apiKey, name = "Torznab" }: TorznabProviderOptions) {
         this.apiUrl = normalizeApiUrl(apiUrl);
         this.apiKey = apiKey?.trim() || undefined;
         this.name = name;
-        this.retryWithPrefixedImdbId = retryWithPrefixedImdbId;
     }
 
     public getName(): string {
@@ -160,22 +152,13 @@ export class TorznabProvider
         return { t: "search", q: keyword };
     }
 
-    private async queryImdbTorrents(
+    private queryImdbTorrents(
         query: Omit<TorznabQuery, "imdbid">,
         mediaInfo: MediaInfo,
     ): Promise<Torrent[]> {
-        const torrents = await this.queryTorrents({
+        return this.queryTorrents({
             ...query,
             imdbid: stripImdbPrefix(mediaInfo.imdbCode),
-        });
-
-        if (torrents.length > 0 || !this.retryWithPrefixedImdbId) {
-            return torrents;
-        }
-
-        return await this.queryTorrents({
-            ...query,
-            imdbid: mediaInfo.imdbCode,
         });
     }
 
