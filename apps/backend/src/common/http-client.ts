@@ -16,6 +16,7 @@ export interface RequestOptions {
     headers?: Record<string, string>;
     params?: Record<string, string | number | boolean | string[]>;
     body?: unknown | string;
+    includeErrorBody?: boolean;
 }
 
 export class HttpClient {
@@ -93,6 +94,10 @@ export class HttpClient {
             clearTimeout(timeoutId);
 
             if (!response.ok) {
+                if (options.includeErrorBody === false) {
+                    await response.body?.cancel();
+                    throw new Error(`HTTP ${response.status}`);
+                }
                 const errorText = await response.text();
                 throw new Error(
                     `HTTP ${response.status}: ${response.statusText}. ${errorText}`,

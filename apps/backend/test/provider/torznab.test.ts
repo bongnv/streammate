@@ -130,12 +130,13 @@ test("searches movies by numeric imdb id first", async () => {
     expect(url.searchParams.get("imdbid")).toBe("0133093");
 });
 
-test("searches episodes by imdb id with season and episode params", async () => {
+test("searches Magnetz episodes with an API key and a numeric IMDb ID", async () => {
     const fetchSpy = jest
         .spyOn(global, "fetch")
         .mockResolvedValue(createXmlResponse(rss(itemXml())));
     const provider = new TorznabProvider({
-        apiUrl: "https://indexer.example/api",
+        apiUrl: "https://magnetz.eu/api/torznab/",
+        apiKey: " mgz_example ",
     });
 
     await provider.fetchEpisodeTorrents(
@@ -148,10 +149,63 @@ test("searches episodes by imdb id with season and episode params", async () => 
     );
 
     const url = new URL(fetchSpy.mock.calls[0][0] as string);
+    expect(url.origin).toBe("https://magnetz.eu");
+    expect(url.pathname).toBe("/api/torznab");
+    expect(url.searchParams.get("apikey")).toBe("mgz_example");
     expect(url.searchParams.get("t")).toBe("tvsearch");
     expect(url.searchParams.get("imdbid")).toBe("0412142");
     expect(url.searchParams.get("season")).toBe("1");
     expect(url.searchParams.get("ep")).toBe("2");
+});
+
+test.each([
+    [401, 100, "HTTP 401"],
+    [402, 101, "HTTP 402"],
+    [200, 101, "Torznab error 101"],
+])("reports Magnetz errors safely (HTTP %i)", async (status, code, message) => {
+    const fetchSpy = jest
+        .spyOn(global, "fetch")
+        .mockResolvedValue(
+            new Response(
+                `<error code="${code}" description="Key: mgz_example" />`,
+                { status },
+            ),
+        );
+    const provider = new TorznabProvider({
+        apiUrl: "https://magnetz.eu/api/torznab",
+        apiKey: "mgz_example",
+    });
+
+    await expect(
+        provider.fetchMovieTorrents(
+            new MediaInfo({
+                contentType: ContentType.MOVIE,
+                imdbCode: "tt0133093",
+            }),
+        ),
+    ).rejects.toHaveProperty("message", message);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+});
+
+test("skips the prefixed IMDb retry when disabled", async () => {
+    const fetchSpy = jest
+        .spyOn(global, "fetch")
+        .mockResolvedValue(createXmlResponse(rss("")));
+    const provider = new TorznabProvider({
+        apiUrl: "https://magnetz.eu/api/torznab",
+        apiKey: "mgz_example",
+        retryWithPrefixedImdbId: false,
+    });
+
+    await expect(
+        provider.fetchMovieTorrents(
+            new MediaInfo({
+                contentType: ContentType.MOVIE,
+                imdbCode: "tt0133093",
+            }),
+        ),
+    ).resolves.toEqual([]);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
 });
 
 test("falls back to tt-prefixed imdb id when numeric imdb search is empty", async () => {

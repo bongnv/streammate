@@ -83,6 +83,7 @@ docker compose up -d
 | `PORT` | Backend port (default: `3001`) |
 | `WEBSITE_HOSTNAME` | Public hostname for the addon URL (e.g. `myserver.example.com`) |
 | `SCRAPINGANT_API_KEY` | ScrapingAnt key for scraping-protected sources. Startup works without it, but providers that rely on ScrapingAnt can fail or return no results until it is set |
+| `MAGNETZ_API_KEY` | Enables Magnetz movie and TV searches by IMDb ID. Get an `mgz_` key from [Magnetz Apps & API](https://magnetz.eu/account/apps#api-key) with an active membership. Leave blank to use public keyword search. |
 | `TMDB_API_KEY` | TMDB key for TMDB-to-IMDb ID resolution. Required only when using `tmdb:` stream IDs |
 | `ADMIN_FRONTEND_ORIGINS` | Comma-separated origins allowed to call `/api/*`. Must include the full scheme, e.g. `https://streammate-portal.bongnv.com`. Supports multiple values: `https://app.example.com,http://localhost:5173` |
 

@@ -16,6 +16,7 @@ services:
       SECRET_KEYS: ${SECRET_KEYS:?SECRET_KEYS is required. Set one or more comma-separated keys in .env}
       TORBOX_API_TOKEN: ${TORBOX_API_TOKEN:-}
       SCRAPINGANT_API_KEY: ${SCRAPINGANT_API_KEY:-}
+      MAGNETZ_API_KEY: ${MAGNETZ_API_KEY:-}
       TMDB_API_KEY: ${TMDB_API_KEY:-}
       ADMIN_FRONTEND_ORIGINS: ${ADMIN_FRONTEND_ORIGINS:-}
     healthcheck:

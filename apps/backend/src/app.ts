@@ -67,11 +67,24 @@ const bitmagnet = new TorznabProvider({
     apiUrl: "https://bitmagnetfortheweebs.midnightignite.me/torznab/api",
     name: "Bitmagnet Torznab",
 });
+const imdbProviders = [stremThru, bitmagnet];
 const searchProviders: TorrentSearchProvider[] = [
     new TPBSearch(tpbClient),
     bitmagnet,
-    new MagnetzSearchProvider(),
 ];
+const magnetzApiKey = process.env.MAGNETZ_API_KEY?.trim();
+if (magnetzApiKey) {
+    imdbProviders.push(
+        new TorznabProvider({
+            apiUrl: "https://magnetz.eu/api/torznab",
+            apiKey: magnetzApiKey,
+            name: "Magnetz Torznab",
+            retryWithPrefixedImdbId: false,
+        }),
+    );
+} else {
+    searchProviders.push(new MagnetzSearchProvider());
+}
 const cacheProviders: TorrentCacheProvider[] = [torBoxService];
 const metaSearchProvider = new MetaSearchProvider(
     searchProviders,
@@ -89,8 +102,7 @@ const indexingContext = new IndexingContext(torrentRepository, imdbRepository);
 
 const movieStrategy = new MovieSearchStrategy(
     [
-        stremThru,
-        bitmagnet,
+        ...imdbProviders,
         zileanProvider,
         torrentioProvider,
         ytsProvider,
@@ -102,8 +114,7 @@ const movieStrategy = new MovieSearchStrategy(
 
 const completeSeriesStrategy = new CompleteSeriesSearchStrategy(
     [
-        stremThru,
-        bitmagnet,
+        ...imdbProviders,
         zileanProvider,
         eztvProvider,
         tpbProvider,
@@ -113,12 +124,12 @@ const completeSeriesStrategy = new CompleteSeriesSearchStrategy(
 );
 
 const seasonPackStrategy = new SeasonPackSearchStrategy(
-    [stremThru, bitmagnet, metaSearchProvider],
+    [...imdbProviders, metaSearchProvider],
     indexingContext,
 );
 
 const episodeStrategy = new EpisodeSearchStrategy(
-    [stremThru, bitmagnet, torrentioProvider, metaSearchProvider],
+    [...imdbProviders, torrentioProvider, metaSearchProvider],
     indexingContext,
 );
 

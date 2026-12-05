@@ -17,6 +17,7 @@ interface TorznabProviderOptions {
     apiUrl: string;
     apiKey?: string;
     name?: string;
+    retryWithPrefixedImdbId?: boolean;
 }
 
 interface TorznabQuery {
@@ -69,11 +70,18 @@ export class TorznabProvider
     private readonly apiUrl: string;
     private readonly apiKey?: string;
     private readonly name: string;
+    private readonly retryWithPrefixedImdbId: boolean;
 
-    constructor({ apiUrl, apiKey, name = "Torznab" }: TorznabProviderOptions) {
+    constructor({
+        apiUrl,
+        apiKey,
+        name = "Torznab",
+        retryWithPrefixedImdbId = true,
+    }: TorznabProviderOptions) {
         this.apiUrl = normalizeApiUrl(apiUrl);
         this.apiKey = apiKey?.trim() || undefined;
         this.name = name;
+        this.retryWithPrefixedImdbId = retryWithPrefixedImdbId;
     }
 
     public getName(): string {
@@ -161,7 +169,7 @@ export class TorznabProvider
             imdbid: stripImdbPrefix(mediaInfo.imdbCode),
         });
 
-        if (torrents.length > 0) {
+        if (torrents.length > 0 || !this.retryWithPrefixedImdbId) {
             return torrents;
         }
 
@@ -174,6 +182,8 @@ export class TorznabProvider
     private async queryTorrents(query: TorznabQuery): Promise<Torrent[]> {
         const response = await this.torznabClient.get(this.apiUrl, {
             params: this.buildRequestParams(query),
+            // An upstream error page can echo the query string and API key.
+            includeErrorBody: !this.apiKey,
         });
         const xml = await response.text();
 
@@ -227,6 +237,18 @@ export class TorznabProvider
 async function parseTorznabItems(xml: string): Promise<Torrent[]> {
     const parseDocument = await loadParseDocument();
     const document = parseDocument(xml, { xmlMode: true });
+    const error = document.children.find(
+        (node): node is XmlElement =>
+            isXmlElement(node) && isTagName(node, "error"),
+    );
+    if (error) {
+        const code = getAttribute(error, "code");
+        throw new Error(
+            code && /^\d+$/.test(code)
+                ? `Torznab error ${code}`
+                : "Torznab search failed",
+        );
+    }
 
     return findDescendants(document.children, "item")
         .map(parseTorznabItem)
@@ -280,7 +302,10 @@ function loadParseDocument(): Promise<ParseDocument> {
 function normalizeApiUrl(apiUrl: string): string {
     const trimmedApiUrl = apiUrl.trim().replace(/\/+$/, "");
 
-    if (trimmedApiUrl.endsWith("/api")) {
+    if (
+        trimmedApiUrl.endsWith("/api") ||
+        trimmedApiUrl.endsWith("/api/torznab")
+    ) {
         return trimmedApiUrl;
     }
 
