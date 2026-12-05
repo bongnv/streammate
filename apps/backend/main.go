@@ -1,0 +1,98 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/joho/godotenv"
+)
+
+func main() {
+	envFile := flag.String("env-file", "", "read defaults from a dotenv file")
+	flag.Parse()
+	if *envFile != "" {
+		if err := godotenv.Load(*envFile); err != nil && !errors.Is(err, os.ErrNotExist) {
+			log.Fatal(err)
+		}
+	}
+	if err := run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run() error {
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "3000"
+	}
+	if value, err := strconv.Atoi(port); err != nil || value < 1 || value > 65535 {
+		return errors.New("PORT must be between 1 and 65535")
+	}
+	baseURL := "http://localhost:" + port
+	if hostname := os.Getenv("WEBSITE_HOSTNAME"); hostname != "" {
+		baseURL = "https://" + hostname
+	}
+	store, err := openStorage(os.Getenv("DB_CONN_STRING"))
+	if err != nil {
+		return err
+	}
+	defer store.db.Close()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	client := &upstream{http: &http.Client{}}
+	torbox := &torBox{upstream: client, store: store, token: os.Getenv("TORBOX_API_TOKEN"), lifecycle: ctx}
+	providers := newProviders(client, torbox, os.Getenv("SCRAPINGANT_API_KEY"), os.Getenv("MAGNETZ_API_KEY"))
+	index := newIndexer(ctx, store, providers)
+	defer index.close()
+	app := &server{
+		store: store, index: index, torbox: torbox, client: client,
+		baseURL: baseURL, tmdbKey: os.Getenv("TMDB_API_KEY"),
+		keys:        configSet(os.Getenv("SECRET_KEYS"), false),
+		origins:     configSet(os.Getenv("ADMIN_FRONTEND_ORIGINS"), true),
+		development: os.Getenv("NODE_ENV") == "development",
+	}
+	if frontendPort := strings.TrimSpace(os.Getenv("VITE_DEV_SERVER_PORT")); digits.MatchString(frontendPort) {
+		app.origins["http://localhost:"+frontendPort] = true
+		app.origins["http://127.0.0.1:"+frontendPort] = true
+	}
+	httpServer := &http.Server{Addr: ":" + port, Handler: app.routes(), ReadHeaderTimeout: 10 * time.Second}
+	done := make(chan error, 1)
+	go func() { done <- httpServer.ListenAndServe() }()
+	log.Printf("Streammate listening on port %s", port)
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := httpServer.Shutdown(shutdown); err != nil {
+			httpServer.Close()
+			return fmt.Errorf("shut down server: %w", err)
+		}
+		return nil
+	}
+}
+
+func configSet(value string, trimSlash bool) map[string]bool {
+	result := make(map[string]bool)
+	for _, entry := range strings.Split(value, ",") {
+		entry = strings.TrimSpace(entry)
+		if trimSlash {
+			entry = strings.TrimRight(entry, "/")
+		}
+		if entry != "" {
+			result[entry] = true
+		}
+	}
+	return result
+}

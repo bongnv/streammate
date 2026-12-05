@@ -1,0 +1,192 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+)
+
+func TestTorBoxCleanupDoesNotBlockAccountReads(t *testing.T) {
+	started := make(chan struct{})
+	finished := make(chan struct{})
+	client := testUpstream(func(r *http.Request) (int, string) {
+		switch r.URL.Path {
+		case "/v1/api/torrents/mylist":
+			return 200, fmt.Sprintf(`{"success":true,"data":[{"id":12,"hash":%q,"download_finished":true}]}`, testHash)
+		case "/v1/api/torrents/controltorrent":
+			close(started)
+			<-r.Context().Done()
+			close(finished)
+			return 200, `{"success":true,"data":null}`
+		default:
+			t.Errorf("unexpected TorBox call %s", r.URL.Path)
+			return 500, "{}"
+		}
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	box := &torBox{upstream: client, token: "token", lifecycle: ctx}
+	done := make(chan error, 1)
+	go func() {
+		rows, err := box.myTorrents(ctx)
+		if err == nil && len(rows) != 0 {
+			err = fmt.Errorf("account included expired torrent: %v", rows)
+		}
+		done <- err
+	}()
+	await(t, started)
+	if err := await(t, done); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	await(t, finished)
+}
+
+func TestTorBoxMissingAccountDataCanBeRetried(t *testing.T) {
+	var calls atomic.Int32
+	client := testUpstream(func(_ *http.Request) (int, string) {
+		if calls.Add(1) == 1 {
+			return 200, `{"success":true,"data":null}`
+		}
+		return 200, `{"success":true,"data":[]}`
+	})
+	box := &torBox{upstream: client, token: "token", lifecycle: t.Context()}
+	if _, err := box.myTorrents(t.Context()); err == nil {
+		t.Fatal("missing account data was accepted")
+	}
+	if _, err := box.myTorrents(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := box.myTorrents(t.Context()); err != nil || calls.Load() != 2 {
+		t.Fatalf("expected successful second response to be cached, calls = %d, err = %v", calls.Load(), err)
+	}
+}
+
+func TestTorBoxAddsOnceAndDetectsDownloading(t *testing.T) {
+	var creates atomic.Int32
+	client := testUpstream(func(r *http.Request) (int, string) {
+		item := fmt.Sprintf(`{"hash":%q,"id":13,"name":"Example","size":700000000,"download_state":"downloading"}`, testHash)
+		switch r.URL.Path {
+		case "/v1/api/torrents/mylist":
+			if r.URL.Query().Get("id") == "13" {
+				return 200, `{"success":true,"data":` + item + `}`
+			}
+			if creates.Load() == 0 {
+				return 200, `{"success":true,"data":[]}`
+			}
+			return 200, `{"success":true,"data":[` + item + `]}`
+		case "/v1/api/torrents/createtorrent":
+			creates.Add(1)
+			if r.Method != http.MethodPost || r.ParseForm() != nil ||
+				r.PostForm.Get("magnet") != "magnet:?xt=urn:btih:"+testHash ||
+				r.PostForm.Get("allow_zip") != "false" || r.PostForm.Get("seed") != "3" {
+				t.Errorf("TorBox create form = %v", r.PostForm)
+			}
+			return 200, `{"success":true,"data":{"torrent_id":13}}`
+		default:
+			t.Errorf("unexpected TorBox call %s", r.URL.Path)
+			return 500, "{}"
+		}
+	})
+	box := &torBox{upstream: client, token: "token", lifecycle: t.Context()}
+	item, alreadyAdded, err := box.ensureTorrent(t.Context(), testHash)
+	if err != nil || alreadyAdded || item.ID != 13 || item.State != "downloading" {
+		t.Fatalf("cache output = %+v, already added = %v, err = %v", item, alreadyAdded, err)
+	}
+	_, err = box.download(t.Context(), testHash, 0, 0)
+	if !errors.Is(err, errDownloading) || creates.Load() != 1 {
+		t.Fatalf("download = %v, create count = %d", err, creates.Load())
+	}
+}
+
+func TestTorBoxChecksQualityBucketsAndKeepsAllHits(t *testing.T) {
+	var batches [][]string
+	client := testUpstream(func(r *http.Request) (int, string) {
+		switch r.URL.Path {
+		case "/v1/api/torrents/mylist":
+			return 200, `{"success":true,"data":[]}`
+		case "/v1/api/torrents/checkcached":
+			hashes := r.URL.Query()["hash"]
+			batches = append(batches, hashes)
+			var items []string
+			for _, hash := range hashes {
+				items = append(items, fmt.Sprintf(`{"hash":%q,"files":[{"id":1,"name":"Example.mkv","size":700000000}]}`, hash))
+			}
+			return 200, `{"success":true,"data":[` + strings.Join(items, ",") + `]}`
+		default:
+			t.Errorf("unexpected TorBox call %s", r.URL.Path)
+			return 500, "{}"
+		}
+	})
+	box := &torBox{upstream: client, token: "token", lifecycle: t.Context()}
+	var candidates []candidate
+	for i := 1; i <= 60; i++ {
+		meta := metadata{Resolution: 1080}
+		if i <= 25 {
+			meta.Resolution, meta.Color = 2160, 1
+		} else if i <= 35 {
+			meta.Resolution = 2160
+		}
+		candidates = append(candidates, candidate{torrent: torrent{fmt.Sprintf("%040x", i), "Example", 700000000, 1}, metadata: meta})
+	}
+	streams, err := box.streams(t.Context(), "https://addon.example/secret", media{Kind: movie}, candidates)
+	if err != nil || len(batches) != 1 || len(batches[0]) != 40 || len(streams) != 40 {
+		t.Fatalf("got %d streams in %v, err = %v", len(streams), batches, err)
+	}
+	if streams[0].Name != "[⚡] 4K HDR" || streams[20].Name != "[⚡] 4K" || streams[30].Name != "[⚡] 1080p" {
+		t.Errorf("unexpected stream order: %s, %s, %s", streams[0].Name, streams[20].Name, streams[30].Name)
+	}
+}
+
+func TestSelectFile(t *testing.T) {
+	for _, test := range []struct {
+		name            string
+		season, episode int
+		files           []cachedFile
+		wantID          int64
+	}{
+		{"largest movie video", 0, 0, []cachedFile{{1, "extras.txt", 200}, {2, "movie.mp4", 100}, {3, "sample.mkv", 50}}, 2},
+		{"largest exact episode", 1, 2, []cachedFile{{1, "Show.S01E02.mp4", 8}, {2, "Show.S01E02.mkv", 25}, {3, "Show.S01E20.mp4", 40}}, 2},
+		{"parent season for bare tag", 2, 3, []cachedFile{{1, "Show/E03.mkv", 50}, {2, "Show S02/E03.mkv", 10}}, 2},
+		{"alternate episode tags", 1, 2, []cachedFile{{1, "Show 1x02.mkv", 10}, {2, "Show Season 1 Episode 2.mp4", 20}}, 2},
+		{"tagged pack cannot use fuzzy matches", 1, 2, []cachedFile{{1, "Show/E20.mkv", 10}, {2, "Show 102.mp4", 50}}, 0},
+		{"compact fuzzy match beats larger loose match", 1, 2, []cachedFile{{1, "Show 0102.mkv", 10}, {2, "Show 02.mp4", 50}}, 1},
+		{"loose fuzzy match", 1, 2, []cachedFile{{1, "Show 20.mkv", 50}, {2, "Show 02.mp4", 10}}, 2},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			file := selectFile(test.files, test.season, test.episode)
+			var got int64
+			if file != nil {
+				got = file.ID
+			}
+			if got != test.wantID {
+				t.Fatalf("selected file = %+v, want ID %d", file, test.wantID)
+			}
+		})
+	}
+}
+
+func TestTorBoxCapsCacheProbes(t *testing.T) {
+	var batches []int
+	client := testUpstream(func(r *http.Request) (int, string) {
+		if r.URL.Path != "/v1/api/torrents/checkcached" {
+			t.Errorf("unexpected TorBox call %s", r.URL.Path)
+		}
+		batches = append(batches, len(r.URL.Query()["hash"]))
+		return 200, `{"success":true,"data":[]}`
+	})
+	box := &torBox{upstream: client, token: "token"}
+	items := make([]candidate, 150)
+	for i := range items {
+		items[i] = candidate{torrent: torrent{Hash: fmt.Sprintf("%040x", i+1)}, metadata: metadata{Resolution: 1080}}
+	}
+	streams, err := box.streams(t.Context(), "", media{Kind: movie}, items)
+	if err != nil || len(streams) != 0 || !slices.Equal(batches, []int{40, 40, 40}) {
+		t.Fatalf("batches = %v, streams = %v, err = %v", batches, streams, err)
+	}
+}

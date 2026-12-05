@@ -1,0 +1,195 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+type storage struct{ db *sql.DB }
+
+type indexedTorrent struct {
+	torrent
+	ImdbID       int64
+	UpdatedAt    int64
+	LastCachedAt sql.NullInt64
+}
+
+func openStorage(connection string) (*storage, error) {
+	connection = strings.TrimSpace(connection)
+	if connection == "" {
+		return nil, errors.New("DB_CONN_STRING is required. Set it to a SQLite path (sqlite:./data/streammate.db)")
+	}
+	name, ok := strings.CutPrefix(connection, "sqlite:")
+	if !ok {
+		scheme, _, _ := strings.Cut(connection, ":")
+		return nil, fmt.Errorf("unsupported DB_CONN_STRING scheme %q. Use sqlite:<path>", scheme)
+	}
+	if name == "" {
+		return nil, errors.New("invalid sqlite DB_CONN_STRING: path is empty")
+	}
+	dsn := name
+	if name != ":memory:" {
+		absolute, err := filepath.Abs(name)
+		if err != nil {
+			return nil, err
+		}
+		if err := os.MkdirAll(filepath.Dir(absolute), 0755); err != nil {
+			return nil, err
+		}
+		dsn = (&url.URL{Scheme: "file", Path: absolute, RawQuery: "_pragma=busy_timeout%285000%29"}).String()
+	}
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	_, err = db.Exec(`
+		PRAGMA journal_mode = WAL;
+		CREATE TABLE IF NOT EXISTS indexed_torrent (
+			hash TEXT PRIMARY KEY,
+			imdb_id INTEGER NOT NULL,
+			name TEXT NOT NULL,
+			size INTEGER NOT NULL,
+			seeders INTEGER NOT NULL,
+			updated_at INTEGER NOT NULL,
+			last_cached_at INTEGER
+		);
+		CREATE INDEX IF NOT EXISTS idx_torrent_imdb_id ON indexed_torrent (imdb_id);
+		CREATE TABLE IF NOT EXISTS indexed_imdb (
+			index_key TEXT PRIMARY KEY,
+			last_indexed_at INTEGER NOT NULL
+		);
+	`)
+	if err != nil {
+		db.Close()
+		return nil, fmt.Errorf("initialize SQLite: %w", err)
+	}
+	return &storage{db}, nil
+}
+
+const torrentColumns = "hash, imdb_id, name, size, seeders, updated_at, last_cached_at"
+
+func scanTorrent(row interface{ Scan(...any) error }) (indexedTorrent, error) {
+	var t indexedTorrent
+	err := row.Scan(&t.Hash, &t.ImdbID, &t.Name, &t.Size, &t.Seeds, &t.UpdatedAt, &t.LastCachedAt)
+	return t, err
+}
+
+func (s *storage) findTorrent(ctx context.Context, hash string) (indexedTorrent, error) {
+	t, err := scanTorrent(s.db.QueryRowContext(ctx, "SELECT "+torrentColumns+" FROM indexed_torrent WHERE hash = ?", hash))
+	if errors.Is(err, sql.ErrNoRows) {
+		return t, problem(404, "Torrent not found")
+	}
+	return t, err
+}
+
+func (s *storage) listTorrents(ctx context.Context, imdbID int64, bySeeds bool) ([]indexedTorrent, error) {
+	query := "SELECT " + torrentColumns + " FROM indexed_torrent WHERE imdb_id = ?"
+	if bySeeds {
+		query += " ORDER BY seeders DESC, rowid"
+	}
+	rows, err := s.db.QueryContext(ctx, query, imdbID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	torrents := make([]indexedTorrent, 0)
+	for rows.Next() {
+		t, err := scanTorrent(rows)
+		if err != nil {
+			return nil, err
+		}
+		torrents = append(torrents, t)
+	}
+	return torrents, rows.Err()
+}
+
+func (s *storage) createTorrent(ctx context.Context, t indexedTorrent) (indexedTorrent, error) {
+	return scanTorrent(s.db.QueryRowContext(ctx, `
+		INSERT INTO indexed_torrent (`+torrentColumns+`) VALUES (?, ?, ?, ?, ?, ?, NULL)
+		ON CONFLICT(hash) DO UPDATE SET imdb_id = excluded.imdb_id, name = excluded.name,
+			size = excluded.size, seeders = excluded.seeders, updated_at = excluded.updated_at
+		RETURNING `+torrentColumns, t.Hash, t.ImdbID, t.Name, t.Size, t.Seeds, t.UpdatedAt))
+}
+
+func (s *storage) updateTorrent(ctx context.Context, t indexedTorrent) (indexedTorrent, error) {
+	result, err := scanTorrent(s.db.QueryRowContext(ctx, `
+		UPDATE indexed_torrent SET imdb_id = ?, name = ?, size = ?, seeders = ?, updated_at = ?
+		WHERE hash = ? RETURNING `+torrentColumns, t.ImdbID, t.Name, t.Size, t.Seeds, t.UpdatedAt, t.Hash))
+	if errors.Is(err, sql.ErrNoRows) {
+		return result, problem(404, "Torrent not found")
+	}
+	return result, err
+}
+
+func (s *storage) archiveTorrent(ctx context.Context, hash string) (indexedTorrent, error) {
+	t, err := scanTorrent(s.db.QueryRowContext(ctx, `
+		UPDATE indexed_torrent SET imdb_id = 0, updated_at = ?
+		WHERE hash = ? RETURNING `+torrentColumns, time.Now().UnixMilli(), hash))
+	if errors.Is(err, sql.ErrNoRows) {
+		return t, problem(404, "Torrent not found")
+	}
+	return t, err
+}
+
+func (s *storage) lastIndexed(ctx context.Context, key string) (time.Time, error) {
+	var ms int64
+	err := s.db.QueryRowContext(ctx, "SELECT last_indexed_at FROM indexed_imdb WHERE index_key = ?", key).Scan(&ms)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, nil
+	}
+	return time.UnixMilli(ms), err
+}
+
+func (s *storage) index(ctx context.Context, key string, imdbID int64, torrents []torrent, now time.Time) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	stmt, err := tx.PrepareContext(ctx, `
+		INSERT INTO indexed_torrent (`+torrentColumns+`) VALUES (?, ?, ?, ?, ?, ?, NULL)
+		ON CONFLICT(hash) DO UPDATE SET seeders = excluded.seeders, updated_at = excluded.updated_at
+		WHERE indexed_torrent.imdb_id = excluded.imdb_id AND indexed_torrent.imdb_id != 0
+		AND indexed_torrent.seeders >= 0 AND indexed_torrent.seeders < excluded.seeders
+		AND indexed_torrent.updated_at < ?
+	`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	cutoff := now.Add(-90 * 24 * time.Hour).UnixMilli()
+	for _, t := range torrents {
+		if _, err := stmt.ExecContext(ctx, t.Hash, imdbID, t.Name, t.Size, t.Seeds, now.UnixMilli(), cutoff); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO indexed_imdb (index_key, last_indexed_at) VALUES (?, ?)
+		ON CONFLICT(index_key) DO UPDATE SET last_indexed_at = excluded.last_indexed_at
+	`, key, now.UnixMilli()); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *storage) markCached(ctx context.Context, hashes []string) error {
+	if len(hashes) == 0 {
+		return nil
+	}
+	args := []any{time.Now().UnixMilli()}
+	for _, hash := range hashes {
+		args = append(args, strings.ToLower(hash))
+	}
+	_, err := s.db.ExecContext(ctx, "UPDATE indexed_torrent SET last_cached_at = ? WHERE hash IN (?"+strings.Repeat(",?", len(hashes)-1)+")", args...)
+	return err
+}

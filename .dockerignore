@@ -18,7 +18,7 @@ node_modules/
 apps/*/node_modules/
 
 # Dev and test files
-apps/backend/test/
+apps/backend/*_test.go
 apps/frontend/src/**/*.test.*
 apps/frontend/src/**/*.spec.*
 

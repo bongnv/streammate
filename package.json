@@ -2,30 +2,29 @@
     "name": "streammate",
     "private": true,
     "workspaces": [
-        "apps/*"
+        "apps/frontend"
     ],
     "scripts": {
         "build": "npm run build:backend && npm run build:frontend",
-        "build:backend": "npm run build -w apps/backend",
+        "build:backend": "cd apps/backend && go build -trimpath -o dist/streammate .",
         "build:frontend": "npm run build -w apps/frontend",
         "dev": "npm run dev:backend",
-        "dev:backend": "npm run dev -w apps/backend",
+        "dev:backend": "cd apps/backend && go run . -env-file ../../.env",
         "dev:frontend": "npm run dev -w apps/frontend",
         "format": "npm run format:backend && npm run format:frontend",
-        "format:backend": "npm run format -w apps/backend",
+        "format:backend": "go -C apps/backend fmt ./...",
         "format:frontend": "npm run format -w apps/frontend",
         "format:check:frontend": "npm run format:check -w apps/frontend",
         "lint": "npm run lint:backend && npm run lint:frontend",
-        "lint:fix:backend": "npm run lint:fix -w apps/backend",
-        "lint:backend": "npm run lint -w apps/backend",
+        "lint:fix:backend": "npm run format:backend",
+        "lint:backend": "go -C apps/backend vet ./...",
         "lint:frontend": "npm run lint -w apps/frontend",
         "lint:fix": "npm run lint:fix:backend && npm run lint:fix:frontend",
         "lint:fix:frontend": "npm run lint:fix -w apps/frontend",
         "preview:frontend": "npm run preview -w apps/frontend",
-        "start": "npm run start -w apps/backend",
+        "start": "cd apps/backend && ./dist/streammate",
         "test": "npm run test:backend && npm run test:frontend",
-        "test:backend": "npm run test -w apps/backend",
-        "test:frontend": "npm run test -w apps/frontend",
-        "watch": "npm run watch -w apps/backend"
+        "test:backend": "go -C apps/backend test -race ./...",
+        "test:frontend": "npm run test -w apps/frontend"
     }
 }

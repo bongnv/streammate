@@ -13,17 +13,15 @@ A Stremio addon that aggregates torrents from multiple sources and streams them 
 
 ## Tech Stack
 
-- **Runtime**: Node.js with TypeScript
-- **Framework**: Hono (lightweight web framework)
-- **Storage**: SQLite via better-sqlite3
-- **Structure**: npm workspaces monorepo
-- **Backend build**: Webpack
-- **Frontend**: React, Vite, Mantine (admin UI)
-- **Testing**: Jest
+- **Backend**: Go 1.26+ with go-chi for HTTP routing
+- **Storage**: SQLite with the `modernc.org/sqlite` driver
+- **Frontend**: React, Vite, Mantine and Vitest in an npm workspace
 
 ## Quick Start
 
 ### From source (SQLite)
+
+Install Go 1.26+ and Node.js 24.
 
 ```bash
 npm install
@@ -80,7 +78,7 @@ docker compose up -d
 
 | Variable | Description |
 |---|---|
-| `PORT` | Backend port (default: `3001`) |
+| `PORT` | Backend port. The sample dotenv file and Docker use `3001`. A standalone binary defaults to `3000`. |
 | `WEBSITE_HOSTNAME` | Public hostname for the addon URL (e.g. `myserver.example.com`) |
 | `SCRAPINGANT_API_KEY` | ScrapingAnt key for scraping-protected sources. Startup works without it, but providers that rely on ScrapingAnt can fail or return no results until it is set |
 | `MAGNETZ_API_KEY` | Enables Magnetz movie and TV searches by IMDb ID. Get an `mgz_` key from [Magnetz Apps & API](https://magnetz.eu/account/apps#api-key) with an active membership. Leave blank to use public keyword search. |
@@ -93,7 +91,7 @@ docker compose up -d
 DB_CONN_STRING=sqlite:./data/streammate.db
 ```
 
-The SQLite file is created automatically. Mount the parent directory as a Docker volume for persistence.
+The SQLite file is created automatically. The Go backend can open a database from an earlier Streammate release using the same path. Mount the parent directory as a Docker volume for persistence.
 
 ## Add to Stremio
 
@@ -156,28 +154,30 @@ The image is published to `ghcr.io/OWNER/streammate`. No additional secrets are 
 ```bash
 npm run dev:backend       # Start backend development server
 npm run dev:frontend      # Start Vite frontend development server
-npm run build:backend     # Build backend production bundle
+npm run build:backend     # Build the backend binary
 npm run build:frontend    # Build frontend production assets
+npm start                 # Run the built binary with the current environment
 npm run test              # Run all tests
-npm run test:backend      # Run backend lint and tests
+npm run test:backend      # Run Go tests with the race detector
 npm run test:frontend     # Run frontend tests
 npm run lint:backend      # Check backend code quality
 npm run lint:frontend     # Check frontend code quality
-npm run format            # Auto-format backend code
+npm run format            # Format backend and frontend code
 ```
 
 ## Project Structure
 
 ```
-apps/backend/src/
-  provider/     Torrent source integrations (EZTV, TPB, YTS, etc.)
-  service/      Core business logic (search, indexing, filtering, storage)
-  api/          Backend JSON API routes and middleware
-  model/        Data models
-  client/       External API clients (TMDB, TorBox, ScrapingAnt, TPB)
-  common/       Shared utilities and constants
-apps/backend/test/
-  ...           Test suites mirroring src/ structure
+apps/backend/
+  main.go       Server startup and configuration
+  server.go     Stremio and admin HTTP routes
+  storage.go    SQLite schema and queries
+  index.go      Search coordination and index refreshes
+  providers.go  Torrent provider integrations
+  torznab.go    Torznab queries and RSS parsing
+  torbox.go     TorBox cache checks, file selection, and downloads
+  media.go      Media IDs, release metadata, and filtering
+  upstream.go   HTTP requests and ScrapingAnt throttling
 apps/frontend/src/
   ...           React + Vite admin frontend
 ```

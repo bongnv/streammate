@@ -1,0 +1,247 @@
+package main
+
+import (
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+const (
+	testHash   = "0123456789abcdef0123456789abcdef01234567"
+	testOrigin = "https://admin.example"
+)
+
+func TestAdminReadsAndUpdatesLegacyDatabase(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "legacy.db")
+	old, err := sql.Open("sqlite", file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = old.Exec(`
+		CREATE TABLE indexed_torrent (
+			hash TEXT PRIMARY KEY, imdb_id INTEGER NOT NULL, name TEXT NOT NULL,
+			size INTEGER NOT NULL, seeders INTEGER NOT NULL, updated_at INTEGER NOT NULL, last_cached_at INTEGER
+		);
+		CREATE TABLE indexed_imdb (index_key TEXT PRIMARY KEY, last_indexed_at INTEGER NOT NULL);
+		INSERT INTO indexed_torrent VALUES (?, 1234, 'Legacy release', 123.5, 5, 1700000000000, 1700000001000);
+		INSERT INTO indexed_imdb VALUES ('1234', 1700000000000);
+	`, testHash)
+	old.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := testStore(t, file)
+	stamp, err := store.lastIndexed(t.Context(), "1234")
+	if err != nil || stamp.UnixMilli() != 1700000000000 {
+		t.Fatalf("legacy index marker = %v, %v", stamp, err)
+	}
+	app := &server{store: store, keys: configSet("secret, second", false), origins: configSet(testOrigin+"/", true)}
+	handler := app.routes()
+	base := "/api/torrents"
+	hashPath := base + "/" + strings.ToUpper(testHash)
+	if res := request(t, handler, "OPTIONS", base, "", "", 204); res.Header().Get("Access-Control-Allow-Origin") != testOrigin {
+		t.Fatalf("preflight headers = %v", res.Header())
+	}
+	for _, test := range []struct {
+		token   string
+		status  int
+		message string
+	}{
+		{"", 401, "Missing bearer token"},
+		{"Basic secret", 401, "Malformed bearer token"},
+		{"Bearer other", 403, "Invalid bearer token"},
+	} {
+		res := request(t, handler, "GET", base, test.token, "", test.status)
+		if message := decode[map[string]string](t, res)["message"]; message != test.message {
+			t.Errorf("authorization message = %q, want %q", message, test.message)
+		}
+	}
+	const auth = "Bearer second"
+	encoded := request(t, handler, "GET", "/%61pi/torrents?imdbCode=tt1234", "", "", 401)
+	if encoded.Header().Get("Access-Control-Allow-Origin") != testOrigin {
+		t.Fatalf("encoded API path used incorrect CORS: %v", encoded.Header())
+	}
+	legacy := decode[torrentDTO](t, request(t, handler, "GET", hashPath, auth, "", 200))
+	if legacy.Hash != testHash || legacy.ImdbCode != "tt0001234" || legacy.Size != 123.5 ||
+		legacy.UpdatedAt != "2023-11-14T22:13:20.000Z" || legacy.LastCachedAt != "2023-11-14T22:13:21.000Z" {
+		t.Fatalf("legacy row = %+v", legacy)
+	}
+	input := `{"name":" New release ","size":234.5,"seeders":9,"imdbCode":"tt1234"}`
+	request(t, handler, "POST", base, auth, "null", 400)
+	request(t, handler, "PUT", hashPath, auth, `{"hash":null}`, 400)
+	updated := decode[torrentDTO](t, request(t, handler, "PUT", hashPath, auth, input, 200))
+	if updated.Name != "New release" || updated.Seeders != 9 || updated.LastCachedAt != legacy.LastCachedAt {
+		t.Fatalf("updated row = %+v", updated)
+	}
+	second := strings.Repeat("b", 40)
+	created := decode[torrentDTO](t, request(t, handler, "POST", base, auth,
+		fmt.Sprintf(`{"hash":%q,"name":"Release","size":321,"seeders":17,"imdbCode":"tt1234"}`, second), 201))
+	list := decode[[]torrentDTO](t, request(t, handler, "GET", base+"?imdbCode=tt1234", auth, "", 200))
+	if len(list) != 2 || list[0].Hash != created.Hash || list[1].Hash != testHash {
+		t.Fatalf("sorted list = %+v", list)
+	}
+	archived := decode[torrentDTO](t, request(t, handler, "POST", hashPath+"/archive", auth, "", 200))
+	if !archived.Archived || archived.ImdbCode != "0" || archived.LastCachedAt != legacy.LastCachedAt {
+		t.Fatalf("archived row = %+v", archived)
+	}
+	empty := request(t, handler, "GET", base+"?imdbCode=tt98765", auth, "", 200)
+	if strings.TrimSpace(empty.Body.String()) != "[]" {
+		t.Fatalf("empty list = %s", empty.Body)
+	}
+}
+
+func TestAddonStreamAndDownloadContracts(t *testing.T) {
+	store := testStore(t, ":memory:")
+	client := testUpstream(func(r *http.Request) (int, string) {
+		switch r.URL.Path {
+		case "/3/tv/42/external_ids":
+			if r.URL.Query().Get("api_key") != "tmdb-key" {
+				t.Errorf("TMDB query = %v", r.URL.Query())
+			}
+			return 200, `{"imdb_id":"tt0001234"}`
+		case "/v1/api/torrents/mylist":
+			return 200, fmt.Sprintf(`{"success":true,"data":[{"id":34,"hash":%q,"name":"Example","size":700000000,"download_state":"cached","download_finished":true,"download_present":true,"files":[{"id":1,"name":"Example S01/E20.mkv","size":700000000},{"id":2,"name":"Example S01/E02 2160p DV HEVC.mkv","size":500000000}]}]}`, testHash)
+		case "/v1/api/torrents/checkcached":
+			if got := r.URL.Query()["hash"]; len(got) != 1 || got[0] != testHash {
+				t.Errorf("cache query = %v", r.URL.Query())
+			}
+			return 200, fmt.Sprintf(`{"success":true,"data":[{"hash":%q,"files":[{"id":1,"name":"Example S01/E20.mkv","size":700000000},{"id":2,"name":"Example S01/E02 2160p DV HEVC.mkv","size":500000000}]}]}`, testHash)
+		case "/v1/api/torrents/requestdl":
+			query := r.URL.Query()
+			if query.Get("file_id") != "2" || query.Get("torrent_id") != "34" || query.Get("token") != "box-token" {
+				t.Errorf("download query = %v", query)
+			}
+			return 200, `{"success":true,"data":"https://media.example/file"}`
+		default:
+			t.Errorf("unexpected upstream request %s", r.URL.Redacted())
+			return 500, "{}"
+		}
+	})
+	now := time.Now()
+	for _, key := range []string{"1234", "1234:1", "1234:1:2"} {
+		rows := []torrent{{testHash, "Example 2024 S01 1080p WEB-DL", 1000000000, 3}}
+		if err := store.index(t.Context(), key, 1234, rows, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	index := newIndexer(t.Context(), store, [4][]provider{})
+	t.Cleanup(index.close)
+	app := &server{
+		store: store, index: index, client: client, tmdbKey: "tmdb-key",
+		torbox: &torBox{upstream: client, store: store, token: "box-token"},
+		keys:   configSet("secret", false), baseURL: "https://addon.example",
+	}
+	handler := app.routes()
+	request(t, handler, "GET", "/health", "", "", 200)
+	request(t, handler, "GET", "/wrong/manifest.json", "", "", 403)
+	manifest := request(t, handler, "GET", "/secret/manifest.json", "", "", 200)
+	if got := manifest.Header().Get("Access-Control-Allow-Origin"); got != "*" {
+		t.Errorf("addon CORS = %q", got)
+	}
+	request(t, handler, "GET", "/secret/stream/series/tt0001234.json", "", "", 400)
+	request(t, handler, "GET", "/secret/stream/unsupported/tt0001234.json", "", "", 404)
+	streams := request(t, handler, "GET", "/secret/stream/series/tmdb:tv:42:1:2.json", "", "", 200)
+	if got := streams.Header().Get("Cache-Control"); got != "public, max-age=14400, stale-if-error=604800" {
+		t.Errorf("stream cache control = %q", got)
+	}
+	result := decode[struct {
+		Streams     []streamItem
+		ShouldCache bool
+	}](t, streams)
+	wantPath := "/secret/download/" + testHash + "/1:2"
+	if !result.ShouldCache || len(result.Streams) != 1 {
+		t.Fatalf("streams = %+v", result)
+	}
+	item := result.Streams[0]
+	if item.URL != "https://addon.example"+wantPath || item.Name != "[⭐] 4K DV" ||
+		item.Hints.BingeGroup != "silverscreen|"+testHash || item.Hints.Filename != "E02 2160p DV HEVC.mkv" {
+		t.Errorf("stream = %+v", item)
+	}
+	request(t, handler, "HEAD", wantPath, "", "", 405)
+	redirect := request(t, handler, "GET", wantPath, "", "", 302)
+	if redirect.Header().Get("Location") != "https://media.example/file" ||
+		redirect.Header().Get("Cache-Control") != "public, max-age=86400" {
+		t.Errorf("download headers = %v", redirect.Header())
+	}
+	missing := request(t, handler, "GET", "/secret/download/"+testHash+"/1:3", "", "", 302)
+	if !strings.HasSuffix(missing.Header().Get("Location"), "/failed_unexpected_v2.mp4") {
+		t.Errorf("missing episode redirect = %v", missing.Header())
+	}
+	cached := decode[map[string]any](t, request(t, handler, "POST", "/api/torrents/"+testHash+"/cache", "Bearer secret", "", 200))
+	if cached["alreadyAdded"] != true || cached["downloadPresent"] != true {
+		t.Errorf("cache action = %v", cached)
+	}
+	record, err := store.findTorrent(t.Context(), testHash)
+	if err != nil || !record.LastCachedAt.Valid {
+		t.Errorf("cache marker = %+v, %v", record.LastCachedAt, err)
+	}
+}
+
+func testStore(t *testing.T, file string) *storage {
+	t.Helper()
+	s, err := openStorage("sqlite:" + file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.db.Close() })
+	return s
+}
+
+func request(t *testing.T, h http.Handler, method, path, token, body string, want int) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Header.Set("Origin", testOrigin)
+	if token != "" {
+		req.Header.Set("Authorization", token)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if got := rec.Code; got != want {
+		t.Fatalf("%s %s = %d, want %d: %s", method, path, got, want, rec.Body)
+	}
+	return rec
+}
+
+func decode[T any](t *testing.T, rec *httptest.ResponseRecorder) T {
+	t.Helper()
+	var result T
+	if err := json.NewDecoder(rec.Body).Decode(&result); err != nil {
+		t.Fatal(err)
+	}
+	return result
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+func testUpstream(f func(*http.Request) (int, string)) *upstream {
+	return &upstream{http: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		status, body := f(req)
+		return httptestResult(status, body), nil
+	})}}
+}
+
+func httptestResult(status int, body string) *http.Response {
+	w := httptest.NewRecorder()
+	w.WriteHeader(status)
+	fmt.Fprint(w, body)
+	return w.Result()
+}
+
+func TestDevelopmentModeStillRequiresAdminBearer(t *testing.T) {
+	app := &server{keys: configSet("secret", false), development: true}
+	handler := app.routes()
+	request(t, handler, "GET", "/dev-key/manifest.json", "", "", 200)
+	preflight := request(t, handler, "OPTIONS", "/dev-key/manifest.json", "", "", 204)
+	if preflight.Header().Get("Access-Control-Allow-Methods") != "GET,HEAD,OPTIONS" {
+		t.Fatalf("addon preflight headers = %v", preflight.Header())
+	}
+	request(t, handler, "GET", "/api/torrents?imdbCode=tt0001234", "", "", 401)
+}
