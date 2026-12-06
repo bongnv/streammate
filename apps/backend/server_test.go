@@ -130,7 +130,7 @@ func TestAddonStreamAndDownloadContracts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	index := newIndexer(t.Context(), store, [4][]provider{})
+	index := newIndexer(t.Context(), store, nil)
 	t.Cleanup(index.close)
 	app := &server{
 		store: store, index: index, client: client, tmdbKey: "tmdb-key",

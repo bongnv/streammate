@@ -111,6 +111,15 @@ func (b *torBox) myTorrents(ctx context.Context) ([]accountTorrent, error) {
 	}
 }
 
+func (b *torBox) cachedTorrents(ctx context.Context) ([]torrent, error) {
+	account, err := b.myTorrents(ctx)
+	out := make([]torrent, 0, len(account))
+	for _, row := range account {
+		out = append(out, torrent{row.Hash, row.Name, row.Size, 1})
+	}
+	return out, err
+}
+
 func (b *torBox) refreshAccount(ctx context.Context, load *accountLoad) {
 	torrents, expired, err := b.fetchAccount(ctx)
 	b.accountMu.Lock()

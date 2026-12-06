@@ -14,6 +14,7 @@ const (
 	wholeTitle searchScope = iota
 	seasonPack
 	episodeSearch
+	movieSearch
 )
 
 type provider struct {
@@ -23,7 +24,7 @@ type provider struct {
 
 type indexer struct {
 	store     *storage
-	providers [4][]provider
+	providers imdbProviders
 	ctx       context.Context
 	cancel    context.CancelFunc
 	stopped   chan struct{}
@@ -44,7 +45,7 @@ type indexJob struct {
 	err     error
 }
 
-func newIndexer(ctx context.Context, store *storage, providers [4][]provider) *indexer {
+func newIndexer(ctx context.Context, store *storage, providers imdbProviders) *indexer {
 	ctx, cancel := context.WithCancel(ctx)
 	index := &indexer{
 		store: store, providers: providers, ctx: ctx, cancel: cancel,
@@ -61,7 +62,7 @@ func (ix *indexer) close() {
 
 func (ix *indexer) candidates(ctx context.Context, target media) ([]candidate, bool, error) {
 	if target.Kind == movie {
-		return ix.search(ctx, target, wholeTitle)
+		return ix.search(ctx, target, movieSearch)
 	}
 	var wg sync.WaitGroup
 	var results [3]struct {
@@ -203,9 +204,6 @@ func (ix *indexer) refresh(job *indexJob) ([]candidate, error) {
 		return enrichIndexed(rows), err
 	}
 	providers := ix.providers[job.scope]
-	if target.Kind == movie {
-		providers = ix.providers[3]
-	}
 	tasks := make([]searchTask, 0, len(providers))
 	for _, p := range providers {
 		tasks = append(tasks, searchTask{p.name, func() ([]torrent, error) {

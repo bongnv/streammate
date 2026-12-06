@@ -31,8 +31,7 @@ func TestIndexerCoalescesFirstLoadAndRefreshesStaleData(t *testing.T) {
 			return nil, ctx.Err()
 		}
 	}}
-	var providers [4][]provider
-	providers[3] = []provider{source}
+	providers := imdbProviders{movieSearch: {source}}
 	index := newIndexer(t.Context(), store, providers)
 	t.Cleanup(index.close)
 	target := media{Kind: movie, ImdbID: 1234, ImdbCode: "tt0001234"}
@@ -47,7 +46,7 @@ func TestIndexerCoalescesFirstLoadAndRefreshesStaleData(t *testing.T) {
 		first <- result{items, fresh, err}
 	}()
 	await(t, started)
-	shared := index.enqueue("1234", target, wholeTitle)
+	shared := index.enqueue("1234", target, movieSearch)
 	release <- struct{}{}
 	firstResult := await(t, first)
 	await(t, shared.done)
@@ -68,7 +67,7 @@ func TestIndexerCoalescesFirstLoadAndRefreshesStaleData(t *testing.T) {
 		t.Fatalf("stale search = %v, %v, %v", items, fresh, err)
 	}
 	await(t, started)
-	refresh := index.enqueue("1234", target, wholeTitle)
+	refresh := index.enqueue("1234", target, movieSearch)
 	release <- struct{}{}
 	await(t, refresh.done)
 	items, fresh, err = index.candidates(t.Context(), target)
@@ -125,7 +124,15 @@ func TestTorznabQueriesAndReadsNamespacedFeed(t *testing.T) {
 	</channel></rss>`, testHash)
 	client := testUpstream(func(req *http.Request) (int, string) {
 		query := req.URL.Query()
-		expected := map[string]string{"t": "tvsearch", "imdbid": "0001234", "season": "1", "ep": "2", "apikey": "membership", "extended": "1", "o": "xml"}
+		if len(query["t"]) != 1 || len(query["apikey"]) != 1 {
+			t.Errorf("query includes duplicate search type or API key: %v", query)
+		}
+		expected := map[string]string{"apikey": "membership", "extended": "1", "o": "xml", "instance": "mirror"}
+		if query.Get("t") == "search" {
+			expected["q"], expected["imdbid"], expected["season"], expected["ep"] = "Show S01E02", "", "", ""
+		} else {
+			expected["t"], expected["imdbid"], expected["season"], expected["ep"] = "tvsearch", "0001234", "1", "2"
+		}
 		for key, want := range expected {
 			if query.Get(key) != want {
 				t.Errorf("query %s = %q, want %q", key, query.Get(key), want)
@@ -133,7 +140,7 @@ func TestTorznabQueriesAndReadsNamespacedFeed(t *testing.T) {
 		}
 		return 200, feed
 	})
-	provider := torznab{client, "https://indexer.example/api", "membership"}
+	provider := torznab{endpoint: "https://indexer.example/api?t=default&apikey=default&instance=mirror", fetch: client.fetch, apiKey: "membership"}
 	target := media{Kind: series, ImdbID: 1234, ImdbCode: "tt0001234", Season: 1, Episode: 2}
 	rows, err := provider.byIMDb(t.Context(), target, episodeSearch)
 	if err != nil || len(rows) != 2 {
@@ -144,6 +151,10 @@ func TestTorznabQueriesAndReadsNamespacedFeed(t *testing.T) {
 	}
 	if want := (torrent{strings.Repeat("0", 40), "Show S01 2160p", 800000000, 0}); rows[1] != want {
 		t.Errorf("base32 item = %+v, want %+v", rows[1], want)
+	}
+	keywordRows, err := provider.byKeyword(t.Context(), "Show S01E02", target)
+	if err != nil || !slices.Equal(keywordRows, rows) {
+		t.Errorf("keyword results = %+v, %v, want %+v", keywordRows, err, rows)
 	}
 	if _, err := parseTorznab([]byte(`<error code="100" description="sensitive"/>`)); err == nil || err.Error() != "Torznab error 100" {
 		t.Errorf("Torznab error = %v", err)
@@ -162,7 +173,8 @@ func TestZileanAcceptsNumericAndQuotedSizes(t *testing.T) {
 			{"info_hash":"missing","raw_title":"Missing size","size":null}
 		]`
 	})
-	rows, err := client.zilean(t.Context(), media{ImdbCode: "tt0001234"}, wholeTitle)
+	adapter := zileanAdapter{endpoint: "https://indexer.example/dmm/filtered", fetch: client.fetch}
+	rows, err := adapter.byIMDb(t.Context(), media{ImdbCode: "tt0001234"}, movieSearch)
 	want := []torrent{{"numeric", "Numeric size", 700000000, 1}, {"quoted", "Quoted size", 800000000, 1}}
 	if err != nil || !slices.Equal(rows, want) {
 		t.Fatalf("Zilean results = %+v, %v, want %+v", rows, err, want)
@@ -192,17 +204,18 @@ func TestActiveJSONProviderFormats(t *testing.T) {
 		case "eztv.yt":
 			return 200, fmt.Sprintf(`{"torrents":[{"hash":%q,"title":"Example S01E02","size_bytes":"700000000","seeds":5}]}`, testHash)
 		case "torrentio.strem.fun":
+			if target.Path != "/qualityfilter=threed,scr,cam/stream/series/tt0001234:1:2.json" {
+				t.Errorf("Torrentio episode request path = %q", target.Path)
+			}
 			return 200, fmt.Sprintf(`{"streams":[{"infoHash":%q,"title":"Example S01E02\n👤 7 💾 1.5 GB"}]}`, testHash)
 		case "apibay.org":
 			return 200, fmt.Sprintf(`[{"info_hash":%q,"name":"Example 1080p","size":"700000000","seeders":"12"}]`, testHash)
-		case "magnetz.eu":
-			return 200, fmt.Sprintf(`{"data":[{"info_hash":%q,"name":"Example 1080p","size":700000000,"seeders":11}]}`, testHash)
 		default:
 			t.Errorf("unexpected provider: %s", target.Host)
 			return 500, "{}"
 		}
 	})
-	s := &scraper{upstream: client, key: "scraping-key", gate: make(chan struct{}, 1)}
+	scraped := newScrapingAntFetcher(client, "scraping-key")
 	target := media{Kind: series, ImdbCode: "tt0001234", ImdbID: 1234, Season: 1, Episode: 2}
 	for _, test := range []struct {
 		name  string
@@ -210,14 +223,11 @@ func TestActiveJSONProviderFormats(t *testing.T) {
 		size  float64
 		seeds int64
 	}{
-		{"zilean", client.zilean, 700000000, 1},
-		{"yts", client.yts, 700000000, 14},
-		{"eztv", s.eztv, 700000000, 5},
-		{"torrentio", s.torrentio, 1.5 * (1 << 30), 7},
-		{"tpb", s.tpbIMDb, 700000000, 12},
-		{"magnetz", func(ctx context.Context, _ media, _ searchScope) ([]torrent, error) {
-			return client.magnetz(ctx, "Example")
-		}, 700000000, 11},
+		{"zilean", zileanAdapter{"https://zileanfortheweebs.midnightignite.me/dmm/filtered", client.fetch}.byIMDb, 700000000, 1},
+		{"yts", ytsAdapter{"https://yts.lt/api/v2/movie_details.json", client.fetch}.byIMDb, 700000000, 14},
+		{"eztv", eztvAdapter{"https://eztv.yt/api/get-torrents", scraped}.byIMDb, 700000000, 5},
+		{"torrentio", torrentioAdapter{"https://torrentio.strem.fun/qualityfilter=threed,scr,cam/stream", scraped}.byIMDb, 1.5 * (1 << 30), 7},
+		{"tpb", tpbAdapter{"https://apibay.org/q.php", scraped}.byIMDb, 700000000, 12},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			rows, err := test.fetch(t.Context(), target, episodeSearch)
@@ -250,10 +260,9 @@ func TestFailedIndexWriteLeavesSearchRetryable(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var providers [4][]provider
-	providers[3] = []provider{{"fixture", func(context.Context, media, searchScope) ([]torrent, error) {
+	providers := imdbProviders{movieSearch: {{"fixture", func(context.Context, media, searchScope) ([]torrent, error) {
 		return []torrent{{testHash, "Example 2025 1080p", minFileSize, 5}}, nil
-	}}}
+	}}}}
 	index := newIndexer(ctx, store, providers)
 	t.Cleanup(index.close)
 	target := media{Kind: movie, ImdbID: 1234, ImdbCode: "tt0001234"}
@@ -293,19 +302,19 @@ func TestMetaSearchUsesCinemetaToFilterIndependentSources(t *testing.T) {
 			}
 			return 200, `{}`
 		case "bitmagnetfortheweebs.midnightignite.me":
-			return 503, "unavailable"
-		case "magnetz.eu":
 			keywordRequests.Add(1)
-			switch r.URL.Query().Get("query") {
+			switch r.URL.Query().Get("q") {
 			case "Example Movie 2024":
-				return 200, fmt.Sprintf(`{"data":[
-					{"info_hash":%q,"name":"Example.Movie.2024.1080p","size":700000000,"seeders":4},
-					{"info_hash":%q,"name":"Example.Movie.2010.1080p","size":700000000,"seeders":4}
-				]}`, testHash, otherYear)
+				return 200, fmt.Sprintf(`<rss><channel>
+					<item><guid>%s</guid><title>Example.Movie.2024.1080p</title><size>700000000</size></item>
+					<item><guid>%s</guid><title>Example.Movie.2010.1080p</title><size>700000000</size></item>
+				</channel></rss>`, testHash, otherYear)
 			case "Example Movie":
-				return 200, fmt.Sprintf(`{"data":[{"info_hash":%q,"name":"Different.Movie.2024.1080p","size":700000000,"seeders":4}]}`, otherYear)
+				return 200, fmt.Sprintf(`<rss><channel>
+					<item><guid>%s</guid><title>Different.Movie.2024.1080p</title><size>700000000</size></item>
+				</channel></rss>`, otherYear)
 			default:
-				t.Errorf("unexpected Magnetz keyword %q", r.URL.Query().Get("query"))
+				t.Errorf("unexpected Bitmagnet keyword %q", r.URL.Query().Get("q"))
 				return 500, "{}"
 			}
 		case "api.torbox.app":
@@ -318,10 +327,10 @@ func TestMetaSearchUsesCinemetaToFilterIndependentSources(t *testing.T) {
 	})
 	box := &torBox{upstream: client, token: "token", lifecycle: t.Context()}
 	sources := newProviders(client, box, "", "")
-	if len(sources[3]) == 0 {
+	if len(sources[movieSearch]) == 0 {
 		t.Fatal("missing movie providers")
 	}
-	meta := sources[3][len(sources[3])-1]
+	meta := sources[movieSearch][len(sources[movieSearch])-1]
 	if meta.name != "MetaSearch" {
 		t.Fatalf("last movie provider is %s", meta.name)
 	}
@@ -337,6 +346,37 @@ func TestMetaSearchUsesCinemetaToFilterIndependentSources(t *testing.T) {
 	}
 	if accountRequests.Load() != 1 || keywordRequests.Load() != 2 {
 		t.Fatal("search continued after Cinemeta failed")
+	}
+}
+
+func TestMagnetzRequiresMembershipKey(t *testing.T) {
+	client := testUpstream(func(r *http.Request) (int, string) {
+		query := r.URL.Query()
+		if r.URL.Host != "magnetz.eu" || r.URL.Path != "/api/torznab" ||
+			query.Get("apikey") != "membership" || query.Get("t") != "movie" || query.Get("imdbid") != "0001234" {
+			t.Errorf("expected a keyed Magnetz Torznab IMDb lookup")
+		}
+		return 200, `<rss><channel/></rss>`
+	})
+	findMagnetz := func(key string) provider {
+		sources := newProviders(client, nil, "", key)
+		for _, source := range sources[movieSearch] {
+			if source.name == "Magnetz Torznab" {
+				return source
+			}
+		}
+		return provider{}
+	}
+	if got := findMagnetz(" "); got.fetch != nil {
+		t.Fatal("Magnetz was registered for an empty key")
+	}
+	source := findMagnetz(" membership ")
+	if source.fetch == nil {
+		t.Fatal("Magnetz was not registered for a configured key")
+	}
+	target := media{Kind: movie, ImdbCode: "tt0001234", ImdbID: 1234}
+	if _, err := source.fetch(t.Context(), target, movieSearch); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -356,8 +396,9 @@ func TestEZTVReturnsFirstPageWhenNextPageFails(t *testing.T) {
 		row := fmt.Sprintf(`{"hash":%q,"title":"Example S01E02","size_bytes":"700000000","seeds":5}`, testHash)
 		return 200, `{"torrents":[` + strings.Repeat(row+",", 99) + row + `]}`
 	})
-	s := &scraper{upstream: client, key: "scraping-key", gate: make(chan struct{}, 1)}
-	got, err := s.eztv(t.Context(), media{ImdbCode: "tt0001234"}, wholeTitle)
+	scraped := newScrapingAntFetcher(client, "scraping-key")
+	adapter := eztvAdapter{endpoint: "https://eztv.example/api/get-torrents", fetch: scraped}
+	got, err := adapter.byIMDb(t.Context(), media{ImdbCode: "tt0001234"}, wholeTitle)
 	if err == nil || len(got) != 100 || !slices.Equal(requests, []string{"1", "2"}) {
 		t.Fatalf("EZTV rows = %d, pages = %v, err = %v", len(got), requests, err)
 	}

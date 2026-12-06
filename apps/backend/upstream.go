@@ -14,24 +14,46 @@ import (
 
 type upstream struct{ http *http.Client }
 
+type fetcher func(context.Context, string, url.Values) ([]byte, error)
+
 const userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+
+func (u *upstream) fetch(ctx context.Context, endpoint string, params url.Values) ([]byte, error) {
+	var body []byte
+	err := u.request(ctx, 8*time.Second, http.MethodGet, endpoint, params, nil, "", "", &body)
+	return body, err
+}
+
+func fetchJSON(ctx context.Context, fetch fetcher, endpoint string, params url.Values, destination any) error {
+	body, err := fetch(ctx, endpoint, params)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(body, destination)
+}
 
 func (u *upstream) getJSON(ctx context.Context, endpoint string, params url.Values, destination any) error {
 	return u.request(ctx, 8*time.Second, http.MethodGet, endpoint, params, nil, "", "", destination)
 }
 
-func (u *upstream) request(ctx context.Context, timeout time.Duration, method, endpoint string, params url.Values, body io.Reader, contentType, token string, destination any) error {
+func upstreamURL(endpoint string, params url.Values) (*url.URL, error) {
 	target, err := url.Parse(endpoint)
 	if err != nil {
-		return errors.New("invalid upstream URL")
+		return nil, errors.New("invalid upstream URL")
 	}
 	query := target.Query()
 	for k, values := range params {
-		for _, value := range values {
-			query.Add(k, value)
-		}
+		query[k] = values
 	}
 	target.RawQuery = query.Encode()
+	return target, nil
+}
+
+func (u *upstream) request(ctx context.Context, timeout time.Duration, method, endpoint string, params url.Values, body io.Reader, contentType, token string, destination any) error {
+	target, err := upstreamURL(endpoint, params)
+	if err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, method, target.String(), body)
@@ -76,34 +98,27 @@ func (u *upstream) request(ctx context.Context, timeout time.Duration, method, e
 	return nil
 }
 
-type scraper struct {
-	*upstream
-	key  string
-	gate chan struct{}
-}
-
-func (s *scraper) get(ctx context.Context, target string, destination any) error {
-	if s.key == "" {
-		return errors.New("SCRAPINGANT_API_KEY is required to use ScrapingAnt-backed providers")
+func newScrapingAntFetcher(client *upstream, key string) fetcher {
+	key = strings.TrimSpace(key)
+	gate := make(chan struct{}, 1)
+	return func(ctx context.Context, endpoint string, params url.Values) ([]byte, error) {
+		if key == "" {
+			return nil, errors.New("SCRAPINGANT_API_KEY is required to use ScrapingAnt-backed providers")
+		}
+		target, err := upstreamURL(endpoint, params)
+		if err != nil {
+			return nil, err
+		}
+		select {
+		case gate <- struct{}{}:
+			defer func() { <-gate }()
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		var body []byte
+		err = client.request(ctx, 10*time.Second, http.MethodGet, "https://api.scrapingant.com/v2/general",
+			url.Values{"url": {target.String()}, "x-api-key": {key}, "browser": {"false"}, "timeout": {"9"}},
+			nil, "", "", &body)
+		return body, err
 	}
-	select {
-	case s.gate <- struct{}{}:
-		defer func() { <-s.gate }()
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-	return s.request(ctx, 10*time.Second, http.MethodGet, "https://api.scrapingant.com/v2/general",
-		url.Values{"url": {target}, "x-api-key": {s.key}, "browser": {"false"}, "timeout": {"9"}},
-		nil, "", "", destination)
-}
-
-func endpointWithQuery(endpoint string, params url.Values) string {
-	if len(params) == 0 {
-		return endpoint
-	}
-	var separator = "?"
-	if strings.Contains(endpoint, "?") {
-		separator = "&"
-	}
-	return endpoint + separator + params.Encode()
 }

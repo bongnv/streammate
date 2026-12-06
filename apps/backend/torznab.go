@@ -9,17 +9,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 )
 
 type torznab struct {
-	client   *upstream
 	endpoint string
+	fetch    fetcher
 	apiKey   string
 }
 
@@ -27,7 +25,7 @@ func (t torznab) byIMDb(ctx context.Context, target media, scope searchScope) ([
 	params := url.Values{"t": {movie}, "imdbid": {target.ImdbCode[2:]}}
 	if target.Kind == series {
 		params.Set("t", "tvsearch")
-		if scope >= seasonPack && target.Season > 0 {
+		if (scope == seasonPack || scope == episodeSearch) && target.Season > 0 {
 			params.Set("season", strconv.Itoa(target.Season))
 		}
 		if scope == episodeSearch && target.Episode > 0 {
@@ -37,14 +35,18 @@ func (t torznab) byIMDb(ctx context.Context, target media, scope searchScope) ([
 	return t.query(ctx, params)
 }
 
+func (t torznab) byKeyword(ctx context.Context, keyword string, _ media) ([]torrent, error) {
+	return t.query(ctx, url.Values{"t": {"search"}, "q": {keyword}})
+}
+
 func (t torznab) query(ctx context.Context, params url.Values) ([]torrent, error) {
 	params.Set("extended", "1")
 	params.Set("o", "xml")
 	if t.apiKey != "" {
 		params.Set("apikey", t.apiKey)
 	}
-	var body []byte
-	if err := t.client.request(ctx, 8*time.Second, http.MethodGet, t.endpoint, params, nil, "", "", &body); err != nil {
+	body, err := t.fetch(ctx, t.endpoint, params)
+	if err != nil {
 		return nil, err
 	}
 	return parseTorznab(body)
