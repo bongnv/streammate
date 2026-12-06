@@ -51,7 +51,11 @@ func run() error {
 	defer stop()
 	client := &upstream{http: &http.Client{}}
 	torbox := &torBox{upstream: client, store: store, token: os.Getenv("TORBOX_API_TOKEN"), lifecycle: ctx}
-	providers := newProviders(client, torbox, os.Getenv("SCRAPINGANT_API_KEY"), os.Getenv("MAGNETZ_API_KEY"))
+	providers := newProviders(client, torbox, providerKeys{
+		scrapingAnt: os.Getenv("SCRAPINGANT_API_KEY"),
+		magnetz:     os.Getenv("MAGNETZ_API_KEY"),
+		rarbg:       os.Getenv("RARBG_API_KEY"),
+	})
 	index := newIndexer(ctx, store, providers)
 	defer index.close()
 	app := &server{

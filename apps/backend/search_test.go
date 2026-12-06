@@ -326,7 +326,7 @@ func TestMetaSearchUsesCinemetaToFilterIndependentSources(t *testing.T) {
 		}
 	})
 	box := &torBox{upstream: client, token: "token", lifecycle: t.Context()}
-	sources := newProviders(client, box, "", "")
+	sources := newProviders(client, box, providerKeys{})
 	if len(sources[movieSearch]) == 0 {
 		t.Fatal("missing movie providers")
 	}
@@ -359,7 +359,7 @@ func TestMagnetzRequiresMembershipKey(t *testing.T) {
 		return 200, `<rss><channel/></rss>`
 	})
 	findMagnetz := func(key string) provider {
-		sources := newProviders(client, nil, "", key)
+		sources := newProviders(client, nil, providerKeys{magnetz: key})
 		for _, source := range sources[movieSearch] {
 			if source.name == "Magnetz Torznab" {
 				return source

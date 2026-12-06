@@ -10,9 +10,15 @@ func (p imdbProviders) add(source provider, scopes ...searchScope) {
 	}
 }
 
-func newProviders(client *upstream, box *torBox, scrapingKey, magnetzKey string) imdbProviders {
+type providerKeys struct {
+	scrapingAnt string
+	magnetz     string
+	rarbg       string
+}
+
+func newProviders(client *upstream, box *torBox, keys providerKeys) imdbProviders {
 	direct := client.fetch
-	scraped := newScrapingAntFetcher(client, scrapingKey)
+	scraped := newScrapingAntFetcher(client, keys.scrapingAnt)
 	stremThru := torznab{endpoint: "https://stremthru.13377001.xyz/v0/torznab/api", fetch: direct}
 	bitmagnet := torznab{endpoint: "https://bitmagnetfortheweebs.midnightignite.me/torznab/api", fetch: direct}
 	zilean := zileanAdapter{endpoint: "https://zileanfortheweebs.midnightignite.me/dmm/filtered", fetch: direct}
@@ -21,14 +27,14 @@ func newProviders(client *upstream, box *torBox, scrapingKey, magnetzKey string)
 	eztv := eztvAdapter{endpoint: "https://eztv.yt/api/get-torrents", fetch: scraped}
 	tpb := tpbAdapter{endpoint: "https://apibay.org/q.php", fetch: scraped}
 	torlock := torznab{endpoint: "https://www.torlock.com/torznab/api", fetch: scraped}
-	rarbg := torznab{endpoint: "https://therarbg.to/api/torznab", fetch: scraped}
+	rarbg := torznab{endpoint: "https://therarbg.to/api/torznab", fetch: scraped, apiKey: strings.TrimSpace(keys.rarbg)}
 
 	sources := make(imdbProviders)
 	allScopes := []searchScope{movieSearch, wholeTitle, seasonPack, episodeSearch}
 	sources.add(provider{"StremThru Torznab", stremThru.byIMDb}, allScopes...)
 	sources.add(provider{"Bitmagnet Torznab", bitmagnet.byIMDb}, allScopes...)
-	if magnetzKey = strings.TrimSpace(magnetzKey); magnetzKey != "" {
-		magnetz := torznab{endpoint: "https://magnetz.eu/api/torznab", fetch: direct, apiKey: magnetzKey}
+	if key := strings.TrimSpace(keys.magnetz); key != "" {
+		magnetz := torznab{endpoint: "https://magnetz.eu/api/torznab", fetch: direct, apiKey: key}
 		sources.add(provider{"Magnetz Torznab", magnetz.byIMDb}, allScopes...)
 	}
 	sources.add(provider{"The RarBg Torznab", rarbg.byIMDb}, movieSearch, wholeTitle)

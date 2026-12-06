@@ -14,7 +14,7 @@ import (
 
 func TestDefaultIMDbProviderCatalog(t *testing.T) {
 	for _, key := range []string{"", "membership"} {
-		catalog := newProviders(&upstream{}, nil, "", key)
+		catalog := newProviders(&upstream{}, nil, providerKeys{magnetz: key})
 		for _, test := range []struct {
 			scope searchScope
 			extra []string
@@ -175,8 +175,18 @@ func TestScrapingAntFetcherPreservesTargetQueryAndCancelsWaitingCall(t *testing.
 }
 
 func TestTorlockAndRarBgUseScrapingAnt(t *testing.T) {
+	t.Run("anonymous", func(t *testing.T) { testScrapedTorznabProviders(t, " ") })
+	t.Run("with The RarBg key", func(t *testing.T) { testScrapedTorznabProviders(t, " trb_fixture+key ") })
+}
+
+func testScrapedTorznabProviders(t *testing.T, rarbgKey string) {
+	t.Helper()
 	const torlockHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	const rarbgHash = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	var wantAPIKey []string
+	if key := strings.TrimSpace(rarbgKey); key != "" {
+		wantAPIKey = []string{key}
+	}
 	var torlockKeywords, rarbgKeywords, rarbgIMDb atomic.Int32
 	feed := func(hash string) string {
 		return fmt.Sprintf(`<rss xmlns:t="http://torznab.com/schemas/2015/feed"><channel>
@@ -217,7 +227,7 @@ func TestTorlockAndRarBgUseScrapingAnt(t *testing.T) {
 		switch target.Host {
 		case "www.torlock.com":
 			torlockKeywords.Add(1)
-			if target.Path != "/torznab/api" || query.Get("t") != "search" || query.Has("imdbid") {
+			if target.Path != "/torznab/api" || query.Get("t") != "search" || query.Has("imdbid") || query.Has("apikey") {
 				t.Errorf("unexpected Torlock request: %s", target)
 			}
 			switch query.Get("q") {
@@ -229,6 +239,9 @@ func TestTorlockAndRarBgUseScrapingAnt(t *testing.T) {
 		case "therarbg.to":
 			if target.Path != "/api/torznab" {
 				t.Errorf("unexpected The RarBg path %s", target.Path)
+			}
+			if !slices.Equal(query["apikey"], wantAPIKey) {
+				t.Error("unexpected The RarBg API key in target request")
 			}
 			switch query.Get("t") {
 			case "movie":
@@ -252,7 +265,7 @@ func TestTorlockAndRarBgUseScrapingAnt(t *testing.T) {
 	})
 
 	box := &torBox{upstream: client, token: "token", lifecycle: t.Context()}
-	sources := newProviders(client, box, "scraping-key", "")[movieSearch]
+	sources := newProviders(client, box, providerKeys{scrapingAnt: "scraping-key", rarbg: rarbgKey})[movieSearch]
 	target := media{Kind: movie, ImdbCode: "tt0001234", ImdbID: 1234}
 	for _, test := range []struct {
 		name       string
