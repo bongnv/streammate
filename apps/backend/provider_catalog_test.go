@@ -19,8 +19,8 @@ func TestDefaultIMDbProviderCatalog(t *testing.T) {
 			scope searchScope
 			extra []string
 		}{
-			{movieSearch, []string{"Zilean", "Torrentio", "YTS", "TPB"}},
-			{wholeTitle, []string{"Zilean", "EZTV", "TPB"}},
+			{movieSearch, []string{"The RarBg Torznab", "Zilean", "Torrentio", "YTS", "TPB"}},
+			{wholeTitle, []string{"The RarBg Torznab", "Zilean", "EZTV", "TPB"}},
 			{seasonPack, nil},
 			{episodeSearch, []string{"Torrentio"}},
 		} {
@@ -171,5 +171,114 @@ func TestScrapingAntFetcherPreservesTargetQueryAndCancelsWaitingCall(t *testing.
 	close(release)
 	if err := await(t, first); err != nil || requests.Load() != 1 {
 		t.Errorf("first fetch = %v, requests = %d", err, requests.Load())
+	}
+}
+
+func TestTorlockAndRarBgUseScrapingAnt(t *testing.T) {
+	const torlockHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	const rarbgHash = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	var torlockKeywords, rarbgKeywords, rarbgIMDb atomic.Int32
+	feed := func(hash string) string {
+		return fmt.Sprintf(`<rss xmlns:t="http://torznab.com/schemas/2015/feed"><channel>
+			<item><title>Example.Movie.2024.1080p</title><guid>%s</guid><size>700000000</size>
+				<t:attr name="seeders" value="5"/>
+			</item>
+		</channel></rss>`, hash)
+	}
+	client := testUpstream(func(req *http.Request) (int, string) {
+		switch req.URL.Host {
+		case "v3-cinemeta.strem.io":
+			return 200, `{"meta":{"name":"Example Movie","releaseInfo":"2024"}}`
+		case "bitmagnetfortheweebs.midnightignite.me":
+			return 200, `<rss><channel/></rss>`
+		case "api.torbox.app":
+			return 200, `{"success":true,"data":[]}`
+		case "api.scrapingant.com":
+			if req.URL.Path != "/v2/general" || req.URL.Query().Get("x-api-key") != "scraping-key" {
+				t.Errorf("unexpected ScrapingAnt request")
+			}
+		default:
+			t.Errorf("unexpected direct request to %s", req.URL.Host)
+			return 500, ""
+		}
+
+		target, err := url.Parse(req.URL.Query().Get("url"))
+		if err != nil {
+			t.Errorf("invalid ScrapingAnt target: %v", err)
+			return 500, ""
+		}
+		if target.Host == "apibay.org" {
+			return 200, "[]"
+		}
+		query := target.Query()
+		if query.Get("extended") != "1" || query.Get("o") != "xml" {
+			t.Errorf("expected Torznab XML query, got %v", query)
+		}
+		switch target.Host {
+		case "www.torlock.com":
+			torlockKeywords.Add(1)
+			if target.Path != "/torznab/api" || query.Get("t") != "search" || query.Has("imdbid") {
+				t.Errorf("unexpected Torlock request: %s", target)
+			}
+			switch query.Get("q") {
+			case "Example Movie 2024":
+				return 502, ""
+			case "Example Movie":
+				return 200, feed(torlockHash)
+			}
+		case "therarbg.to":
+			if target.Path != "/api/torznab" {
+				t.Errorf("unexpected The RarBg path %s", target.Path)
+			}
+			switch query.Get("t") {
+			case "movie":
+				rarbgIMDb.Add(1)
+				if query.Get("imdbid") != "0001234" || query.Has("q") {
+					t.Errorf("unexpected The RarBg IMDb query: %v", query)
+				}
+				return 200, feed(rarbgHash)
+			case "search":
+				rarbgKeywords.Add(1)
+				if query.Get("q") == "Example Movie" {
+					return 200, feed(rarbgHash)
+				}
+				if query.Get("q") == "Example Movie 2024" {
+					return 200, "<rss><channel/></rss>"
+				}
+			}
+		}
+		t.Errorf("unexpected ScrapingAnt target request: %s", target)
+		return 500, ""
+	})
+
+	box := &torBox{upstream: client, token: "token", lifecycle: t.Context()}
+	sources := newProviders(client, box, "scraping-key", "")[movieSearch]
+	target := media{Kind: movie, ImdbCode: "tt0001234", ImdbID: 1234}
+	for _, test := range []struct {
+		name       string
+		wantHashes []string
+	}{
+		{"The RarBg Torznab", []string{rarbgHash}},
+		{"MetaSearch", []string{torlockHash, rarbgHash}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			index := slices.IndexFunc(sources, func(p provider) bool { return p.name == test.name })
+			if index < 0 {
+				t.Fatalf("provider %s is missing", test.name)
+			}
+			rows, err := sources[index].fetch(t.Context(), target, movieSearch)
+			if err != nil || len(rows) != len(test.wantHashes) {
+				t.Fatalf("results = %+v, %v", rows, err)
+			}
+			for i, row := range rows {
+				if row.Hash != test.wantHashes[i] || row.Seeds != 5 || row.Size != 700000000 {
+					t.Errorf("unexpected parsed torrent %+v", row)
+				}
+			}
+		})
+	}
+	if torlockKeywords.Load() != 2 || rarbgKeywords.Load() != 2 || rarbgIMDb.Load() != 1 {
+		t.Errorf("Torlock keyword calls: %d, The RarBg keyword calls: %d, The RarBg IMDb calls: %d",
+			torlockKeywords.Load(), rarbgKeywords.Load(), rarbgIMDb.Load())
 	}
 }

@@ -20,6 +20,8 @@ func newProviders(client *upstream, box *torBox, scrapingKey, magnetzKey string)
 	torrentio := torrentioAdapter{endpoint: "https://torrentio.strem.fun/qualityfilter=threed,scr,cam/stream", fetch: scraped}
 	eztv := eztvAdapter{endpoint: "https://eztv.yt/api/get-torrents", fetch: scraped}
 	tpb := tpbAdapter{endpoint: "https://apibay.org/q.php", fetch: scraped}
+	torlock := torznab{endpoint: "https://www.torlock.com/torznab/api", fetch: scraped}
+	rarbg := torznab{endpoint: "https://therarbg.to/api/torznab", fetch: scraped}
 
 	sources := make(imdbProviders)
 	allScopes := []searchScope{movieSearch, wholeTitle, seasonPack, episodeSearch}
@@ -29,6 +31,7 @@ func newProviders(client *upstream, box *torBox, scrapingKey, magnetzKey string)
 		magnetz := torznab{endpoint: "https://magnetz.eu/api/torznab", fetch: direct, apiKey: magnetzKey}
 		sources.add(provider{"Magnetz Torznab", magnetz.byIMDb}, allScopes...)
 	}
+	sources.add(provider{"The RarBg Torznab", rarbg.byIMDb}, movieSearch, wholeTitle)
 	sources.add(provider{"Zilean", zilean.byIMDb}, movieSearch, wholeTitle)
 	sources.add(provider{"Torrentio", torrentio.byIMDb}, movieSearch, episodeSearch)
 	sources.add(provider{"YTS", yts.byIMDb}, movieSearch)
@@ -41,6 +44,8 @@ func newProviders(client *upstream, box *torBox, scrapingKey, magnetzKey string)
 		keywords: []keywordProvider{
 			{"TPB keyword", tpb.byKeyword},
 			{"Bitmagnet keyword", bitmagnet.byKeyword},
+			{"Torlock keyword", torlock.byKeyword},
+			{"The RarBg keyword", rarbg.byKeyword},
 		},
 		cache: []cacheProvider{{"TorBox account", box.cachedTorrents}},
 	}
