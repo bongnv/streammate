@@ -41,14 +41,17 @@ func newProviders(client *upstream, box *torBox, scrapingKey, magnetzKey string)
 
 func (u *upstream) zilean(ctx context.Context, target media, _ searchScope) ([]torrent, error) {
 	var rows []struct {
-		Hash string  `json:"info_hash"`
-		Name string  `json:"raw_title"`
-		Size float64 `json:"size"`
+		Hash string      `json:"info_hash"`
+		Name string      `json:"raw_title"`
+		Size SafeFloat64 `json:"size"`
 	}
 	err := u.getJSON(ctx, "https://zileanfortheweebs.midnightignite.me/dmm/filtered", url.Values{"imdbId": {target.ImdbCode}}, &rows)
 	out := make([]torrent, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, torrent{row.Hash, row.Name, row.Size, 1})
+		if !row.Size.Valid || row.Size.Value <= 0 {
+			continue
+		}
+		out = append(out, torrent{row.Hash, row.Name, row.Size.Value, 1})
 	}
 	return out, err
 }

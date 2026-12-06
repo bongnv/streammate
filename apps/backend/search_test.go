@@ -150,6 +150,25 @@ func TestTorznabQueriesAndReadsNamespacedFeed(t *testing.T) {
 	}
 }
 
+func TestZileanAcceptsNumericAndQuotedSizes(t *testing.T) {
+	client := testUpstream(func(r *http.Request) (int, string) {
+		if got := r.URL.Query().Get("imdbId"); got != "tt0001234" {
+			t.Errorf("Zilean query IMDb ID = %q", got)
+		}
+		return 200, `[
+			{"info_hash":"numeric","raw_title":"Numeric size","size":700000000},
+			{"info_hash":"quoted","raw_title":"Quoted size","size":"800000000"},
+			{"info_hash":"invalid","raw_title":"Malformed size","size":"unknown"},
+			{"info_hash":"missing","raw_title":"Missing size","size":null}
+		]`
+	})
+	rows, err := client.zilean(t.Context(), media{ImdbCode: "tt0001234"}, wholeTitle)
+	want := []torrent{{"numeric", "Numeric size", 700000000, 1}, {"quoted", "Quoted size", 800000000, 1}}
+	if err != nil || !slices.Equal(rows, want) {
+		t.Fatalf("Zilean results = %+v, %v, want %+v", rows, err, want)
+	}
+}
+
 func TestActiveJSONProviderFormats(t *testing.T) {
 	client := testUpstream(func(req *http.Request) (int, string) {
 		target := req.URL
