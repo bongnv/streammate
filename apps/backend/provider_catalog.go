@@ -27,7 +27,7 @@ func newProviders(client *upstream, box *torBox, keys providerKeys) imdbProvider
 	eztv := eztvAdapter{endpoint: "https://eztv.yt/api/get-torrents", fetch: scraped}
 	tpb := tpbAdapter{endpoint: "https://apibay.org/q.php", fetch: scraped}
 	torlock := torznab{endpoint: "https://www.torlock.com/torznab/api", fetch: scraped}
-	rarbg := torznab{endpoint: "https://therarbg.to/api/torznab", fetch: scraped, apiKey: strings.TrimSpace(keys.rarbg)}
+	rarbg := torznab{endpoint: "https://therarbg.to/api/torznab", fetch: direct, apiKey: strings.TrimSpace(keys.rarbg)}
 
 	sources := make(imdbProviders)
 	allScopes := []searchScope{movieSearch, wholeTitle, seasonPack, episodeSearch}

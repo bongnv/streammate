@@ -174,17 +174,21 @@ func TestScrapingAntFetcherPreservesTargetQueryAndCancelsWaitingCall(t *testing.
 	}
 }
 
-func TestTorlockAndRarBgUseScrapingAnt(t *testing.T) {
-	t.Run("anonymous", func(t *testing.T) { testScrapedTorznabProviders(t, " ") })
-	t.Run("with The RarBg key", func(t *testing.T) { testScrapedTorznabProviders(t, " trb_fixture+key ") })
+func TestTorznabProviderTransports(t *testing.T) {
+	t.Run("anonymous The RarBg without ScrapingAnt", func(t *testing.T) {
+		testTorznabProviderTransports(t, providerKeys{rarbg: " "})
+	})
+	t.Run("keyed The RarBg and proxied Torlock", func(t *testing.T) {
+		testTorznabProviderTransports(t, providerKeys{rarbg: " trb_fixture+key ", scrapingAnt: "scraping-key"})
+	})
 }
 
-func testScrapedTorznabProviders(t *testing.T, rarbgKey string) {
+func testTorznabProviderTransports(t *testing.T, keys providerKeys) {
 	t.Helper()
 	const torlockHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	const rarbgHash = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	var wantAPIKey []string
-	if key := strings.TrimSpace(rarbgKey); key != "" {
+	if key := strings.TrimSpace(keys.rarbg); key != "" {
 		wantAPIKey = []string{key}
 	}
 	var torlockKeywords, rarbgKeywords, rarbgIMDb atomic.Int32
@@ -203,8 +207,37 @@ func testScrapedTorznabProviders(t *testing.T, rarbgKey string) {
 			return 200, `<rss><channel/></rss>`
 		case "api.torbox.app":
 			return 200, `{"success":true,"data":[]}`
+		case "therarbg.to":
+			query := req.URL.Query()
+			if query.Get("extended") != "1" || query.Get("o") != "xml" {
+				t.Error("expected a direct Torznab XML query for The RarBg")
+			}
+			if req.URL.Path != "/api/torznab" {
+				t.Errorf("unexpected The RarBg path %s", req.URL.Path)
+			}
+			if !slices.Equal(query["apikey"], wantAPIKey) {
+				t.Error("unexpected The RarBg API key in target request")
+			}
+			switch query.Get("t") {
+			case "movie":
+				rarbgIMDb.Add(1)
+				if query.Get("imdbid") != "0001234" || query.Has("q") {
+					t.Errorf("unexpected The RarBg IMDb query: %v", query)
+				}
+				return 200, feed(rarbgHash)
+			case "search":
+				rarbgKeywords.Add(1)
+				if query.Get("q") == "Example Movie" {
+					return 200, feed(rarbgHash)
+				}
+				if query.Get("q") == "Example Movie 2024" {
+					return 200, "<rss><channel/></rss>"
+				}
+			}
+			t.Error("unexpected The RarBg lookup")
+			return 500, ""
 		case "api.scrapingant.com":
-			if req.URL.Path != "/v2/general" || req.URL.Query().Get("x-api-key") != "scraping-key" {
+			if req.URL.Path != "/v2/general" || keys.scrapingAnt == "" || req.URL.Query().Get("x-api-key") != keys.scrapingAnt {
 				t.Errorf("unexpected ScrapingAnt request")
 			}
 		default:
@@ -236,43 +269,27 @@ func testScrapedTorznabProviders(t *testing.T, rarbgKey string) {
 			case "Example Movie":
 				return 200, feed(torlockHash)
 			}
-		case "therarbg.to":
-			if target.Path != "/api/torznab" {
-				t.Errorf("unexpected The RarBg path %s", target.Path)
-			}
-			if !slices.Equal(query["apikey"], wantAPIKey) {
-				t.Error("unexpected The RarBg API key in target request")
-			}
-			switch query.Get("t") {
-			case "movie":
-				rarbgIMDb.Add(1)
-				if query.Get("imdbid") != "0001234" || query.Has("q") {
-					t.Errorf("unexpected The RarBg IMDb query: %v", query)
-				}
-				return 200, feed(rarbgHash)
-			case "search":
-				rarbgKeywords.Add(1)
-				if query.Get("q") == "Example Movie" {
-					return 200, feed(rarbgHash)
-				}
-				if query.Get("q") == "Example Movie 2024" {
-					return 200, "<rss><channel/></rss>"
-				}
-			}
+
 		}
 		t.Errorf("unexpected ScrapingAnt target request: %s", target)
 		return 500, ""
 	})
 
 	box := &torBox{upstream: client, token: "token", lifecycle: t.Context()}
-	sources := newProviders(client, box, providerKeys{scrapingAnt: "scraping-key", rarbg: rarbgKey})[movieSearch]
+	sources := newProviders(client, box, keys)[movieSearch]
 	target := media{Kind: movie, ImdbCode: "tt0001234", ImdbID: 1234}
+	metaSearchHashes := []string{rarbgHash}
+	var wantTorlockCalls int32
+	if keys.scrapingAnt != "" {
+		metaSearchHashes = []string{torlockHash, rarbgHash}
+		wantTorlockCalls = 2
+	}
 	for _, test := range []struct {
 		name       string
 		wantHashes []string
 	}{
 		{"The RarBg Torznab", []string{rarbgHash}},
-		{"MetaSearch", []string{torlockHash, rarbgHash}},
+		{"MetaSearch", metaSearchHashes},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			index := slices.IndexFunc(sources, func(p provider) bool { return p.name == test.name })
@@ -290,7 +307,7 @@ func testScrapedTorznabProviders(t *testing.T, rarbgKey string) {
 			}
 		})
 	}
-	if torlockKeywords.Load() != 2 || rarbgKeywords.Load() != 2 || rarbgIMDb.Load() != 1 {
+	if torlockKeywords.Load() != wantTorlockCalls || rarbgKeywords.Load() != 2 || rarbgIMDb.Load() != 1 {
 		t.Errorf("Torlock keyword calls: %d, The RarBg keyword calls: %d, The RarBg IMDb calls: %d",
 			torlockKeywords.Load(), rarbgKeywords.Load(), rarbgIMDb.Load())
 	}

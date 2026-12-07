@@ -317,6 +317,8 @@ func TestMetaSearchUsesCinemetaToFilterIndependentSources(t *testing.T) {
 				t.Errorf("unexpected Bitmagnet keyword %q", r.URL.Query().Get("q"))
 				return 500, "{}"
 			}
+		case "therarbg.to":
+			return 200, `<rss><channel/></rss>`
 		case "api.torbox.app":
 			accountRequests.Add(1)
 			return 200, fmt.Sprintf(`{"success":true,"data":[{"id":5,"hash":%q,"name":"Example.Movie.2024.2160p","size":700000000}]}`, accountHash)
