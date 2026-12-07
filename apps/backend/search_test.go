@@ -181,6 +181,27 @@ func TestZileanAcceptsNumericAndQuotedSizes(t *testing.T) {
 	}
 }
 
+func TestYTSIgnoresRepackFlag(t *testing.T) {
+	client := testUpstream(func(r *http.Request) (int, string) {
+		if got := r.URL.Query().Get("imdb_id"); got != "tt10838180" {
+			t.Errorf("YTS query IMDb ID = %q", got)
+		}
+		return 200, `{"data":{"movie":{"title":"Example","year":2021,"torrents":[
+			{"hash":"empty","quality":"720p","type":"web","video_codec":"x264","audio_channels":"2.0","is_repack":"","size_bytes":700000000,"seeds":14},
+			{"hash":"flagged","quality":"1080p","type":"web","video_codec":"x264","audio_channels":"2.0","is_repack":1,"size_bytes":800000000,"seeds":12}
+		]}}}`
+	})
+	adapter := ytsAdapter{endpoint: "https://yts.lt/api/v2/movie_details.json", fetch: client.fetch}
+	rows, err := adapter.byIMDb(t.Context(), media{Kind: movie, ImdbCode: "tt10838180"}, movieSearch)
+	want := []torrent{
+		{"empty", "Example (2021) [720p] [web] [x264] [2.0] [YTS.MX]", 700000000, 14},
+		{"flagged", "Example (2021) [1080p] [web] [x264] [2.0] [YTS.MX]", 800000000, 12},
+	}
+	if err != nil || !slices.Equal(rows, want) {
+		t.Fatalf("YTS results = %+v, %v, want %+v", rows, err, want)
+	}
+}
+
 func TestActiveJSONProviderFormats(t *testing.T) {
 	client := testUpstream(func(req *http.Request) (int, string) {
 		target := req.URL
@@ -200,7 +221,7 @@ func TestActiveJSONProviderFormats(t *testing.T) {
 		case "zileanfortheweebs.midnightignite.me":
 			return 200, fmt.Sprintf(`[{"info_hash":%q,"raw_title":"Example 1080p","size":700000000}]`, testHash)
 		case "yts.lt":
-			return 200, fmt.Sprintf(`{"data":{"movie":{"title":"Example","year":2024,"torrents":[{"hash":%q,"quality":"1080p","type":"web","video_codec":"x264","audio_channels":"2.0","is_repack":"1","size_bytes":700000000,"seeds":14}]}}}`, testHash)
+			return 200, fmt.Sprintf(`{"data":{"movie":{"title":"Example","year":2024,"torrents":[{"hash":%q,"quality":"1080p","type":"web","video_codec":"x264","audio_channels":"2.0","size_bytes":700000000,"seeds":14}]}}}`, testHash)
 		case "eztv.yt":
 			return 200, fmt.Sprintf(`{"torrents":[{"hash":%q,"title":"Example S01E02","size_bytes":"700000000","seeds":5}]}`, testHash)
 		case "torrentio.strem.fun":

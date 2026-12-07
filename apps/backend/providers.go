@@ -44,14 +44,13 @@ func (a ytsAdapter) byIMDb(ctx context.Context, target media, _ searchScope) ([]
 				Title    string `json:"title"`
 				Year     int    `json:"year"`
 				Torrents []struct {
-					Hash    string      `json:"hash"`
-					Quality string      `json:"quality"`
-					Type    string      `json:"type"`
-					Codec   string      `json:"video_codec"`
-					Audio   string      `json:"audio_channels"`
-					Repack  json.Number `json:"is_repack"`
-					Size    float64     `json:"size_bytes"`
-					Seeds   int64       `json:"seeds"`
+					Hash    string  `json:"hash"`
+					Quality string  `json:"quality"`
+					Type    string  `json:"type"`
+					Codec   string  `json:"video_codec"`
+					Audio   string  `json:"audio_channels"`
+					Size    float64 `json:"size_bytes"`
+					Seeds   int64   `json:"seeds"`
 				} `json:"torrents"`
 			} `json:"movie"`
 		} `json:"data"`
@@ -61,9 +60,6 @@ func (a ytsAdapter) byIMDb(ctx context.Context, target media, _ searchScope) ([]
 	out := make([]torrent, 0, len(movie.Torrents))
 	for _, row := range movie.Torrents {
 		name := fmt.Sprintf("%s (%d) [%s] [%s] [%s] [%s] [YTS.MX]", movie.Title, movie.Year, row.Quality, row.Type, row.Codec, row.Audio)
-		if row.Repack == "1" {
-			name += " [REPACK]"
-		}
 		out = append(out, torrent{row.Hash, name, row.Size, row.Seeds})
 	}
 	return out, err
