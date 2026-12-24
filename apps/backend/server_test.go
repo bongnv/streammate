@@ -100,11 +100,6 @@ func TestAddonStreamAndDownloadContracts(t *testing.T) {
 	store := testStore(t, ":memory:")
 	client := testUpstream(func(r *http.Request) (int, string) {
 		switch r.URL.Path {
-		case "/3/tv/42/external_ids":
-			if r.URL.Query().Get("api_key") != "tmdb-key" {
-				t.Errorf("TMDB query = %v", r.URL.Query())
-			}
-			return 200, `{"imdb_id":"tt0001234"}`
 		case "/v1/api/torrents/mylist":
 			return 200, fmt.Sprintf(`{"success":true,"data":[{"id":34,"hash":%q,"name":"Example","size":700000000,"download_state":"cached","download_finished":true,"download_present":true,"files":[{"id":1,"name":"Example S01/E20.mkv","size":700000000},{"id":2,"name":"Example S01/E02 2160p DV HEVC.mkv","size":500000000}]}]}`, testHash)
 		case "/v1/api/torrents/checkcached":
@@ -133,7 +128,7 @@ func TestAddonStreamAndDownloadContracts(t *testing.T) {
 	index := newIndexer(t.Context(), store, nil)
 	t.Cleanup(index.close)
 	app := &server{
-		store: store, index: index, client: client, tmdbKey: "tmdb-key",
+		store: store, index: index,
 		torbox: &torBox{upstream: client, store: store, token: "box-token"},
 		keys:   configSet("secret", false), baseURL: "https://addon.example",
 	}
@@ -145,8 +140,9 @@ func TestAddonStreamAndDownloadContracts(t *testing.T) {
 		t.Errorf("addon CORS = %q", got)
 	}
 	request(t, handler, "GET", "/secret/stream/series/tt0001234.json", "", "", 400)
+	request(t, handler, "GET", "/secret/stream/series/tmdb:tv:42:1:2.json", "", "", 400)
 	request(t, handler, "GET", "/secret/stream/unsupported/tt0001234.json", "", "", 404)
-	streams := request(t, handler, "GET", "/secret/stream/series/tmdb:tv:42:1:2.json", "", "", 200)
+	streams := request(t, handler, "GET", "/secret/stream/series/tt0001234:1:2.json", "", "", 200)
 	if got := streams.Header().Get("Cache-Control"); got != "public, max-age=14400, stale-if-error=604800" {
 		t.Errorf("stream cache control = %q", got)
 	}

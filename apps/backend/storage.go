@@ -68,6 +68,16 @@ func openStorage(connection string) (*storage, error) {
 			index_key TEXT PRIMARY KEY,
 			last_indexed_at INTEGER NOT NULL
 		);
+		CREATE TABLE IF NOT EXISTS tmdb_title (
+			kind TEXT NOT NULL,
+			tmdb_id INTEGER NOT NULL,
+			imdb_code TEXT NOT NULL,
+			has_release_data INTEGER NOT NULL,
+			first_release_at INTEGER,
+			home_release_at INTEGER,
+			checked_at INTEGER NOT NULL,
+			PRIMARY KEY (kind, tmdb_id)
+		);
 	`)
 	if err != nil {
 		db.Close()
@@ -191,5 +201,40 @@ func (s *storage) markCached(ctx context.Context, hashes []string) error {
 		args = append(args, strings.ToLower(hash))
 	}
 	_, err := s.db.ExecContext(ctx, "UPDATE indexed_torrent SET last_cached_at = ? WHERE hash IN (?"+strings.Repeat(",?", len(hashes)-1)+")", args...)
+	return err
+}
+
+// tmdbTitle maps a TMDB title to its IMDb code. Movies also keep the release
+// dates used to hide titles that are not out yet. Times are Unix milliseconds.
+type tmdbTitle struct {
+	Kind           string
+	TmdbID         int64
+	ImdbCode       string
+	HasReleaseData bool
+	FirstRelease   sql.NullInt64
+	HomeRelease    sql.NullInt64
+	CheckedAt      int64
+}
+
+func (s *storage) findTmdbTitle(ctx context.Context, kind string, tmdbID int64) (tmdbTitle, bool, error) {
+	t := tmdbTitle{Kind: kind, TmdbID: tmdbID}
+	err := s.db.QueryRowContext(ctx, `
+		SELECT imdb_code, has_release_data, first_release_at, home_release_at, checked_at
+		FROM tmdb_title WHERE kind = ? AND tmdb_id = ?
+	`, kind, tmdbID).Scan(&t.ImdbCode, &t.HasReleaseData, &t.FirstRelease, &t.HomeRelease, &t.CheckedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return t, false, nil
+	}
+	return t, err == nil, err
+}
+
+func (s *storage) saveTmdbTitle(ctx context.Context, t tmdbTitle) error {
+	_, err := s.db.ExecContext(ctx, `
+		INSERT INTO tmdb_title (kind, tmdb_id, imdb_code, has_release_data, first_release_at, home_release_at, checked_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(kind, tmdb_id) DO UPDATE SET imdb_code = excluded.imdb_code,
+			has_release_data = excluded.has_release_data, first_release_at = excluded.first_release_at,
+			home_release_at = excluded.home_release_at, checked_at = excluded.checked_at
+	`, t.Kind, t.TmdbID, t.ImdbCode, t.HasReleaseData, t.FirstRelease, t.HomeRelease, t.CheckedAt)
 	return err
 }

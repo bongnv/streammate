@@ -32,10 +32,6 @@ func fetchJSON(ctx context.Context, fetch fetcher, endpoint string, params url.V
 	return json.Unmarshal(body, destination)
 }
 
-func (u *upstream) getJSON(ctx context.Context, endpoint string, params url.Values, destination any) error {
-	return u.request(ctx, 8*time.Second, http.MethodGet, endpoint, params, nil, "", "", destination)
-}
-
 func upstreamURL(endpoint string, params url.Values) (*url.URL, error) {
 	target, err := url.Parse(endpoint)
 	if err != nil {

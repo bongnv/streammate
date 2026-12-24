@@ -2,46 +2,25 @@ package main
 
 import (
 	"errors"
-	"net/http"
 	"slices"
 	"testing"
 )
 
-func TestResolveMediaIDFormats(t *testing.T) {
-	client := testUpstream(func(r *http.Request) (int, string) {
-		switch r.URL.Path {
-		case "/3/movie/603/external_ids", "/3/tv/42/external_ids":
-			return 200, `{"imdb_id":"tt0001234"}`
-		case "/3/movie/404/external_ids":
-			return 200, `{"imdb_id":null}`
-		default:
-			t.Errorf("unexpected TMDB route %s", r.URL.Path)
-			return 500, "{}"
-		}
-	})
+func TestParseMediaIDFormats(t *testing.T) {
 	for _, test := range []struct {
 		kind, id                   string
 		season, episode, wantError int
 	}{
 		{movie, "tt0001234", 0, 0, 0},
 		{series, "tt0001234:00:01", 0, 1, 0},
-		{movie, "tmdb:603", 0, 0, 0},
-		{movie, "TMDB603", 0, 0, 0},
-		{movie, "tmdb:movie:603", 0, 0, 0},
-		{series, "tmdb42:01:02", 1, 2, 0},
-		{series, "tmdb:series:42:01:02", 1, 2, 0},
-		{movie, "tmdb:404", 0, 0, 404},
-		{movie, "tmdb:0", 0, 0, 400},
-		{movie, "tmdb:+603", 0, 0, 400},
-		{movie, "tmdb:tv:42", 0, 0, 400},
-		{series, "tmdb:movie:603:01:02", 0, 0, 400},
-		{series, "tmdb:42:2", 0, 0, 400},
+		{movie, "tmdb:603", 0, 0, 400},
+		{series, "tmdb:42:1:2", 0, 0, 400},
 		{series, "tt0001234:-1:2", 0, 0, 400},
 		{movie, "tt0001234:1:2", 0, 0, 400},
 		{movie, "tt9223372036854775808", 0, 0, 400},
 	} {
 		t.Run(test.kind+"/"+test.id, func(t *testing.T) {
-			got, err := resolveMedia(t.Context(), client, "key", test.kind, test.id)
+			got, err := parseMedia(test.kind, test.id)
 			if test.wantError != 0 {
 				var failure *httpError
 				if !errors.As(err, &failure) || failure.status != test.wantError {

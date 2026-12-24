@@ -29,13 +29,13 @@ func problem(status int, message string) error { return &httpError{status, messa
 type handler func(http.ResponseWriter, *http.Request) error
 
 type server struct {
-	store            *storage
-	index            *indexer
-	torbox           *torBox
-	client           *upstream
-	tmdbKey, baseURL string
-	keys, origins    map[string]bool
-	development      bool
+	store         *storage
+	index         *indexer
+	torbox        *torBox
+	tmdb          *tmdbClient // nil without TMDB_API_KEY
+	baseURL       string
+	keys, origins map[string]bool
+	development   bool
 }
 
 func (s *server) routes() http.Handler {
@@ -62,6 +62,13 @@ func (s *server) routes() http.Handler {
 		addon.Get("/manifest.json", send(s.addon(s.manifest)))
 		addon.Get("/stream/{kind}/{file}", send(s.addon(s.stream)))
 		addon.Get("/download/{hash}/{episode}", send(s.addon(s.download)))
+		// The optional config segment, like /{key}/catalog=au/manifest.json, adds catalogs and search.
+		addon.Route("/{config}", func(config chi.Router) {
+			config.Get("/manifest.json", send(s.addon(s.manifest)))
+			config.Get("/stream/{kind}/{file}", send(s.addon(s.stream)))
+			config.Get("/catalog/{kind}/{file}", send(s.catalogRoute(s.catalog)))
+			config.Get("/catalog/{kind}/{catalog}/{extra}", send(s.catalogRoute(s.catalog)))
+		})
 	})
 	return router
 }
@@ -178,6 +185,10 @@ func (s *server) authenticate(r *http.Request) error {
 func (s *server) addon(run handler) handler {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		// Reject unregistered resources before authenticating the path.
+		if config := routeParam(r, "config"); config != "" && config != catalogConfig {
+			notFound(w)
+			return nil
+		}
 		if file := routeParam(r, "file"); file != "" &&
 			((routeParam(r, "kind") != movie && routeParam(r, "kind") != series) ||
 				strings.Contains(file, "/") || len(file) <= len(".json") || !strings.HasSuffix(file, ".json")) {
@@ -198,22 +209,28 @@ func (s *server) addon(run handler) handler {
 	}
 }
 
-func (s *server) manifest(w http.ResponseWriter, _ *http.Request) error {
+func (s *server) manifest(w http.ResponseWriter, r *http.Request) error {
 	kinds := []string{movie, series}
-	prefixes := []string{"tt", "tmdb"}
+	prefixes := []string{"tt"}
+	catalogs := []map[string]any{}
+	resources := []map[string]any{{"name": "stream", "types": kinds, "idPrefixes": prefixes}}
+	if routeParam(r, "config") == catalogConfig && s.tmdb != nil {
+		catalogs = manifestCatalogs()
+		resources = append(resources, map[string]any{"name": "catalog", "types": kinds})
+	}
 	writeJSON(w, 200, map[string]any{
 		"id": "stremio.addon.streammate", "name": "Stream Mate",
 		"description": "An addon for streaming movies and shows in Stremio", "version": "1.0.0",
-		"idPrefixes": prefixes, "types": kinds, "catalogs": []any{},
+		"idPrefixes": prefixes, "types": kinds, "catalogs": catalogs,
 		"behaviorHints": map[string]bool{"configurable": false, "configurationRequired": false},
-		"resources":     []map[string]any{{"name": "stream", "types": kinds, "idPrefixes": prefixes}},
+		"resources":     resources,
 	})
 	return nil
 }
 
 func (s *server) stream(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
-	target, err := resolveMedia(ctx, s.client, s.tmdbKey, routeParam(r, "kind"), strings.TrimSuffix(routeParam(r, "file"), ".json"))
+	target, err := parseMedia(routeParam(r, "kind"), strings.TrimSuffix(routeParam(r, "file"), ".json"))
 	if err != nil {
 		return err
 	}

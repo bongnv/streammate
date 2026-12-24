@@ -59,11 +59,14 @@ func run() error {
 	index := newIndexer(ctx, store, providers)
 	defer index.close()
 	app := &server{
-		store: store, index: index, torbox: torbox, client: client,
-		baseURL: baseURL, tmdbKey: os.Getenv("TMDB_API_KEY"),
+		store: store, index: index, torbox: torbox,
+		baseURL:     baseURL,
 		keys:        configSet(os.Getenv("SECRET_KEYS"), false),
 		origins:     configSet(os.Getenv("ADMIN_FRONTEND_ORIGINS"), true),
 		development: os.Getenv("NODE_ENV") == "development",
+	}
+	if key := strings.TrimSpace(os.Getenv("TMDB_API_KEY")); key != "" {
+		app.tmdb = newTMDBClient(client, store, key)
 	}
 	if frontendPort := strings.TrimSpace(os.Getenv("VITE_DEV_SERVER_PORT")); digits.MatchString(frontendPort) {
 		app.origins["http://localhost:"+frontendPort] = true

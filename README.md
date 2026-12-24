@@ -1,6 +1,6 @@
 # streammate
 
-A Stremio addon that aggregates torrents from multiple sources and streams them instantly through [TorBox](https://torbox.app/). Supports movies and TV shows via IMDb and TMDB IDs.
+A Stremio addon that aggregates torrents from multiple sources and streams them instantly through [TorBox](https://torbox.app/). Supports movies and TV shows via IMDb IDs.
 
 ## Features
 
@@ -83,7 +83,6 @@ docker compose up -d
 | `SCRAPINGANT_API_KEY` | ScrapingAnt key for scraping-protected sources. Startup works without it, but providers that rely on ScrapingAnt can fail or return no results until it is set |
 | `MAGNETZ_API_KEY` | Enables Magnetz movie and TV searches by IMDb ID via Torznab. Get an `mgz_` key from [Magnetz Apps & API](https://magnetz.eu/account/apps#api-key) with an active membership. |
 | `RARBG_API_KEY` | Optional key for higher limits on The RarBg Torznab searches. [The RarBg API guide](https://therarbg.to/developers/#keys) |
-| `TMDB_API_KEY` | TMDB key for TMDB-to-IMDb ID resolution. Required only when using `tmdb:` stream IDs |
 | `ADMIN_FRONTEND_ORIGINS` | Comma-separated origins allowed to call `/api/*`. Must include the full scheme, e.g. `https://streammate-portal.bongnv.com`. Supports multiple values: `https://app.example.com,http://localhost:5173` |
 
 ### Storage
@@ -108,14 +107,8 @@ For a remote server, replace `localhost:3001` with your server's address.
 # Movie by IMDb
 http://localhost:3001/YOUR_SECRET_KEY/stream/movie/tt0133093.json
 
-# Movie by TMDB
-http://localhost:3001/YOUR_SECRET_KEY/stream/movie/tmdb:603.json
-
 # TV by IMDb
 http://localhost:3001/YOUR_SECRET_KEY/stream/series/tt0959621:1:1.json
-
-# TV by TMDB
-http://localhost:3001/YOUR_SECRET_KEY/stream/series/tmdb:1399:1:1.json
 ```
 
 ## Admin API

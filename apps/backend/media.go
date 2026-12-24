@@ -2,9 +2,6 @@ package main
 
 import (
 	"cmp"
-	"context"
-	"fmt"
-	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -63,34 +60,11 @@ var (
 	hashPattern = regexp.MustCompile(`^[a-f0-9]{40}$`)
 )
 
-func resolveMedia(ctx context.Context, client *upstream, apiKey, kind, id string) (media, error) {
+// parseMedia reads a Stremio IMDb ID: tt123 for movies, tt123:1:2 for episodes.
+func parseMedia(kind, id string) (media, error) {
 	result := media{Kind: kind}
 	invalid := problem(400, "invalid mediaId")
 	parts := strings.Split(id, ":")
-	identifier := parts[0]
-	tmdb := strings.HasPrefix(strings.ToLower(identifier), "tmdb")
-	if tmdb {
-		if len(identifier) > 4 {
-			parts[0] = identifier[4:]
-		} else {
-			parts = parts[1:]
-			if len(parts) == 0 {
-				return result, invalid
-			}
-			switch strings.ToLower(parts[0]) {
-			case "movie":
-				if kind != movie {
-					return result, invalid
-				}
-				parts = parts[1:]
-			case "series", "tv":
-				if kind != series {
-					return result, invalid
-				}
-				parts = parts[1:]
-			}
-		}
-	}
 	if (kind == movie && len(parts) != 1) || (kind == series && len(parts) != 3) {
 		return result, invalid
 	}
@@ -103,27 +77,6 @@ func resolveMedia(ctx context.Context, client *upstream, apiKey, kind, id string
 		result.Season, result.Episode = season, episode
 	}
 	result.ImdbCode = parts[0]
-	if tmdb {
-		id, err := strconv.ParseInt(parts[0], 10, 64)
-		if err != nil || id <= 0 || !digits.MatchString(parts[0]) {
-			return result, invalid
-		}
-		tmdbKind := kind
-		if kind == series {
-			tmdbKind = "tv"
-		}
-		endpoint := fmt.Sprintf("https://api.themoviedb.org/3/%s/%d/external_ids", tmdbKind, id)
-		var response struct {
-			ImdbCode string `json:"imdb_id"`
-		}
-		if err := client.getJSON(ctx, endpoint, url.Values{"api_key": {apiKey}}, &response); err != nil {
-			return result, err
-		}
-		if response.ImdbCode == "" {
-			return result, problem(404, fmt.Sprintf("No IMDb ID found for TMDB ID %d", id))
-		}
-		result.ImdbCode = response.ImdbCode
-	}
 	if !imdbPattern.MatchString(result.ImdbCode) {
 		return result, invalid
 	}
