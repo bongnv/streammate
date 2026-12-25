@@ -4,7 +4,8 @@ A Stremio addon that aggregates torrents from multiple sources and streams them 
 
 ## Features
 
-- **Stream only** — no catalog browsing; works as a pure stream provider in Stremio
+- **Streams** — works as a stream provider for any title with an IMDb ID
+- **Optional catalogs** — with a TMDB key, adds Australian home rows, search and title details
 - **Multi-source torrent search** — aggregates results from EZTV, TPB, YTS, Torrentio, Zilean, Torznab, and more
 - **Smart filtering** — automatic quality filtering and deduplication
 - **SQLite storage** — simple local storage via `DB_CONN_STRING`
@@ -82,6 +83,7 @@ docker compose up -d
 | `WEBSITE_HOSTNAME` | Public hostname for the addon URL (e.g. `myserver.example.com`) |
 | `SCRAPINGANT_API_KEY` | ScrapingAnt key for scraping-protected sources. Startup works without it, but providers that rely on ScrapingAnt can fail or return no results until it is set |
 | `MAGNETZ_API_KEY` | Enables Magnetz movie and TV searches by IMDb ID via Torznab. Get an `mgz_` key from [Magnetz Apps & API](https://magnetz.eu/account/apps#api-key) with an active membership. |
+| `TMDB_API_KEY` | TMDB v3 key or v4 token. Turns on catalogs, search and title details for the `catalog=au` install URL. Get one at [themoviedb.org](https://www.themoviedb.org/settings/api) |
 | `RARBG_API_KEY` | Optional key for higher limits on The RarBg Torznab searches. [The RarBg API guide](https://therarbg.to/developers/#keys) |
 | `ADMIN_FRONTEND_ORIGINS` | Comma-separated origins allowed to call `/api/*`. Must include the full scheme, e.g. `https://streammate-portal.bongnv.com`. Supports multiple values: `https://app.example.com,http://localhost:5173` |
 
@@ -100,6 +102,8 @@ The SQLite file is created automatically. The Go backend can open a database fro
 3. Replace `YOUR_SECRET_KEY` with a value from your `SECRET_KEYS` env variable
 
 For a remote server, replace `localhost:3001` with your server's address.
+
+With `TMDB_API_KEY` set, install `http://localhost:3001/YOUR_SECRET_KEY/catalog=au/manifest.json` instead to add catalogs, search and title details. Place the addon above Cinemeta so its title details are used. Titles TMDB does not know fall back to the next addon.
 
 ## Test Streams
 
@@ -157,23 +161,4 @@ npm run test:frontend     # Run frontend tests
 npm run lint:backend      # Check backend code quality
 npm run lint:frontend     # Check frontend code quality
 npm run format            # Format backend and frontend code
-```
-
-## Project Structure
-
-```
-apps/backend/
-  main.go       Server startup and configuration
-  server.go     Stremio and admin HTTP routes
-  storage.go    SQLite schema and queries
-  index.go      Search coordination and index refreshes
-  provider_catalog.go  Provider endpoints, transports, and search registration
-  providers.go  Torrent provider request and response adapters
-  meta_search.go  Metadata-based keyword search and account cache lookup
-  torznab.go    Torznab queries and RSS parsing
-  torbox.go     TorBox cache checks, file selection, and downloads
-  media.go      Media IDs, release metadata, and filtering
-  upstream.go   HTTP requests and ScrapingAnt throttling
-apps/frontend/src/
-  ...           React + Vite admin frontend
 ```

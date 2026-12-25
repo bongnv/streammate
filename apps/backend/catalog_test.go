@@ -167,7 +167,8 @@ func TestCatalogManifestAndRoutes(t *testing.T) {
 			IDPrefixes []string
 		}
 	}](t, request(t, handler, "GET", "/secret/catalog=au/manifest.json", "", "", 200))
-	if len(full.Catalogs) != 18 || len(full.Resources) != 2 || full.Resources[1].Name != "catalog" {
+	if len(full.Catalogs) != 18 || len(full.Resources) != 3 || full.Resources[1].Name != "catalog" ||
+		full.Resources[2].Name != "meta" || !slices.Equal(full.Resources[2].IDPrefixes, []string{"tt"}) {
 		t.Fatalf("catalog manifest has %d catalogs and resources %v", len(full.Catalogs), full.Resources)
 	}
 	if !slices.Equal(full.IDPrefixes, []string{"tt"}) || !slices.Equal(full.Resources[0].IDPrefixes, []string{"tt"}) {

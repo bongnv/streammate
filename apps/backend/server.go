@@ -62,12 +62,13 @@ func (s *server) routes() http.Handler {
 		addon.Get("/manifest.json", send(s.addon(s.manifest)))
 		addon.Get("/stream/{kind}/{file}", send(s.addon(s.stream)))
 		addon.Get("/download/{hash}/{episode}", send(s.addon(s.download)))
-		// The optional config segment, like /{key}/catalog=au/manifest.json, adds catalogs and search.
+		// The optional config segment, like /{key}/catalog=au/manifest.json, adds catalogs, search and title details.
 		addon.Route("/{config}", func(config chi.Router) {
 			config.Get("/manifest.json", send(s.addon(s.manifest)))
 			config.Get("/stream/{kind}/{file}", send(s.addon(s.stream)))
 			config.Get("/catalog/{kind}/{file}", send(s.catalogRoute(s.catalog)))
 			config.Get("/catalog/{kind}/{catalog}/{extra}", send(s.catalogRoute(s.catalog)))
+			config.Get("/meta/{kind}/{file}", send(s.metaRoute(s.meta)))
 		})
 	})
 	return router
@@ -216,7 +217,9 @@ func (s *server) manifest(w http.ResponseWriter, r *http.Request) error {
 	resources := []map[string]any{{"name": "stream", "types": kinds, "idPrefixes": prefixes}}
 	if routeParam(r, "config") == catalogConfig && s.tmdb != nil {
 		catalogs = manifestCatalogs()
-		resources = append(resources, map[string]any{"name": "catalog", "types": kinds})
+		resources = append(resources,
+			map[string]any{"name": "catalog", "types": kinds},
+			map[string]any{"name": "meta", "types": kinds, "idPrefixes": prefixes})
 	}
 	writeJSON(w, 200, map[string]any{
 		"id": "stremio.addon.streammate", "name": "Stream Mate",
