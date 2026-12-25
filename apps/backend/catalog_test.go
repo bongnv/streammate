@@ -480,7 +480,7 @@ func TestStorageAddsTitleColumns(t *testing.T) {
 	store := testStore(t, file)
 	title, found, err := store.findTmdbTitle(t.Context(), series, 7)
 	if !found || err != nil || title.ImdbCode != "tt0000007" || title.Title != "" || title.Status != "" ||
-		title.FirstYear.Valid || title.LastYear.Valid || title.LastAirAt.Valid || title.HasNextEpisode.Valid {
+		title.FirstYear.Valid || title.LastYear.Valid || title.HasNextEpisode.Valid {
 		t.Fatalf("old row = %+v, %v, %v", title, found, err)
 	}
 	if byImdb, found, err := store.findTmdbTitleByImdb(t.Context(), series, "tt0000007"); !found || err != nil || byImdb != title {
@@ -489,13 +489,17 @@ func TestStorageAddsTitleColumns(t *testing.T) {
 	title.Title = "Long Show"
 	title.Status = "Returning Series"
 	title.FirstYear = sql.NullInt64{Int64: 1999, Valid: true}
-	title.LastAirAt = sql.NullInt64{Int64: catalogNow.UnixMilli(), Valid: true}
+	title.LastYear = sql.NullInt64{Int64: 1999, Valid: true}
 	title.HasNextEpisode = sql.NullBool{Valid: true}
 	if err := store.saveTmdbTitle(t.Context(), title); err != nil {
 		t.Fatal(err)
 	}
+	// Simulate a database opened by the version that stored the full air date.
+	// Adding this column also verifies that startup no longer creates it.
+	if _, err := store.db.Exec(`ALTER TABLE tmdb_title ADD COLUMN last_air_at INTEGER`); err != nil {
+		t.Fatal(err)
+	}
 	store.db.Close()
-	// Opening the upgraded database again must not try to add the columns twice.
 	reopened := testStore(t, file)
 	if saved, _, err := reopened.findTmdbTitle(t.Context(), series, 7); err != nil || saved != title {
 		t.Errorf("saved row = %+v, %v, want %+v", saved, err, title)

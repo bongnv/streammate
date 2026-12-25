@@ -249,8 +249,9 @@ func (t *tmdbClient) stale(title tmdbTitle, needRelease bool, now time.Time) boo
 }
 
 func seriesInactive(title tmdbTitle, now time.Time) bool {
-	return title.LastAirAt.Valid && title.HasNextEpisode.Valid && !title.HasNextEpisode.Bool &&
-		!time.UnixMilli(title.LastAirAt.Int64).UTC().AddDate(2, 0, 0).After(now)
+	// The cutoff year may contain episodes less than two years old.
+	return title.LastYear.Valid && title.HasNextEpisode.Valid && !title.HasNextEpisode.Bool &&
+		title.LastYear.Int64 < int64(now.UTC().Year()-2)
 }
 
 func earliest(current sql.NullInt64, at time.Time) sql.NullInt64 {

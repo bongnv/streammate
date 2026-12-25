@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 )
 
 func findReply(movies, series string) func(*http.Request) (int, string) {
@@ -187,7 +186,6 @@ func TestMetaSeries(t *testing.T) {
 	stored, found, err := store.findTmdbTitle(t.Context(), series, 20)
 	if !found || err != nil || stored.ImdbCode != "tt0903747" || stored.Title != "Long Show" || stored.Status != "Ended" ||
 		stored.FirstYear != (sql.NullInt64{Int64: 2008, Valid: true}) || stored.LastYear != (sql.NullInt64{Int64: 2013, Valid: true}) ||
-		stored.LastAirAt != (sql.NullInt64{Int64: time.Date(2013, 9, 29, 0, 0, 0, 0, time.UTC).UnixMilli(), Valid: true}) ||
 		stored.HasNextEpisode != (sql.NullBool{Valid: true}) || stored.CheckedAt != catalogNow.UnixMilli() {
 		t.Errorf("stored series = %+v, %v, %v", stored, found, err)
 	}

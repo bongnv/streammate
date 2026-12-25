@@ -46,15 +46,15 @@ func TestInactiveSeriesRefresh(t *testing.T) {
 }
 
 func TestInactiveSeriesRequiresKnownSchedule(t *testing.T) {
-	now := catalogNow.Truncate(24 * time.Hour)
+	now := time.Date(2026, 6, 15, 0, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {
 		name     string
 		payload  string
 		imdb     string
 		wantSlow bool
 	}{
-		{"exactly two years old", `{"last_air_date":"2023-06-15","next_episode_to_air":null}`, "tt1", true},
-		{"one day short", `{"last_air_date":"2023-06-16","next_episode_to_air":null}`, "tt1", false},
+		{"last eligible year", `{"last_air_date":"2023-12-31","next_episode_to_air":null}`, "tt1", true},
+		{"cutoff year still refreshes weekly", `{"last_air_date":"2024-01-01","next_episode_to_air":null}`, "tt1", false},
 		{"upcoming episode", `{"last_air_date":"2009-02-17","next_episode_to_air":{"id":345}}`, "tt1", false},
 		{"last air date missing", `{"next_episode_to_air":null}`, "tt1", false},
 		{"last air date malformed", `{"last_air_date":2009,"next_episode_to_air":null}`, "tt1", false},

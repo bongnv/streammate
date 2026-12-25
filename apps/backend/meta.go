@@ -304,7 +304,7 @@ func buildMeta(target media, d *tmdbDetails, episodes []tmdbEpisode, now time.Ti
 		Background:  tmdbImage("w1280", d.BackdropPath),
 		Logo:        tmdbLogo(d),
 		Description: d.Overview,
-		ReleaseInfo: releaseInfo(target.Kind, dateYear(cmp.Or(d.ReleaseDate, d.FirstAirDate)), d.LastAirDate.year(), d.Status),
+		ReleaseInfo: releaseInfo(target.Kind, dateYear(cmp.Or(d.ReleaseDate, d.FirstAirDate)), d.LastYear.NullInt64, d.Status),
 		Released:    releasedAt(cmp.Or(d.ReleaseDate, d.FirstAirDate)),
 		Status:      d.Status,
 		Runtime:     runtimeText(d.Runtime),
