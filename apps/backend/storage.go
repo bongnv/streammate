@@ -92,6 +92,12 @@ func openStorage(connection string) (*storage, error) {
 	if err == nil {
 		err = addColumn(db, "tmdb_title", "last_year", "INTEGER")
 	}
+	if err == nil {
+		err = addColumn(db, "tmdb_title", "last_air_at", "INTEGER")
+	}
+	if err == nil {
+		err = addColumn(db, "tmdb_title", "has_next_episode", "INTEGER")
+	}
 	if err != nil {
 		db.Close()
 		return nil, fmt.Errorf("initialize SQLite: %w", err)
@@ -232,9 +238,9 @@ func (s *storage) markCached(ctx context.Context, hashes []string) error {
 
 // tmdbTitle maps a TMDB title to its IMDb code and keeps its English title and
 // the year it first released or aired. Movies also keep the release dates used
-// to hide titles that are not out yet. Series keep their TMDB status and the
-// year of their last air date. Rows saved before titles were kept have an empty
-// title. Times are Unix milliseconds.
+// to hide titles that are not out yet. Series keep their status and schedule.
+// LastYear remains available for rows cached before the full last air date.
+// Times are Unix milliseconds.
 type tmdbTitle struct {
 	Kind           string
 	TmdbID         int64
@@ -246,11 +252,13 @@ type tmdbTitle struct {
 	Status         string
 	FirstYear      sql.NullInt64
 	LastYear       sql.NullInt64
+	LastAirAt      sql.NullInt64
+	HasNextEpisode sql.NullBool
 	CheckedAt      int64
 }
 
 const tmdbTitleColumns = `kind, tmdb_id, imdb_code, title, has_release_data, first_release_at, home_release_at,
-	status, first_year, last_year, checked_at`
+	status, first_year, last_year, last_air_at, has_next_episode, checked_at`
 
 func (s *storage) findTmdbTitle(ctx context.Context, kind string, tmdbID int64) (tmdbTitle, bool, error) {
 	return scanTmdbTitle(s.db.QueryRowContext(ctx,
@@ -270,7 +278,7 @@ func (s *storage) findTmdbTitleByImdb(ctx context.Context, kind, imdbCode string
 func scanTmdbTitle(row *sql.Row) (tmdbTitle, bool, error) {
 	var t tmdbTitle
 	err := row.Scan(&t.Kind, &t.TmdbID, &t.ImdbCode, &t.Title, &t.HasReleaseData, &t.FirstRelease, &t.HomeRelease,
-		&t.Status, &t.FirstYear, &t.LastYear, &t.CheckedAt)
+		&t.Status, &t.FirstYear, &t.LastYear, &t.LastAirAt, &t.HasNextEpisode, &t.CheckedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return tmdbTitle{}, false, nil
 	}
@@ -279,12 +287,13 @@ func scanTmdbTitle(row *sql.Row) (tmdbTitle, bool, error) {
 
 func (s *storage) saveTmdbTitle(ctx context.Context, t tmdbTitle) error {
 	_, err := s.db.ExecContext(ctx, "INSERT INTO tmdb_title ("+tmdbTitleColumns+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(kind, tmdb_id) DO UPDATE SET imdb_code = excluded.imdb_code, title = excluded.title,
 			has_release_data = excluded.has_release_data, first_release_at = excluded.first_release_at,
 			home_release_at = excluded.home_release_at, status = excluded.status,
-			first_year = excluded.first_year, last_year = excluded.last_year, checked_at = excluded.checked_at
+			first_year = excluded.first_year, last_year = excluded.last_year,
+			last_air_at = excluded.last_air_at, has_next_episode = excluded.has_next_episode, checked_at = excluded.checked_at
 	`, t.Kind, t.TmdbID, t.ImdbCode, t.Title, t.HasReleaseData, t.FirstRelease, t.HomeRelease,
-		t.Status, t.FirstYear, t.LastYear, t.CheckedAt)
+		t.Status, t.FirstYear, t.LastYear, t.LastAirAt, t.HasNextEpisode, t.CheckedAt)
 	return err
 }

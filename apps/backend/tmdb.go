@@ -12,16 +12,14 @@ import (
 )
 
 const (
-	tmdbBaseURL    = "https://api.themoviedb.org/3"
-	tmdbLanguage   = "en-US"
-	tmdbRecheckTTL = 24 * time.Hour
-	// Series are rechecked weekly so the years they aired follow status changes.
-	// Ended series rarely change, so they wait longer unless a revival is opened.
-	seriesRecheckTTL      = 7 * 24 * time.Hour
-	endedSeriesRecheckTTL = 90 * 24 * time.Hour
-	tmdbPageSize          = 20
-	tmdbMaxPage           = 500
-	tmdbLookupBatch       = 8
+	tmdbBaseURL          = "https://api.themoviedb.org/3"
+	tmdbLanguage         = "en-US"
+	tmdbRecheckTTL       = 24 * time.Hour
+	seriesRecheckTTL     = 7 * 24 * time.Hour
+	slowSeriesRecheckTTL = 90 * 24 * time.Hour
+	tmdbPageSize         = 20
+	tmdbMaxPage          = 500
+	tmdbLookupBatch      = 8
 )
 
 // tmdbClient reads TMDB lists and resolves titles to IMDb codes through the
@@ -193,9 +191,9 @@ func (t *tmdbClient) refresh(ctx context.Context, kind, id string, stored tmdbTi
 			ID           int64  `json:"id"`
 			Name         string `json:"name"`
 			FirstAirDate string `json:"first_air_date"`
-			LastAirDate  string `json:"last_air_date"`
-			Status       string `json:"status"`
-			ExternalIDs  struct {
+			tmdbAirSchedule
+			Status      string `json:"status"`
+			ExternalIDs struct {
 				ImdbCode string `json:"imdb_id"`
 			} `json:"external_ids"`
 		}
@@ -207,7 +205,7 @@ func (t *tmdbClient) refresh(ctx context.Context, kind, id string, stored tmdbTi
 		fresh.Title = response.Name
 		fresh.Status = response.Status
 		fresh.FirstYear = dateYear(response.FirstAirDate)
-		fresh.LastYear = dateYear(response.LastAirDate)
+		response.tmdbAirSchedule.applyTo(&fresh)
 	}
 	if fresh.TmdbID <= 0 {
 		return stored, fmt.Errorf("TMDB %s %s has no ID", kind, id)
@@ -223,7 +221,8 @@ func (t *tmdbClient) refresh(ctx context.Context, kind, id string, stored tmdbTi
 
 // stale reports whether a stored title needs a refresh. Titles saved before
 // they kept a title, and series without a status, are refreshed right away.
-// Other series are refreshed after 90 days once ended, and weekly otherwise.
+// Ended and inactive series with an IMDb code refresh after 90 days. Other
+// series refresh weekly.
 // Movies without an IMDb code are rechecked daily, and so are movies that
 // release checks still need while no home release has passed.
 func (t *tmdbClient) stale(title tmdbTitle, needRelease bool, now time.Time) bool {
@@ -235,8 +234,8 @@ func (t *tmdbClient) stale(title tmdbTitle, needRelease bool, now time.Time) boo
 		switch {
 		case title.Status == "":
 			return true
-		case title.ImdbCode != "" && seriesEnded(title.Status):
-			return age >= endedSeriesRecheckTTL
+		case title.ImdbCode != "" && (seriesEnded(title.Status) || seriesInactive(title, now)):
+			return age >= slowSeriesRecheckTTL
 		default:
 			return age >= seriesRecheckTTL
 		}
@@ -247,6 +246,11 @@ func (t *tmdbClient) stale(title tmdbTitle, needRelease bool, now time.Time) boo
 	}
 	settled := title.HomeRelease.Valid && title.HomeRelease.Int64 <= now.UnixMilli()
 	return needRelease && !settled && due
+}
+
+func seriesInactive(title tmdbTitle, now time.Time) bool {
+	return title.LastAirAt.Valid && title.HasNextEpisode.Valid && !title.HasNextEpisode.Bool &&
+		!time.UnixMilli(title.LastAirAt.Int64).UTC().AddDate(2, 0, 0).After(now)
 }
 
 func earliest(current sql.NullInt64, at time.Time) sql.NullInt64 {

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func findReply(movies, series string) func(*http.Request) (int, string) {
@@ -125,7 +126,7 @@ func TestMetaSeries(t *testing.T) {
 		cast = append(cast, fmt.Sprintf(`{"id":%d,"name":"Actor %d","character":"Role %d"}`, 100+n, n, n))
 	}
 	details := fmt.Sprintf(`{
-		"id": 20, "name": "Long Show", "first_air_date": "2008-01-20", "last_air_date": "2013-09-29", "status": "Ended",
+		"id": 20, "name": "Long Show", "first_air_date": "2008-01-20", "last_air_date": "2013-09-29", "status": "Ended", "next_episode_to_air": null,
 		"episode_run_time": [47, 60], "vote_count": 0, "vote_average": 0,
 		"created_by": [{"id": 9, "name": "Show Creator", "profile_path": "/c.jpg"}],
 		"seasons": [%s],
@@ -185,7 +186,9 @@ func TestMetaSeries(t *testing.T) {
 	// Opening the details refreshes the title and years that catalog previews and keyword searches use.
 	stored, found, err := store.findTmdbTitle(t.Context(), series, 20)
 	if !found || err != nil || stored.ImdbCode != "tt0903747" || stored.Title != "Long Show" || stored.Status != "Ended" ||
-		stored.FirstYear != (sql.NullInt64{Int64: 2008, Valid: true}) || stored.LastYear != (sql.NullInt64{Int64: 2013, Valid: true}) || stored.CheckedAt != catalogNow.UnixMilli() {
+		stored.FirstYear != (sql.NullInt64{Int64: 2008, Valid: true}) || stored.LastYear != (sql.NullInt64{Int64: 2013, Valid: true}) ||
+		stored.LastAirAt != (sql.NullInt64{Int64: time.Date(2013, 9, 29, 0, 0, 0, 0, time.UTC).UnixMilli(), Valid: true}) ||
+		stored.HasNextEpisode != (sql.NullBool{Valid: true}) || stored.CheckedAt != catalogNow.UnixMilli() {
 		t.Errorf("stored series = %+v, %v, %v", stored, found, err)
 	}
 	if !slices.Equal(meta.Writer, []string{"Show Creator"}) || len(meta.Cast) != metaCastLimit || meta.Cast[0] != "Actor 1" {

@@ -77,15 +77,15 @@ type tmdbEpisode struct {
 }
 
 type tmdbDetails struct {
-	ID             int64        `json:"id"`
-	Title          string       `json:"title"`
-	Name           string       `json:"name"`
-	Overview       string       `json:"overview"`
-	PosterPath     string       `json:"poster_path"`
-	BackdropPath   string       `json:"backdrop_path"`
-	ReleaseDate    string       `json:"release_date"`
-	FirstAirDate   string       `json:"first_air_date"`
-	LastAirDate    string       `json:"last_air_date"`
+	ID           int64  `json:"id"`
+	Title        string `json:"title"`
+	Name         string `json:"name"`
+	Overview     string `json:"overview"`
+	PosterPath   string `json:"poster_path"`
+	BackdropPath string `json:"backdrop_path"`
+	ReleaseDate  string `json:"release_date"`
+	FirstAirDate string `json:"first_air_date"`
+	tmdbAirSchedule
 	Status         string       `json:"status"`
 	Runtime        int          `json:"runtime"`
 	EpisodeRunTime []int        `json:"episode_run_time"`
@@ -168,14 +168,14 @@ func (t *tmdbClient) details(ctx context.Context, kind, imdbCode string) (*tmdbD
 	return &details, episodes, nil
 }
 
-// rememberSeries stores the fresh title, status and air years of a series whose
-// details were fetched, so catalog previews show a change without waiting for their own
-// refresh. A failed save only delays that.
+// rememberSeries updates the stored title and schedule when details are fetched,
+// without waiting for the next catalog refresh.
 func (t *tmdbClient) rememberSeries(ctx context.Context, tmdbID int64, imdbCode string, d *tmdbDetails) {
 	title := tmdbTitle{
 		Kind: series, TmdbID: tmdbID, ImdbCode: imdbCode, Title: d.Name, Status: d.Status, CheckedAt: t.now().UnixMilli(),
-		FirstYear: dateYear(d.FirstAirDate), LastYear: dateYear(d.LastAirDate),
+		FirstYear: dateYear(d.FirstAirDate),
 	}
+	d.tmdbAirSchedule.applyTo(&title)
 	if err := t.store.saveTmdbTitle(ctx, title); err != nil {
 		log.Printf("store TMDB series %d: %v", tmdbID, err)
 	}
@@ -304,7 +304,7 @@ func buildMeta(target media, d *tmdbDetails, episodes []tmdbEpisode, now time.Ti
 		Background:  tmdbImage("w1280", d.BackdropPath),
 		Logo:        tmdbLogo(d),
 		Description: d.Overview,
-		ReleaseInfo: releaseInfo(target.Kind, dateYear(cmp.Or(d.ReleaseDate, d.FirstAirDate)), dateYear(d.LastAirDate), d.Status),
+		ReleaseInfo: releaseInfo(target.Kind, dateYear(cmp.Or(d.ReleaseDate, d.FirstAirDate)), d.LastAirDate.year(), d.Status),
 		Released:    releasedAt(cmp.Or(d.ReleaseDate, d.FirstAirDate)),
 		Status:      d.Status,
 		Runtime:     runtimeText(d.Runtime),

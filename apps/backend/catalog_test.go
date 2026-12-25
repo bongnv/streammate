@@ -480,7 +480,7 @@ func TestStorageAddsTitleColumns(t *testing.T) {
 	store := testStore(t, file)
 	title, found, err := store.findTmdbTitle(t.Context(), series, 7)
 	if !found || err != nil || title.ImdbCode != "tt0000007" || title.Title != "" || title.Status != "" ||
-		title.FirstYear.Valid || title.LastYear.Valid {
+		title.FirstYear.Valid || title.LastYear.Valid || title.LastAirAt.Valid || title.HasNextEpisode.Valid {
 		t.Fatalf("old row = %+v, %v, %v", title, found, err)
 	}
 	if byImdb, found, err := store.findTmdbTitleByImdb(t.Context(), series, "tt0000007"); !found || err != nil || byImdb != title {
@@ -489,6 +489,8 @@ func TestStorageAddsTitleColumns(t *testing.T) {
 	title.Title = "Long Show"
 	title.Status = "Returning Series"
 	title.FirstYear = sql.NullInt64{Int64: 1999, Valid: true}
+	title.LastAirAt = sql.NullInt64{Int64: catalogNow.UnixMilli(), Valid: true}
+	title.HasNextEpisode = sql.NullBool{Valid: true}
 	if err := store.saveTmdbTitle(t.Context(), title); err != nil {
 		t.Fatal(err)
 	}
