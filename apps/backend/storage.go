@@ -78,12 +78,38 @@ func openStorage(connection string) (*storage, error) {
 			checked_at INTEGER NOT NULL,
 			PRIMARY KEY (kind, tmdb_id)
 		);
+		CREATE INDEX IF NOT EXISTS idx_tmdb_title_imdb ON tmdb_title (kind, imdb_code);
 	`)
+	if err == nil {
+		err = addColumn(db, "tmdb_title", "title", "TEXT NOT NULL DEFAULT ''")
+	}
+	if err == nil {
+		err = addColumn(db, "tmdb_title", "status", "TEXT NOT NULL DEFAULT ''")
+	}
+	if err == nil {
+		err = addColumn(db, "tmdb_title", "first_year", "INTEGER")
+	}
+	if err == nil {
+		err = addColumn(db, "tmdb_title", "last_year", "INTEGER")
+	}
 	if err != nil {
 		db.Close()
 		return nil, fmt.Errorf("initialize SQLite: %w", err)
 	}
 	return &storage{db}, nil
+}
+
+// addColumn adds a column that databases created before it was introduced lack.
+func addColumn(db *sql.DB, table, column, definition string) error {
+	var count int
+	if err := db.QueryRow("SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?", table, column).Scan(&count); err != nil {
+		return err
+	}
+	if count > 0 {
+		return nil
+	}
+	_, err := db.Exec("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition)
+	return err
 }
 
 const torrentColumns = "hash, imdb_id, name, size, seeders, updated_at, last_cached_at"
@@ -204,37 +230,61 @@ func (s *storage) markCached(ctx context.Context, hashes []string) error {
 	return err
 }
 
-// tmdbTitle maps a TMDB title to its IMDb code. Movies also keep the release
-// dates used to hide titles that are not out yet. Times are Unix milliseconds.
+// tmdbTitle maps a TMDB title to its IMDb code and keeps its English title and
+// the year it first released or aired. Movies also keep the release dates used
+// to hide titles that are not out yet. Series keep their TMDB status and the
+// year of their last air date. Rows saved before titles were kept have an empty
+// title. Times are Unix milliseconds.
 type tmdbTitle struct {
 	Kind           string
 	TmdbID         int64
 	ImdbCode       string
+	Title          string
 	HasReleaseData bool
 	FirstRelease   sql.NullInt64
 	HomeRelease    sql.NullInt64
+	Status         string
+	FirstYear      sql.NullInt64
+	LastYear       sql.NullInt64
 	CheckedAt      int64
 }
 
+const tmdbTitleColumns = `kind, tmdb_id, imdb_code, title, has_release_data, first_release_at, home_release_at,
+	status, first_year, last_year, checked_at`
+
 func (s *storage) findTmdbTitle(ctx context.Context, kind string, tmdbID int64) (tmdbTitle, bool, error) {
-	t := tmdbTitle{Kind: kind, TmdbID: tmdbID}
-	err := s.db.QueryRowContext(ctx, `
-		SELECT imdb_code, has_release_data, first_release_at, home_release_at, checked_at
-		FROM tmdb_title WHERE kind = ? AND tmdb_id = ?
-	`, kind, tmdbID).Scan(&t.ImdbCode, &t.HasReleaseData, &t.FirstRelease, &t.HomeRelease, &t.CheckedAt)
+	return scanTmdbTitle(s.db.QueryRowContext(ctx,
+		"SELECT "+tmdbTitleColumns+" FROM tmdb_title WHERE kind = ? AND tmdb_id = ?", kind, tmdbID))
+}
+
+// findTmdbTitleByImdb returns the title with an IMDb code. TMDB can list more
+// than one title with the same code, so the most recently checked one wins.
+func (s *storage) findTmdbTitleByImdb(ctx context.Context, kind, imdbCode string) (tmdbTitle, bool, error) {
+	if imdbCode == "" {
+		return tmdbTitle{}, false, nil
+	}
+	return scanTmdbTitle(s.db.QueryRowContext(ctx, "SELECT "+tmdbTitleColumns+
+		" FROM tmdb_title WHERE kind = ? AND imdb_code = ? ORDER BY checked_at DESC LIMIT 1", kind, imdbCode))
+}
+
+func scanTmdbTitle(row *sql.Row) (tmdbTitle, bool, error) {
+	var t tmdbTitle
+	err := row.Scan(&t.Kind, &t.TmdbID, &t.ImdbCode, &t.Title, &t.HasReleaseData, &t.FirstRelease, &t.HomeRelease,
+		&t.Status, &t.FirstYear, &t.LastYear, &t.CheckedAt)
 	if errors.Is(err, sql.ErrNoRows) {
-		return t, false, nil
+		return tmdbTitle{}, false, nil
 	}
 	return t, err == nil, err
 }
 
 func (s *storage) saveTmdbTitle(ctx context.Context, t tmdbTitle) error {
-	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO tmdb_title (kind, tmdb_id, imdb_code, has_release_data, first_release_at, home_release_at, checked_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(kind, tmdb_id) DO UPDATE SET imdb_code = excluded.imdb_code,
+	_, err := s.db.ExecContext(ctx, "INSERT INTO tmdb_title ("+tmdbTitleColumns+`)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(kind, tmdb_id) DO UPDATE SET imdb_code = excluded.imdb_code, title = excluded.title,
 			has_release_data = excluded.has_release_data, first_release_at = excluded.first_release_at,
-			home_release_at = excluded.home_release_at, checked_at = excluded.checked_at
-	`, t.Kind, t.TmdbID, t.ImdbCode, t.HasReleaseData, t.FirstRelease, t.HomeRelease, t.CheckedAt)
+			home_release_at = excluded.home_release_at, status = excluded.status,
+			first_year = excluded.first_year, last_year = excluded.last_year, checked_at = excluded.checked_at
+	`, t.Kind, t.TmdbID, t.ImdbCode, t.Title, t.HasReleaseData, t.FirstRelease, t.HomeRelease,
+		t.Status, t.FirstYear, t.LastYear, t.CheckedAt)
 	return err
 }

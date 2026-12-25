@@ -42,6 +42,10 @@ func run() error {
 	if hostname := os.Getenv("WEBSITE_HOSTNAME"); hostname != "" {
 		baseURL = "https://" + hostname
 	}
+	tmdbKey := strings.TrimSpace(os.Getenv("TMDB_API_KEY"))
+	if tmdbKey == "" {
+		return errors.New("TMDB_API_KEY is required")
+	}
 	store, err := openStorage(os.Getenv("DB_CONN_STRING"))
 	if err != nil {
 		return err
@@ -51,7 +55,8 @@ func run() error {
 	defer stop()
 	client := &upstream{http: &http.Client{}}
 	torbox := &torBox{upstream: client, store: store, token: os.Getenv("TORBOX_API_TOKEN"), lifecycle: ctx}
-	providers := newProviders(client, torbox, providerKeys{
+	tmdb := newTMDBClient(client, store, tmdbKey)
+	providers := newProviders(client, torbox, tmdb, providerKeys{
 		scrapingAnt: os.Getenv("SCRAPINGANT_API_KEY"),
 		magnetz:     os.Getenv("MAGNETZ_API_KEY"),
 		rarbg:       os.Getenv("RARBG_API_KEY"),
@@ -59,14 +64,11 @@ func run() error {
 	index := newIndexer(ctx, store, providers)
 	defer index.close()
 	app := &server{
-		store: store, index: index, torbox: torbox,
+		store: store, index: index, torbox: torbox, tmdb: tmdb,
 		baseURL:     baseURL,
 		keys:        configSet(os.Getenv("SECRET_KEYS"), false),
 		origins:     configSet(os.Getenv("ADMIN_FRONTEND_ORIGINS"), true),
 		development: os.Getenv("NODE_ENV") == "development",
-	}
-	if key := strings.TrimSpace(os.Getenv("TMDB_API_KEY")); key != "" {
-		app.tmdb = newTMDBClient(client, store, key)
 	}
 	if frontendPort := strings.TrimSpace(os.Getenv("VITE_DEV_SERVER_PORT")); digits.MatchString(frontendPort) {
 		app.origins["http://localhost:"+frontendPort] = true

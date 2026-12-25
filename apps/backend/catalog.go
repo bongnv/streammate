@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"log"
 	"net/http"
 	"net/url"
@@ -157,7 +158,7 @@ func parseCatalog(r *http.Request) (catalogRequest, bool) {
 func (s *server) catalogRoute(run func(http.ResponseWriter, *http.Request, catalogRequest) error) handler {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		request, ok := parseCatalog(r)
-		if !ok || s.tmdb == nil {
+		if !ok {
 			notFound(w)
 			return nil
 		}
@@ -333,7 +334,10 @@ func (t *tmdbClient) preview(ctx context.Context, kind string, item tmdbItem, ch
 		return nil, nil
 	}
 	title, err := t.lookup(ctx, kind, item.ID, verdict == releaseCheck)
-	if err != nil || title.ImdbCode == "" {
+	// A series whose refresh failed keeps its stored row, so a TMDB outage does
+	// not hide titles that were already known. The error still marks the
+	// response incomplete.
+	if title.ImdbCode == "" || (err != nil && kind != series) {
 		return nil, err
 	}
 	if verdict == releaseCheck && !movieOut(item.ReleaseDate, title, now) {
@@ -346,8 +350,10 @@ func (t *tmdbClient) preview(ctx context.Context, kind string, item tmdbItem, ch
 	if item.BackdropPath != "" {
 		preview.Background = tmdbImageURL + "w1280" + item.BackdropPath
 	}
-	if date := item.date(); len(date) >= 4 {
-		preview.ReleaseInfo = date[:4]
+	if kind == series && title.Status != "" {
+		preview.ReleaseInfo = releaseInfo(series, title.FirstYear, title.LastYear, title.Status)
+	} else {
+		preview.ReleaseInfo = releaseInfo(movie, dateYear(item.date()), sql.NullInt64{}, "")
 	}
-	return preview, nil
+	return preview, err
 }

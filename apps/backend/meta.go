@@ -3,8 +3,10 @@ package main
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"slices"
@@ -27,7 +29,7 @@ func (s *server) metaRoute(run func(http.ResponseWriter, *http.Request, media) e
 		target := media{Kind: routeParam(r, "kind")}
 		code, ok := strings.CutSuffix(routeParam(r, "file"), ".json")
 		target.ImdbCode = code
-		if !ok || (target.Kind != movie && target.Kind != series) || !imdbPattern.MatchString(code) || s.tmdb == nil {
+		if !ok || (target.Kind != movie && target.Kind != series) || !imdbPattern.MatchString(code) {
 			notFound(w)
 			return nil
 		}
@@ -137,21 +139,15 @@ type tmdbDetails struct {
 // videos, logos and certifications. Series also get every season's episodes.
 // It returns nil details when TMDB has no title of this kind for the code.
 func (t *tmdbClient) details(ctx context.Context, kind, imdbCode string) (*tmdbDetails, []tmdbEpisode, error) {
-	var found struct {
-		Movies []tmdbItem `json:"movie_results"`
-		Series []tmdbItem `json:"tv_results"`
-	}
-	if err := t.list(ctx, "/find/"+imdbCode, url.Values{"external_source": {"imdb_id"}}, &found); err != nil {
+	tmdbID, err := t.find(ctx, kind, imdbCode)
+	if err != nil || tmdbID == 0 {
 		return nil, nil, err
 	}
-	results, ratings := found.Movies, "release_dates"
+	ratings := "release_dates"
 	if kind == series {
-		results, ratings = found.Series, "content_ratings"
+		ratings = "content_ratings"
 	}
-	if len(results) == 0 {
-		return nil, nil, nil
-	}
-	path := fmt.Sprintf("/%s/%d", tmdbKind(kind), results[0].ID)
+	path := fmt.Sprintf("/%s/%d", tmdbKind(kind), tmdbID)
 	params := url.Values{
 		"append_to_response":     {"credits,videos,images," + ratings},
 		"include_image_language": {"en,null"},
@@ -164,11 +160,25 @@ func (t *tmdbClient) details(ctx context.Context, kind, imdbCode string) (*tmdbD
 	if kind != series {
 		return &details, nil, nil
 	}
+	t.rememberSeries(ctx, tmdbID, imdbCode, &details)
 	episodes, err := t.episodes(ctx, path, details.Seasons)
 	if err != nil {
 		return nil, nil, err
 	}
 	return &details, episodes, nil
+}
+
+// rememberSeries stores the fresh title, status and air years of a series whose
+// details were fetched, so catalog previews show a change without waiting for their own
+// refresh. A failed save only delays that.
+func (t *tmdbClient) rememberSeries(ctx context.Context, tmdbID int64, imdbCode string, d *tmdbDetails) {
+	title := tmdbTitle{
+		Kind: series, TmdbID: tmdbID, ImdbCode: imdbCode, Title: d.Name, Status: d.Status, CheckedAt: t.now().UnixMilli(),
+		FirstYear: dateYear(d.FirstAirDate), LastYear: dateYear(d.LastAirDate),
+	}
+	if err := t.store.saveTmdbTitle(ctx, title); err != nil {
+		log.Printf("store TMDB series %d: %v", tmdbID, err)
+	}
 }
 
 // episodes fetches seasons through append_to_response, up to 20 seasons per
@@ -294,7 +304,7 @@ func buildMeta(target media, d *tmdbDetails, episodes []tmdbEpisode, now time.Ti
 		Background:  tmdbImage("w1280", d.BackdropPath),
 		Logo:        tmdbLogo(d),
 		Description: d.Overview,
-		ReleaseInfo: releaseInfo(target.Kind, d),
+		ReleaseInfo: releaseInfo(target.Kind, dateYear(cmp.Or(d.ReleaseDate, d.FirstAirDate)), dateYear(d.LastAirDate), d.Status),
 		Released:    releasedAt(cmp.Or(d.ReleaseDate, d.FirstAirDate)),
 		Status:      d.Status,
 		Runtime:     runtimeText(d.Runtime),
@@ -371,26 +381,37 @@ func tmdbImage(size, path string) string {
 }
 
 // releaseInfo is the release year, or for series the years they aired, like
-// 2008–2013, or 2008– while they still air.
-func releaseInfo(kind string, d *tmdbDetails) string {
-	first := year(cmp.Or(d.ReleaseDate, d.FirstAirDate))
-	if kind == movie || first == "" {
-		return first
-	}
-	if d.Status != "Ended" && d.Status != "Canceled" {
-		return first + "–"
-	}
-	if last := year(d.LastAirDate); last != "" && last != first {
-		return first + "–" + last
-	}
-	return first
-}
-
-func year(date string) string {
-	if len(date) < 4 {
+// 2008–2013, or 2008– while they still air. Catalog previews and title details
+// both use it so they show the same years.
+func releaseInfo(kind string, first, last sql.NullInt64, status string) string {
+	if !first.Valid {
 		return ""
 	}
-	return date[:4]
+	from := strconv.FormatInt(first.Int64, 10)
+	if kind == movie {
+		return from
+	}
+	if !seriesEnded(status) {
+		return from + "–"
+	}
+	if last.Valid && last.Int64 != first.Int64 {
+		return from + "–" + strconv.FormatInt(last.Int64, 10)
+	}
+	return from
+}
+
+func seriesEnded(status string) bool {
+	return status == "Ended" || status == "Canceled"
+}
+
+// dateYear reads the year of a TMDB date like 1999-10-20. A missing or
+// malformed date has no year.
+func dateYear(date string) sql.NullInt64 {
+	at, err := time.Parse(time.DateOnly, date)
+	if err != nil {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: int64(at.Year()), Valid: true}
 }
 
 func releasedAt(date string) string {

@@ -18,7 +18,7 @@ services:
       SCRAPINGANT_API_KEY: ${SCRAPINGANT_API_KEY:-}
       MAGNETZ_API_KEY: ${MAGNETZ_API_KEY:-}
       RARBG_API_KEY: ${RARBG_API_KEY:-}
-      TMDB_API_KEY: ${TMDB_API_KEY:-}
+      TMDB_API_KEY: ${TMDB_API_KEY:?TMDB_API_KEY is required. Set a TMDB v3 key or v4 token in .env}
       ADMIN_FRONTEND_ORIGINS: ${ADMIN_FRONTEND_ORIGINS:-}
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:3001/health || exit 1"]

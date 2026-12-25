@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"fmt"
 	"net/http"
+	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -125,16 +127,31 @@ func reply(body string) func(*http.Request) (int, string) {
 	return func(*http.Request) (int, string) { return 200, body }
 }
 
+// movieDetails serves a movie lookup named after the TMDB ID in its path.
 func movieDetails(imdb string, releases ...string) func(*http.Request) (int, string) {
 	return func(r *http.Request) (int, string) {
-		if r.URL.Query().Get("append_to_response") != "release_dates" {
+		if r.URL.Query().Get("append_to_response") != "release_dates" || r.URL.Query().Get("language") != tmdbLanguage {
 			return 400, "{}"
 		}
 		results := ""
 		if len(releases) > 0 {
 			results = fmt.Sprintf(`{"iso_3166_1":"US","release_dates":[%s]}`, strings.Join(releases, ","))
 		}
-		return 200, fmt.Sprintf(`{"imdb_id":%q,"release_dates":{"results":[%s]}}`, imdb, results)
+		id := path.Base(r.URL.Path)
+		return 200, fmt.Sprintf(`{"id":%s,"imdb_id":%q,"title":"Movie %s","release_date":"2020-05-01","release_dates":{"results":[%s]}}`,
+			id, imdb, id, results)
+	}
+}
+
+// seriesDetails serves a series lookup named after the TMDB ID in its path.
+func seriesDetails(imdb, first, last, status string) func(*http.Request) (int, string) {
+	return func(r *http.Request) (int, string) {
+		if r.URL.Query().Get("append_to_response") != "external_ids" || r.URL.Query().Get("language") != tmdbLanguage {
+			return 400, "{}"
+		}
+		id := path.Base(r.URL.Path)
+		return 200, fmt.Sprintf(`{"id":%s,"name":"Series %s","first_air_date":%q,"last_air_date":%q,"status":%q,"external_ids":{"imdb_id":%q}}`,
+			id, id, first, last, status, imdb)
 	}
 }
 
@@ -203,14 +220,6 @@ func TestCatalogManifestAndRoutes(t *testing.T) {
 	}
 	request(t, handler, "GET", "/wrong/catalog=au/manifest.json", "", "", 403)
 	request(t, handler, "GET", "/wrong/catalog=au/catalog/movie/streammate.popular.json", "", "", 403)
-
-	// Without a TMDB key the catalog install URL still works as a stream addon.
-	bare := (&server{keys: configSet("secret", false)}).routes()
-	manifest := decode[map[string]any](t, request(t, bare, "GET", "/secret/catalog=au/manifest.json", "", "", 200))
-	if len(manifest["catalogs"].([]any)) != 0 {
-		t.Errorf("manifest without TMDB key = %v", manifest)
-	}
-	request(t, bare, "GET", "/secret/catalog=au/catalog/movie/streammate.popular.json", "", "", 404)
 }
 
 func TestCatalogBrowse(t *testing.T) {
@@ -238,13 +247,13 @@ func TestCatalogBrowse(t *testing.T) {
 			{"id":12,"title":"In cinemas","release_date":"2025-06-01"},
 			{"id":13,"title":"At home","release_date":"2025-03-01"},
 			{"id":14,"title":"Broken"}]}`),
-		"/movie/1":           movieDetails("tt0000001"),
-		"/movie/3":           movieDetails(""),
-		"/tv/7/external_ids": reply(`{"imdb_id":"tt0000007"}`),
-		"/movie/10":          movieDetails("tt0000010"),
-		"/movie/12":          movieDetails("tt0000012", release("2025-06-01", 3), release("2025-08-01", 4)),
-		"/movie/13":          movieDetails("tt0000013", release("2025-03-01", 3), release("2025-05-01", 4)),
-		"/movie/14":          func(*http.Request) (int, string) { return 500, "{}" },
+		"/movie/1":  movieDetails("tt0000001"),
+		"/movie/3":  movieDetails(""),
+		"/tv/7":     seriesDetails("tt0000007", "2030-01-01", "", "In Production"),
+		"/movie/10": movieDetails("tt0000010"),
+		"/movie/12": movieDetails("tt0000012", release("2025-06-01", 3), release("2025-08-01", 4)),
+		"/movie/13": movieDetails("tt0000013", release("2025-03-01", 3), release("2025-05-01", 4)),
+		"/movie/14": func(*http.Request) (int, string) { return 500, "{}" },
 	})
 	path := "/secret/catalog=au/catalog/movie/streammate.popular/genre=Science%20Fiction&skip=20.json"
 	popular := request(t, handler, "GET", path, "", "", 200)
@@ -316,11 +325,11 @@ func TestCatalogSearch(t *testing.T) {
 			}
 			return 200, `{"movie_results":[],"tv_results":[{"id":9,"name":"Found"}]}`
 		},
-		"/movie/1":           movieDetails("tt0000001"),
-		"/movie/2":           movieDetails("tt0000002"),
-		"/movie/3":           movieDetails("tt0000003"),
-		"/movie/4":           movieDetails("tt0000004"),
-		"/tv/9/external_ids": reply(`{"imdb_id":"tt0000009"}`),
+		"/movie/1": movieDetails("tt0000001"),
+		"/movie/2": movieDetails("tt0000002"),
+		"/movie/3": movieDetails("tt0000003"),
+		"/movie/4": movieDetails("tt0000004"),
+		"/tv/9":    seriesDetails("tt0000009", "1999-10-20", "2025-03-02", "Returning Series"),
 	})
 	result := request(t, handler, "GET", "/secret/catalog=au/catalog/movie/streammate.search/search=tom+hanks.json", "", "", 200)
 	var ids []string
@@ -335,7 +344,7 @@ func TestCatalogSearch(t *testing.T) {
 	}
 	request(t, handler, "GET", "/secret/catalog=au/catalog/movie/streammate.search/search=Face%2FOff%20%26%20more.json", "", "", 200)
 	found := decode[catalogResponse](t, request(t, handler, "GET", "/secret/catalog=au/catalog/series/streammate.search/search=TT0000009.json", "", "", 200))
-	if len(found.Metas) != 1 || found.Metas[0].ID != "tt0000009" || found.Metas[0].Type != series {
+	if len(found.Metas) != 1 || found.Metas[0].ID != "tt0000009" || found.Metas[0].Type != series || found.Metas[0].ReleaseInfo != "1999–" {
 		t.Errorf("IMDb search = %+v", found.Metas)
 	}
 }
@@ -345,10 +354,171 @@ func TestTMDBClientUsesAPIKey(t *testing.T) {
 		if r.URL.Query().Get("api_key") != "v3key" || r.Header.Get("Authorization") != "" {
 			t.Errorf("v3 request = %s %v", r.URL.Redacted(), r.Header)
 		}
-		return 200, `{"imdb_id":"tt0000042"}`
+		return 200, `{"id":42,"name":"Old Show","status":"Ended","first_air_date":"2001-01-01","last_air_date":"2004-01-01","external_ids":{"imdb_id":"tt0000042"}}`
 	})
 	tmdb := newTMDBClient(client, testStore(t, ":memory:"), " v3key ")
-	if title, err := tmdb.lookup(t.Context(), series, 42, false); err != nil || title.ImdbCode != "tt0000042" {
+	if title, err := tmdb.lookup(t.Context(), series, 42, false); err != nil || title.ImdbCode != "tt0000042" || title.Title != "Old Show" ||
+		title.Status != "Ended" || title.FirstYear != (sql.NullInt64{Int64: 2001, Valid: true}) || title.LastYear != (sql.NullInt64{Int64: 2004, Valid: true}) {
 		t.Fatalf("lookup = %+v, %v", title, err)
+	}
+}
+
+func TestTitleStale(t *testing.T) {
+	day := 24 * time.Hour
+	home := sql.NullInt64{Int64: catalogNow.Add(-day).UnixMilli(), Valid: true}
+	for _, test := range []struct {
+		name        string
+		title       tmdbTitle
+		age         time.Duration
+		needRelease bool
+		want        bool
+	}{
+		{"series stored before title", tmdbTitle{Kind: series, ImdbCode: "tt1", Status: "Ended"}, 0, false, true},
+		{"movie stored before title", tmdbTitle{Kind: movie, ImdbCode: "tt1", HomeRelease: home}, 0, false, true},
+		{"series stored before status", tmdbTitle{Title: "T", Kind: series, ImdbCode: "tt1"}, 0, false, true},
+		{"airing series this week", tmdbTitle{Title: "T", Kind: series, ImdbCode: "tt1", Status: "Returning Series"}, 7*day - time.Millisecond, false, false},
+		{"airing series after a week", tmdbTitle{Title: "T", Kind: series, ImdbCode: "tt1", Status: "Returning Series"}, 7 * day, false, true},
+		{"series without IMDb this week", tmdbTitle{Title: "T", Kind: series, Status: "Ended"}, 7*day - time.Millisecond, false, false},
+		{"series without IMDb after a week", tmdbTitle{Title: "T", Kind: series, Status: "Ended"}, 7 * day, false, true},
+		{"ended series within 90 days", tmdbTitle{Title: "T", Kind: series, ImdbCode: "tt1", Status: "Ended"}, 90*day - time.Millisecond, false, false},
+		{"ended series after 90 days", tmdbTitle{Title: "T", Kind: series, ImdbCode: "tt1", Status: "Ended"}, 90 * day, false, true},
+		{"canceled series within 90 days", tmdbTitle{Title: "T", Kind: series, ImdbCode: "tt1", Status: "Canceled"}, 89 * day, false, false},
+		{"movie without IMDb after a day", tmdbTitle{Title: "T", Kind: movie}, day, false, true},
+		{"movie without IMDb within a day", tmdbTitle{Title: "T", Kind: movie}, day - time.Millisecond, false, false},
+		{"movie with IMDb", tmdbTitle{Title: "T", Kind: movie, ImdbCode: "tt1"}, 365 * day, false, false},
+		{"movie awaiting home release", tmdbTitle{Title: "T", Kind: movie, ImdbCode: "tt1"}, day, true, true},
+		{"movie out at home", tmdbTitle{Title: "T", Kind: movie, ImdbCode: "tt1", HomeRelease: home}, day, true, false},
+	} {
+		test.title.CheckedAt = catalogNow.Add(-test.age).UnixMilli()
+		tmdb := &tmdbClient{}
+		if got := tmdb.stale(test.title, test.needRelease, catalogNow); got != test.want {
+			t.Errorf("%s: stale = %v, want %v", test.name, got, test.want)
+		}
+	}
+}
+
+func TestSeriesReleaseInfoRefresh(t *testing.T) {
+	down := false
+	details := seriesDetails("tt0000007", "2008-01-20", "2013-09-29", "Ended")
+	handler, fake, store := catalogServer(t, map[string]func(*http.Request) (int, string){
+		"/search/tv":     reply(`{"results":[{"id":7,"name":"Long Show","first_air_date":"2008-01-20"}]}`),
+		"/search/person": reply(`{"results":[]}`),
+		"/tv/7": func(r *http.Request) (int, string) {
+			if down {
+				return 500, "{}"
+			}
+			return details(r)
+		},
+	})
+	var cacheControl string
+	search := func() string {
+		t.Helper()
+		result := request(t, handler, "GET", "/secret/catalog=au/catalog/series/streammate.search/search=long+show.json", "", "", 200)
+		cacheControl = result.Header().Get("Cache-Control")
+		metas := decode[catalogResponse](t, result).Metas
+		if len(metas) != 1 || metas[0].ID != "tt0000007" {
+			t.Fatalf("search metas = %+v", metas)
+		}
+		return metas[0].ReleaseInfo
+	}
+	save := func(title tmdbTitle) {
+		t.Helper()
+		if err := store.saveTmdbTitle(t.Context(), title); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// A row stored before titles and release info existed is refreshed on its next appearance.
+	save(tmdbTitle{Kind: series, TmdbID: 7, ImdbCode: "tt0000007", CheckedAt: catalogNow.UnixMilli()})
+	if got := search(); got != "2008–2013" || fake.count("/tv/7") != 1 {
+		t.Errorf("legacy row release info = %q, calls = %v", got, fake.calls)
+	}
+	if got := search(); got != "2008–2013" || fake.count("/tv/7") != 1 {
+		t.Errorf("fresh row release info = %q, calls = %v", got, fake.calls)
+	}
+
+	// Ended series wait 90 days before the next refresh.
+	// The stored years differ from TMDB's so a refresh shows in the result.
+	stale := tmdbTitle{Kind: series, TmdbID: 7, ImdbCode: "tt0000007", Title: "Long Show", Status: "Ended",
+		FirstYear: sql.NullInt64{Int64: 2008, Valid: true}}
+	stale.CheckedAt = catalogNow.Add(-89 * 24 * time.Hour).UnixMilli()
+	save(stale)
+	if got := search(); got != "2008" || fake.count("/tv/7") != 1 {
+		t.Errorf("ended row within 90 days = %q, calls = %v", got, fake.calls)
+	}
+	stale.CheckedAt = catalogNow.Add(-90 * 24 * time.Hour).UnixMilli()
+	save(stale)
+	if got := search(); got != "2008–2013" || fake.count("/tv/7") != 2 {
+		t.Errorf("ended row after 90 days = %q, calls = %v", got, fake.calls)
+	}
+
+	// A failed refresh keeps the stored series but leaves the response uncached.
+	save(stale)
+	down = true
+	if got := search(); got != "2008" || cacheControl != "" || fake.count("/tv/7") != 3 {
+		t.Errorf("failed refresh = %q, cache control = %q, calls = %v", got, cacheControl, fake.calls)
+	}
+}
+
+func TestStorageAddsTitleColumns(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "titles.db")
+	old, err := sql.Open("sqlite", file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = old.Exec(`
+		CREATE TABLE tmdb_title (
+			kind TEXT NOT NULL, tmdb_id INTEGER NOT NULL, imdb_code TEXT NOT NULL, has_release_data INTEGER NOT NULL,
+			first_release_at INTEGER, home_release_at INTEGER, checked_at INTEGER NOT NULL, PRIMARY KEY (kind, tmdb_id)
+		);
+		INSERT INTO tmdb_title VALUES ('series', 7, 'tt0000007', 0, NULL, NULL, 1700000000000);
+	`)
+	old.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := testStore(t, file)
+	title, found, err := store.findTmdbTitle(t.Context(), series, 7)
+	if !found || err != nil || title.ImdbCode != "tt0000007" || title.Title != "" || title.Status != "" ||
+		title.FirstYear.Valid || title.LastYear.Valid {
+		t.Fatalf("old row = %+v, %v, %v", title, found, err)
+	}
+	if byImdb, found, err := store.findTmdbTitleByImdb(t.Context(), series, "tt0000007"); !found || err != nil || byImdb != title {
+		t.Fatalf("old row by IMDb = %+v, %v, %v", byImdb, found, err)
+	}
+	title.Title = "Long Show"
+	title.Status = "Returning Series"
+	title.FirstYear = sql.NullInt64{Int64: 1999, Valid: true}
+	if err := store.saveTmdbTitle(t.Context(), title); err != nil {
+		t.Fatal(err)
+	}
+	store.db.Close()
+	// Opening the upgraded database again must not try to add the columns twice.
+	reopened := testStore(t, file)
+	if saved, _, err := reopened.findTmdbTitle(t.Context(), series, 7); err != nil || saved != title {
+		t.Errorf("saved row = %+v, %v, want %+v", saved, err, title)
+	}
+}
+
+func TestStorageFindsTitleByImdb(t *testing.T) {
+	store := testStore(t, ":memory:")
+	for _, title := range []tmdbTitle{
+		{Kind: series, TmdbID: 1, ImdbCode: "tt0000001", Title: "Old Duplicate", CheckedAt: 1},
+		{Kind: series, TmdbID: 2, ImdbCode: "tt0000001", Title: "New Duplicate", CheckedAt: 2},
+		{Kind: movie, TmdbID: 3, ImdbCode: "tt0000001", Title: "Movie", CheckedAt: 3},
+		{Kind: movie, TmdbID: 4, Title: "No IMDb", CheckedAt: 4},
+	} {
+		if err := store.saveTmdbTitle(t.Context(), title); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, found, err := store.findTmdbTitleByImdb(t.Context(), series, "tt0000001"); !found || err != nil || got.TmdbID != 2 {
+		t.Errorf("duplicate series = %+v, %v, %v", got, found, err)
+	}
+	if got, found, err := store.findTmdbTitleByImdb(t.Context(), movie, "tt0000001"); !found || err != nil || got.TmdbID != 3 {
+		t.Errorf("movie = %+v, %v, %v", got, found, err)
+	}
+	if got, found, err := store.findTmdbTitleByImdb(t.Context(), movie, ""); found || err != nil {
+		t.Errorf("empty IMDb code = %+v, %v, %v", got, found, err)
 	}
 }

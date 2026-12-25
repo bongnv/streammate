@@ -14,7 +14,7 @@ import (
 
 func TestDefaultIMDbProviderCatalog(t *testing.T) {
 	for _, key := range []string{"", "membership"} {
-		catalog := newProviders(&upstream{}, nil, providerKeys{magnetz: key})
+		catalog := newProviders(&upstream{}, nil, nil, providerKeys{magnetz: key})
 		for _, test := range []struct {
 			scope searchScope
 			extra []string
@@ -201,8 +201,8 @@ func testTorznabProviderTransports(t *testing.T, keys providerKeys) {
 	}
 	client := testUpstream(func(req *http.Request) (int, string) {
 		switch req.URL.Host {
-		case "v3-cinemeta.strem.io":
-			return 200, `{"meta":{"name":"Example Movie","releaseInfo":"2024"}}`
+		case "api.themoviedb.org":
+			return 200, `{"id":1,"imdb_id":"tt0001234","title":"Example Movie","release_date":"2024-03-01"}`
 		case "bitmagnetfortheweebs.midnightignite.me":
 			return 200, `<rss><channel/></rss>`
 		case "api.torbox.app":
@@ -276,7 +276,8 @@ func testTorznabProviderTransports(t *testing.T, keys providerKeys) {
 	})
 
 	box := &torBox{upstream: client, token: "token", lifecycle: t.Context()}
-	sources := newProviders(client, box, keys)[movieSearch]
+	titles := newTMDBClient(client, testStore(t, ":memory:"), "token")
+	sources := newProviders(client, box, titles, keys)[movieSearch]
 	target := media{Kind: movie, ImdbCode: "tt0001234", ImdbID: 1234}
 	metaSearchHashes := []string{rarbgHash}
 	var wantTorlockCalls int32

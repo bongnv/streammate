@@ -6,17 +6,22 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
 
 const (
-	tmdbBaseURL     = "https://api.themoviedb.org/3"
-	tmdbLanguage    = "en-US"
-	tmdbRecheckTTL  = 24 * time.Hour
-	tmdbPageSize    = 20
-	tmdbMaxPage     = 500
-	tmdbLookupBatch = 8
+	tmdbBaseURL    = "https://api.themoviedb.org/3"
+	tmdbLanguage   = "en-US"
+	tmdbRecheckTTL = 24 * time.Hour
+	// Series are rechecked weekly so the years they aired follow status changes.
+	// Ended series rarely change, so they wait longer unless a revival is opened.
+	seriesRecheckTTL      = 7 * 24 * time.Hour
+	endedSeriesRecheckTTL = 90 * 24 * time.Hour
+	tmdbPageSize          = 20
+	tmdbMaxPage           = 500
+	tmdbLookupBatch       = 8
 )
 
 // tmdbClient reads TMDB lists and resolves titles to IMDb codes through the
@@ -93,21 +98,66 @@ func (t *tmdbClient) get(ctx context.Context, path string, params url.Values, de
 }
 
 // lookup returns the stored title, refreshing it from TMDB when it is missing or
-// stale. Titles without an IMDb code are rechecked daily. Movies are rechecked
-// daily while release checks still need them and no home release has passed.
+// stale. When a refresh fails it returns the stored title with the error.
 func (t *tmdbClient) lookup(ctx context.Context, kind string, tmdbID int64, needRelease bool) (tmdbTitle, error) {
 	stored, found, err := t.store.findTmdbTitle(ctx, kind, tmdbID)
-	if err != nil {
+	if err != nil || (found && !t.stale(stored, needRelease, t.now())) {
 		return stored, err
 	}
-	now := t.now()
-	if found && !t.stale(stored, needRelease, now) {
-		return stored, nil
+	return t.refresh(ctx, kind, strconv.FormatInt(tmdbID, 10), stored)
+}
+
+// lookupImdb returns the stored title with an IMDb code, refreshing it from TMDB
+// when it is missing or stale. TMDB reads movies by IMDb code directly, while a
+// series is first found to learn its TMDB ID. The title is empty when TMDB does
+// not know the code. When a refresh fails it returns the stored title with the error.
+func (t *tmdbClient) lookupImdb(ctx context.Context, kind, imdbCode string) (tmdbTitle, error) {
+	stored, found, err := t.store.findTmdbTitleByImdb(ctx, kind, imdbCode)
+	switch {
+	case err != nil || (found && !t.stale(stored, false, t.now())):
+		return stored, err
+	case found:
+		return t.refresh(ctx, kind, strconv.FormatInt(stored.TmdbID, 10), stored)
+	case kind == movie:
+		return t.refresh(ctx, movie, imdbCode, stored)
 	}
-	fresh := tmdbTitle{Kind: kind, TmdbID: tmdbID, CheckedAt: now.UnixMilli()}
+	tmdbID, err := t.find(ctx, series, imdbCode)
+	if err != nil || tmdbID == 0 {
+		return stored, err
+	}
+	return t.lookup(ctx, series, tmdbID, false)
+}
+
+// find returns the TMDB ID of the first title with an IMDb code, or 0 when TMDB
+// does not know it.
+func (t *tmdbClient) find(ctx context.Context, kind, imdbCode string) (int64, error) {
+	var found struct {
+		Movies []tmdbItem `json:"movie_results"`
+		Series []tmdbItem `json:"tv_results"`
+	}
+	if err := t.list(ctx, "/find/"+imdbCode, url.Values{"external_source": {"imdb_id"}}, &found); err != nil {
+		return 0, err
+	}
+	results := found.Movies
+	if kind == series {
+		results = found.Series
+	}
+	if len(results) == 0 || results[0].ID <= 0 {
+		return 0, nil
+	}
+	return results[0].ID, nil
+}
+
+// refresh fetches a title from TMDB and stores it. id is a TMDB ID, or for
+// movies also an IMDb code. When the fetch fails it returns stored with the error.
+func (t *tmdbClient) refresh(ctx context.Context, kind, id string, stored tmdbTitle) (tmdbTitle, error) {
+	fresh := tmdbTitle{Kind: kind, CheckedAt: t.now().UnixMilli()}
 	if kind == movie {
 		var response struct {
+			ID           int64  `json:"id"`
 			ImdbCode     string `json:"imdb_id"`
+			Title        string `json:"title"`
+			ReleaseDate  string `json:"release_date"`
 			ReleaseDates struct {
 				Results []struct {
 					ReleaseDates []struct {
@@ -117,11 +167,13 @@ func (t *tmdbClient) lookup(ctx context.Context, kind string, tmdbID int64, need
 				} `json:"results"`
 			} `json:"release_dates"`
 		}
-		path := fmt.Sprintf("/movie/%d", tmdbID)
-		if err := t.get(ctx, path, url.Values{"append_to_response": {"release_dates"}}, &response); err != nil {
+		if err := t.list(ctx, "/movie/"+id, url.Values{"append_to_response": {"release_dates"}}, &response); err != nil {
 			return stored, err
 		}
+		fresh.TmdbID = response.ID
 		fresh.ImdbCode = response.ImdbCode
+		fresh.Title = response.Title
+		fresh.FirstYear = dateYear(response.ReleaseDate)
 		fresh.HasReleaseData = len(response.ReleaseDates.Results) > 0
 		for _, country := range response.ReleaseDates.Results {
 			for _, release := range country.ReleaseDates {
@@ -138,12 +190,27 @@ func (t *tmdbClient) lookup(ctx context.Context, kind string, tmdbID int64, need
 		}
 	} else {
 		var response struct {
-			ImdbCode string `json:"imdb_id"`
+			ID           int64  `json:"id"`
+			Name         string `json:"name"`
+			FirstAirDate string `json:"first_air_date"`
+			LastAirDate  string `json:"last_air_date"`
+			Status       string `json:"status"`
+			ExternalIDs  struct {
+				ImdbCode string `json:"imdb_id"`
+			} `json:"external_ids"`
 		}
-		if err := t.get(ctx, fmt.Sprintf("/tv/%d/external_ids", tmdbID), url.Values{}, &response); err != nil {
+		if err := t.list(ctx, "/tv/"+id, url.Values{"append_to_response": {"external_ids"}}, &response); err != nil {
 			return stored, err
 		}
-		fresh.ImdbCode = response.ImdbCode
+		fresh.TmdbID = response.ID
+		fresh.ImdbCode = response.ExternalIDs.ImdbCode
+		fresh.Title = response.Name
+		fresh.Status = response.Status
+		fresh.FirstYear = dateYear(response.FirstAirDate)
+		fresh.LastYear = dateYear(response.LastAirDate)
+	}
+	if fresh.TmdbID <= 0 {
+		return stored, fmt.Errorf("TMDB %s %s has no ID", kind, id)
 	}
 	if fresh.ImdbCode != "" && !imdbPattern.MatchString(fresh.ImdbCode) {
 		fresh.ImdbCode = ""
@@ -154,12 +221,31 @@ func (t *tmdbClient) lookup(ctx context.Context, kind string, tmdbID int64, need
 	return fresh, nil
 }
 
+// stale reports whether a stored title needs a refresh. Titles saved before
+// they kept a title, and series without a status, are refreshed right away.
+// Other series are refreshed after 90 days once ended, and weekly otherwise.
+// Movies without an IMDb code are rechecked daily, and so are movies that
+// release checks still need while no home release has passed.
 func (t *tmdbClient) stale(title tmdbTitle, needRelease bool, now time.Time) bool {
-	due := now.Sub(time.UnixMilli(title.CheckedAt)) >= tmdbRecheckTTL
+	age := now.Sub(time.UnixMilli(title.CheckedAt))
+	if title.Title == "" {
+		return true
+	}
+	if title.Kind == series {
+		switch {
+		case title.Status == "":
+			return true
+		case title.ImdbCode != "" && seriesEnded(title.Status):
+			return age >= endedSeriesRecheckTTL
+		default:
+			return age >= seriesRecheckTTL
+		}
+	}
+	due := age >= tmdbRecheckTTL
 	if title.ImdbCode == "" {
 		return due
 	}
-	settled := title.Kind != movie || (title.HomeRelease.Valid && title.HomeRelease.Int64 <= now.UnixMilli())
+	settled := title.HomeRelease.Valid && title.HomeRelease.Int64 <= now.UnixMilli()
 	return needRelease && !settled && due
 }
 

@@ -32,7 +32,7 @@ type server struct {
 	store         *storage
 	index         *indexer
 	torbox        *torBox
-	tmdb          *tmdbClient // nil without TMDB_API_KEY
+	tmdb          *tmdbClient
 	baseURL       string
 	keys, origins map[string]bool
 	development   bool
@@ -215,7 +215,7 @@ func (s *server) manifest(w http.ResponseWriter, r *http.Request) error {
 	prefixes := []string{"tt"}
 	catalogs := []map[string]any{}
 	resources := []map[string]any{{"name": "stream", "types": kinds, "idPrefixes": prefixes}}
-	if routeParam(r, "config") == catalogConfig && s.tmdb != nil {
+	if routeParam(r, "config") == catalogConfig {
 		catalogs = manifestCatalogs()
 		resources = append(resources,
 			map[string]any{"name": "catalog", "types": kinds},

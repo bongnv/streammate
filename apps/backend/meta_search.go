@@ -2,9 +2,8 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"net/url"
+	"log"
 	"regexp"
 	"strings"
 	"time"
@@ -20,9 +19,10 @@ type cacheProvider struct {
 	search func(context.Context) ([]torrent, error)
 }
 
+// metaSearch searches keyword sources and cached torrents by the title and
+// years TMDB knows for an IMDb code, keeping torrents whose names match them.
 type metaSearch struct {
-	endpoint string
-	fetch    fetcher
+	titles   *tmdbClient
 	keywords []keywordProvider
 	cache    []cacheProvider
 }
@@ -33,42 +33,37 @@ func normalizeTitle(title string) string {
 	return strings.ToLower(nonTitleCharacters.ReplaceAllString(title, ""))
 }
 
+// airedYears is the range of years a title released or aired in. from is 0 when
+// the first year is unknown. A series that still airs, or a title whose end is
+// unknown, runs to the current year.
+func airedYears(title tmdbTitle, now time.Time) (from, to int) {
+	from = int(title.FirstYear.Int64)
+	switch {
+	case title.Kind == movie && from > 0:
+		return from, from
+	case title.Kind == series && seriesEnded(title.Status) && title.LastYear.Valid:
+		return from, int(title.LastYear.Int64)
+	}
+	return from, now.Year()
+}
+
 func (m *metaSearch) search(ctx context.Context, target media, scope searchScope) ([]torrent, error) {
-	var response struct {
-		Meta *struct {
-			Name        string          `json:"name"`
-			ReleaseInfo string          `json:"releaseInfo"`
-			Year        json.RawMessage `json:"year"`
-		} `json:"meta"`
+	title, err := m.titles.lookupImdb(ctx, target.Kind, target.ImdbCode)
+	if title.Title == "" {
+		if err == nil {
+			err = fmt.Errorf("TMDB has no title for %s", target.ImdbCode)
+		}
+		return nil, err
 	}
-	endpoint, err := url.JoinPath(m.endpoint, target.Kind, target.ImdbCode+".json")
 	if err != nil {
-		return nil, err
+		log.Printf("refresh TMDB %s %s: %v", target.Kind, target.ImdbCode, err)
 	}
-	if err := fetchJSON(ctx, m.fetch, endpoint, nil, &response); err != nil {
-		return nil, err
+	name := title.Title
+	fromYear, toYear := airedYears(title, m.titles.now())
+	keywords := []string{name}
+	if fromYear > 0 {
+		keywords = []string{fmt.Sprintf("%s %d", name, fromYear), name}
 	}
-	if response.Meta == nil {
-		return nil, fmt.Errorf("Cinemeta did not return metadata for %s", target.ImdbCode)
-	}
-	name := response.Meta.Name
-	if name == "" {
-		name = "Unknown"
-	}
-	rawYear := response.Meta.ReleaseInfo
-	if rawYear == "" {
-		rawYear = strings.Trim(string(response.Meta.Year), `"`)
-	}
-	from, to, _ := strings.Cut(strings.ReplaceAll(rawYear, "–", "-"), "-")
-	fromYear := int(parseInteger(from))
-	toYear := int(parseInteger(to))
-	if target.Kind == movie {
-		toYear = fromYear
-	}
-	if toYear == 0 {
-		toYear = time.Now().Year()
-	}
-	keywords := []string{fmt.Sprintf("%s %d", name, fromYear), name}
 	switch scope {
 	case seasonPack:
 		keywords = []string{fmt.Sprintf("%s S%02d", name, target.Season)}

@@ -16,7 +16,7 @@ type providerKeys struct {
 	rarbg       string
 }
 
-func newProviders(client *upstream, box *torBox, keys providerKeys) imdbProviders {
+func newProviders(client *upstream, box *torBox, titles *tmdbClient, keys providerKeys) imdbProviders {
 	direct := client.fetch
 	scraped := newScrapingAntFetcher(client, keys.scrapingAnt)
 	stremThru := torznab{endpoint: "https://stremthru.13377001.xyz/v0/torznab/api", fetch: direct}
@@ -45,8 +45,7 @@ func newProviders(client *upstream, box *torBox, keys providerKeys) imdbProvider
 	sources.add(provider{"TPB", tpb.byIMDb}, movieSearch, wholeTitle)
 
 	meta := &metaSearch{
-		endpoint: "https://v3-cinemeta.strem.io/meta",
-		fetch:    direct,
+		titles: titles,
 		keywords: []keywordProvider{
 			{"TPB keyword", tpb.byKeyword},
 			{"Bitmagnet keyword", bitmagnet.byKeyword},

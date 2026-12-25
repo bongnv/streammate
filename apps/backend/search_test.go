@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -310,34 +311,54 @@ func TestFailedIndexWriteLeavesSearchRetryable(t *testing.T) {
 	}
 }
 
-func TestMetaSearchUsesCinemetaToFilterIndependentSources(t *testing.T) {
-	const movieID = "tt0001234"
+func TestMetaSearchUsesTMDBToFilterIndependentSources(t *testing.T) {
 	var accountRequests, keywordRequests atomic.Int32
+	var tmdbDown atomic.Bool
 	otherYear := strings.Repeat("b", 40)
 	accountHash := strings.Repeat("d", 40)
+	showHash := strings.Repeat("e", 40)
+	storedHash := strings.Repeat("f", 40)
+	feeds := map[string]string{
+		"Example Movie 2024": fmt.Sprintf(`<item><guid>%s</guid><title>Example.Movie.2024.1080p</title><size>700000000</size></item>
+			<item><guid>%s</guid><title>Example.Movie.2010.1080p</title><size>700000000</size></item>`, testHash, otherYear),
+		"Example Movie": fmt.Sprintf(`<item><guid>%s</guid><title>Different.Movie.2024.1080p</title><size>700000000</size></item>`, otherYear),
+		"Example Show 2001": fmt.Sprintf(`<item><guid>%s</guid><title>Example.Show.2003.S01.1080p</title><size>700000000</size></item>
+			<item><guid>%s</guid><title>Example.Show.2010.S01.1080p</title><size>700000000</size></item>`, showHash, otherYear),
+		"Example Show":      "",
+		"Stored Show":       fmt.Sprintf(`<item><guid>%s</guid><title>Stored.Show.S01.1080p</title><size>700000000</size></item>`, storedHash),
+		"Renamed Show":      "",
+		"Stored Show 2020":  "",
+		"Renamed Show 2020": "",
+	}
+	fake := &fakeTMDB{t: t, calls: map[string]int{}, routes: map[string]func(*http.Request) (int, string){
+		"/movie/tt0001234": func(r *http.Request) (int, string) {
+			if r.URL.Query().Get("language") != tmdbLanguage || r.URL.Query().Get("append_to_response") != "release_dates" {
+				t.Errorf("movie lookup query = %v", r.URL.Query())
+			}
+			return 200, `{"id":12,"imdb_id":"tt0001234","title":"Example Movie","release_date":"2024-03-01"}`
+		},
+		"/movie/tt0000001": func(*http.Request) (int, string) { return 404, `{"success":false}` },
+		"/find/tt0000005":  findReply(`{"id":99}`, `{"id":5}`),
+		"/tv/5":            reply(`{"id":5,"name":"Example Show","status":"Ended","first_air_date":"2001-01-01","last_air_date":"2004-06-01","external_ids":{"imdb_id":"tt0000005"}}`),
+		"/tv/6": func(*http.Request) (int, string) {
+			if tmdbDown.Load() {
+				return 500, "{}"
+			}
+			return 200, `{"id":6,"name":"Renamed Show","status":"Returning Series","first_air_date":"2020-01-01","external_ids":{"imdb_id":"tt0000006"}}`
+		},
+	}}
 	client := testUpstream(func(r *http.Request) (int, string) {
 		switch r.URL.Host {
-		case "v3-cinemeta.strem.io":
-			if r.URL.Path == "/meta/movie/"+movieID+".json" {
-				return 200, `{"meta":{"name":"Example Movie","releaseInfo":"2024"}}`
-			}
-			return 200, `{}`
+		case "api.themoviedb.org":
+			return fake.serve(r)
 		case "bitmagnetfortheweebs.midnightignite.me":
 			keywordRequests.Add(1)
-			switch r.URL.Query().Get("q") {
-			case "Example Movie 2024":
-				return 200, fmt.Sprintf(`<rss><channel>
-					<item><guid>%s</guid><title>Example.Movie.2024.1080p</title><size>700000000</size></item>
-					<item><guid>%s</guid><title>Example.Movie.2010.1080p</title><size>700000000</size></item>
-				</channel></rss>`, testHash, otherYear)
-			case "Example Movie":
-				return 200, fmt.Sprintf(`<rss><channel>
-					<item><guid>%s</guid><title>Different.Movie.2024.1080p</title><size>700000000</size></item>
-				</channel></rss>`, otherYear)
-			default:
+			items, ok := feeds[r.URL.Query().Get("q")]
+			if !ok {
 				t.Errorf("unexpected Bitmagnet keyword %q", r.URL.Query().Get("q"))
 				return 500, "{}"
 			}
+			return 200, "<rss><channel>" + items + "</channel></rss>"
 		case "therarbg.to":
 			return 200, `<rss><channel/></rss>`
 		case "api.torbox.app":
@@ -348,27 +369,79 @@ func TestMetaSearchUsesCinemetaToFilterIndependentSources(t *testing.T) {
 			return 500, "{}"
 		}
 	})
+	store := testStore(t, ":memory:")
+	titles := newTMDBClient(client, store, "v4.token")
+	titles.now = func() time.Time { return catalogNow }
 	box := &torBox{upstream: client, token: "token", lifecycle: t.Context()}
-	sources := newProviders(client, box, providerKeys{})
-	if len(sources[movieSearch]) == 0 {
-		t.Fatal("missing movie providers")
-	}
+	sources := newProviders(client, box, titles, providerKeys{})
 	meta := sources[movieSearch][len(sources[movieSearch])-1]
 	if meta.name != "MetaSearch" {
 		t.Fatalf("last movie provider is %s", meta.name)
 	}
-	target := media{Kind: movie, ImdbCode: movieID, ImdbID: 1234}
-	got, err := meta.fetch(t.Context(), target, wholeTitle)
-	if err != nil || len(got) != 2 || got[0].Hash != testHash || got[1].Hash != accountHash ||
-		accountRequests.Load() != 1 || keywordRequests.Load() != 2 {
-		t.Fatalf("meta results = %v, %v using %d keyword calls, %d account calls", got, err, keywordRequests.Load(), accountRequests.Load())
+	hashes := func(target media) []string {
+		t.Helper()
+		got, err := meta.fetch(t.Context(), target, wholeTitle)
+		if err != nil {
+			t.Fatalf("%s search failed: %v", target.ImdbCode, err)
+		}
+		var out []string
+		for _, item := range got {
+			out = append(out, item.Hash)
+		}
+		return out
 	}
-	target.ImdbCode = "tt0000001"
-	if got, err := meta.fetch(t.Context(), target, wholeTitle); err == nil || len(got) != 0 {
-		t.Fatalf("missing Cinemeta metadata returned %v, %v", got, err)
+
+	// Movies are read from TMDB by IMDb code once, then from the store. The
+	// TorBox account list is fetched once and reused.
+	movieTarget := media{Kind: movie, ImdbCode: "tt0001234", ImdbID: 1234}
+	for range 2 {
+		if got := hashes(movieTarget); !slices.Equal(got, []string{testHash, accountHash}) {
+			t.Fatalf("movie results = %v", got)
+		}
 	}
-	if accountRequests.Load() != 1 || keywordRequests.Load() != 2 {
-		t.Fatal("search continued after Cinemeta failed")
+	if fake.count("/movie/tt0001234") != 1 || accountRequests.Load() != 1 || keywordRequests.Load() != 4 {
+		t.Fatalf("movie lookups = %d, keyword calls = %d, account calls = %d",
+			fake.count("/movie/tt0001234"), keywordRequests.Load(), accountRequests.Load())
+	}
+
+	// An unknown title fails before any keyword search.
+	if got, err := meta.fetch(t.Context(), media{Kind: movie, ImdbCode: "tt0000001", ImdbID: 1}, wholeTitle); err == nil || len(got) != 0 {
+		t.Fatalf("unknown title returned %v, %v", got, err)
+	}
+	if accountRequests.Load() != 1 || keywordRequests.Load() != 4 {
+		t.Fatal("search continued without a title")
+	}
+
+	// A new series is found first, and its aired years filter results.
+	if got := hashes(media{Kind: series, ImdbCode: "tt0000005", ImdbID: 5}); !slices.Equal(got, []string{showHash}) {
+		t.Fatalf("series results = %v", got)
+	}
+	if fake.count("/find/tt0000005") != 1 || fake.count("/tv/5") != 1 {
+		t.Fatalf("series find = %d, details = %d", fake.count("/find/tt0000005"), fake.count("/tv/5"))
+	}
+
+	// A series a catalog already stored needs no TMDB call, and a failed refresh
+	// of a stale row still searches by the stored title.
+	stored := tmdbTitle{Kind: series, TmdbID: 6, ImdbCode: "tt0000006", Title: "Stored Show", Status: "Returning Series",
+		FirstYear: sql.NullInt64{Int64: 2020, Valid: true}, CheckedAt: catalogNow.UnixMilli()}
+	if err := store.saveTmdbTitle(t.Context(), stored); err != nil {
+		t.Fatal(err)
+	}
+	showTarget := media{Kind: series, ImdbCode: "tt0000006", ImdbID: 6}
+	if got := hashes(showTarget); !slices.Equal(got, []string{storedHash}) || fake.count("/find/tt0000006")+fake.count("/tv/6") != 0 {
+		t.Fatalf("stored series results = %v", got)
+	}
+	stored.CheckedAt = catalogNow.Add(-seriesRecheckTTL).UnixMilli()
+	if err := store.saveTmdbTitle(t.Context(), stored); err != nil {
+		t.Fatal(err)
+	}
+	tmdbDown.Store(true)
+	if got := hashes(showTarget); !slices.Equal(got, []string{storedHash}) || fake.count("/tv/6") != 1 {
+		t.Fatalf("series results during outage = %v", got)
+	}
+	tmdbDown.Store(false)
+	if got := hashes(showTarget); len(got) != 0 || fake.count("/tv/6") != 2 {
+		t.Fatalf("renamed series results = %v", got)
 	}
 }
 
@@ -382,7 +455,7 @@ func TestMagnetzRequiresMembershipKey(t *testing.T) {
 		return 200, `<rss><channel/></rss>`
 	})
 	findMagnetz := func(key string) provider {
-		sources := newProviders(client, nil, providerKeys{magnetz: key})
+		sources := newProviders(client, nil, nil, providerKeys{magnetz: key})
 		for _, source := range sources[movieSearch] {
 			if source.name == "Magnetz Torznab" {
 				return source

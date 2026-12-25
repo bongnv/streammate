@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -135,7 +136,7 @@ func TestMetaSeries(t *testing.T) {
 		mu      sync.Mutex
 		batches [][]string
 	)
-	handler, fake, _ := catalogServer(t, map[string]func(*http.Request) (int, string){
+	handler, fake, store := catalogServer(t, map[string]func(*http.Request) (int, string){
 		"/find/tt0903747": findReply(`{"id":99}`, `{"id":20}`),
 		"/tv/20": func(r *http.Request) (int, string) {
 			appends := strings.Split(r.URL.Query().Get("append_to_response"), ",")
@@ -180,6 +181,12 @@ func TestMetaSeries(t *testing.T) {
 		meta.Released != "2008-01-20T00:00:00Z" || meta.Status != "Ended" || meta.Runtime != "47 min" || meta.ImdbRating != "" ||
 		meta.BehaviorHints != (metaBehaviorHints{HasScheduledVideos: true}) || meta.AppExtras.Certification != "MA15+" {
 		t.Errorf("series meta = %+v", meta)
+	}
+	// Opening the details refreshes the title and years that catalog previews and keyword searches use.
+	stored, found, err := store.findTmdbTitle(t.Context(), series, 20)
+	if !found || err != nil || stored.ImdbCode != "tt0903747" || stored.Title != "Long Show" || stored.Status != "Ended" ||
+		stored.FirstYear != (sql.NullInt64{Int64: 2008, Valid: true}) || stored.LastYear != (sql.NullInt64{Int64: 2013, Valid: true}) || stored.CheckedAt != catalogNow.UnixMilli() {
+		t.Errorf("stored series = %+v, %v, %v", stored, found, err)
 	}
 	if !slices.Equal(meta.Writer, []string{"Show Creator"}) || len(meta.Cast) != metaCastLimit || meta.Cast[0] != "Actor 1" {
 		t.Errorf("series writer = %v, cast = %v", meta.Writer, meta.Cast)
@@ -239,13 +246,6 @@ func TestMetaRoutes(t *testing.T) {
 	if fake.count("/find/tt0000001") != 1 {
 		t.Errorf("find calls = %d", fake.count("/find/tt0000001"))
 	}
-
-	bare := (&server{keys: configSet("secret", false)}).routes()
-	manifest := decode[map[string]any](t, request(t, bare, "GET", "/secret/catalog=au/manifest.json", "", "", 200))
-	if len(manifest["resources"].([]any)) != 1 {
-		t.Errorf("manifest without TMDB key = %v", manifest)
-	}
-	request(t, bare, "GET", "/secret/catalog=au/meta/movie/tt0000001.json", "", "", 404)
 }
 
 func TestReleaseInfo(t *testing.T) {
@@ -261,14 +261,22 @@ func TestReleaseInfo(t *testing.T) {
 		{series, "2026-03-01", "", "In Production", "2026–"},
 		{series, "", "", "Planned", ""},
 	} {
-		d := &tmdbDetails{LastAirDate: test.last, Status: test.status}
-		if test.kind == movie {
-			d.ReleaseDate = test.first
-		} else {
-			d.FirstAirDate = test.first
-		}
-		if got := releaseInfo(test.kind, d); got != test.want {
+		if got := releaseInfo(test.kind, dateYear(test.first), dateYear(test.last), test.status); got != test.want {
 			t.Errorf("releaseInfo(%s %q %q %s) = %q, want %q", test.kind, test.first, test.last, test.status, got, test.want)
+		}
+	}
+}
+
+func TestDateYear(t *testing.T) {
+	for date, want := range map[string]sql.NullInt64{
+		"1999-10-20": {Int64: 1999, Valid: true},
+		"":           {},
+		"1999":       {},
+		"1999-13-01": {},
+		"soon":       {},
+	} {
+		if got := dateYear(date); got != want {
+			t.Errorf("dateYear(%q) = %+v, want %+v", date, got, want)
 		}
 	}
 }

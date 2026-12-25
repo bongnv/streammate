@@ -5,7 +5,7 @@ A Stremio addon that aggregates torrents from multiple sources and streams them 
 ## Features
 
 - **Streams** — works as a stream provider for any title with an IMDb ID
-- **Optional catalogs** — with a TMDB key, adds Australian home rows, search and title details
+- **Optional catalogs** — the `catalog=au` install URL adds Australian home rows, search and title details from TMDB
 - **Multi-source torrent search** — aggregates results from EZTV, TPB, YTS, Torrentio, Zilean, Torznab, and more
 - **Smart filtering** — automatic quality filtering and deduplication
 - **SQLite storage** — simple local storage via `DB_CONN_STRING`
@@ -51,6 +51,7 @@ docker run -d \
   -e DB_CONN_STRING=sqlite:/data/streammate.db \
   -e SECRET_KEYS=your-secret-key \
   -e TORBOX_API_TOKEN=your-torbox-token \
+  -e TMDB_API_KEY=your-tmdb-key \
   -v $(pwd)/data:/data \
   ghcr.io/OWNER/streammate:main
 ```
@@ -61,7 +62,7 @@ Replace `OWNER` with the GitHub user or organisation that owns this repository.
 
 ```bash
 cp .env.example .env
-# Edit .env: set SECRET_KEYS, TORBOX_API_TOKEN, and DB_CONN_STRING
+# Edit .env: set SECRET_KEYS, TORBOX_API_TOKEN, TMDB_API_KEY, and DB_CONN_STRING
 docker compose up -d
 ```
 
@@ -74,6 +75,7 @@ docker compose up -d
 | `SECRET_KEYS` | Comma-separated secret keys used in addon URLs and the admin API |
 | `DB_CONN_STRING` | SQLite database path in `sqlite:<path>` form |
 | `TORBOX_API_TOKEN` | TorBox API token for streaming. Get one at [torbox.app](https://torbox.app/) |
+| `TMDB_API_KEY` | TMDB v3 key or v4 token. Supplies the titles and years used for keyword torrent searches, and the catalogs, search and title details of the `catalog=au` install URL. Get one at [themoviedb.org](https://www.themoviedb.org/settings/api) |
 
 ### Optional
 
@@ -83,7 +85,6 @@ docker compose up -d
 | `WEBSITE_HOSTNAME` | Public hostname for the addon URL (e.g. `myserver.example.com`) |
 | `SCRAPINGANT_API_KEY` | ScrapingAnt key for scraping-protected sources. Startup works without it, but providers that rely on ScrapingAnt can fail or return no results until it is set |
 | `MAGNETZ_API_KEY` | Enables Magnetz movie and TV searches by IMDb ID via Torznab. Get an `mgz_` key from [Magnetz Apps & API](https://magnetz.eu/account/apps#api-key) with an active membership. |
-| `TMDB_API_KEY` | TMDB v3 key or v4 token. Turns on catalogs, search and title details for the `catalog=au` install URL. Get one at [themoviedb.org](https://www.themoviedb.org/settings/api) |
 | `RARBG_API_KEY` | Optional key for higher limits on The RarBg Torznab searches. [The RarBg API guide](https://therarbg.to/developers/#keys) |
 | `ADMIN_FRONTEND_ORIGINS` | Comma-separated origins allowed to call `/api/*`. Must include the full scheme, e.g. `https://streammate-portal.bongnv.com`. Supports multiple values: `https://app.example.com,http://localhost:5173` |
 
@@ -103,7 +104,7 @@ The SQLite file is created automatically. The Go backend can open a database fro
 
 For a remote server, replace `localhost:3001` with your server's address.
 
-With `TMDB_API_KEY` set, install `http://localhost:3001/YOUR_SECRET_KEY/catalog=au/manifest.json` instead to add catalogs, search and title details. Place the addon above Cinemeta so its title details are used. Titles TMDB does not know fall back to the next addon.
+Install `http://localhost:3001/YOUR_SECRET_KEY/catalog=au/manifest.json` instead to add catalogs, search and title details. Place the addon above Cinemeta so its title details are used. Titles TMDB does not know fall back to the next addon.
 
 ## Test Streams
 
