@@ -279,6 +279,57 @@ func TestTorBoxPrefersReleaseGroupsAndDescribesStreams(t *testing.T) {
 	}
 }
 
+func TestTorBoxPrefersReleaseGroupsOverSeriesPacks(t *testing.T) {
+	hash := func(i int) string { return fmt.Sprintf("%040x", i) }
+	files := map[string]string{
+		hash(1): `{"id":1,"name":"Show.S01E02.1080p.WEB.x264.mkv","size":900000000}`,
+		hash(2): `{"id":1,"name":"Show.S01E02.1080p.WEB.x264.mkv","size":800000000}`,
+		hash(3): `{"id":1,"name":"Show.S01E02.1080p.WEB.x264-SINGLE.mkv","size":700000000}`,
+		hash(4): `{"id":1,"name":"Show.S01E02.1080p.WEB.x264-PACK.mkv","size":600000000}`,
+		hash(5): `{"id":1,"name":"Show.S01E02.2160p.WEB.x264.mkv","size":500000000}`,
+	}
+	client := testUpstream(func(r *http.Request) (int, string) {
+		switch r.URL.Path {
+		case "/v1/api/torrents/mylist":
+			return 200, `{"success":true,"data":[]}`
+		case "/v1/api/torrents/checkcached":
+			var items []string
+			for _, h := range r.URL.Query()["hash"] {
+				items = append(items, fmt.Sprintf(`{"hash":%q,"files":[%s]}`, h, files[h]))
+			}
+			return 200, `{"success":true,"data":[` + strings.Join(items, ",") + `]}`
+		default:
+			t.Errorf("unexpected TorBox call %s", r.URL.Path)
+			return 500, "{}"
+		}
+	})
+	box := &torBox{upstream: client, token: "token", lifecycle: t.Context()}
+	var items []candidate
+	for i, name := range []string{
+		"Show S01E02 1080p WEB x264",
+		"Show S01 1080p WEB x264",
+		"Show S01E02 1080p WEB x264-SINGLE",
+		"Show S01 1080p WEB x264-PACK",
+		"Show S01E02 2160p WEB x264",
+	} {
+		items = append(items, candidate{torrent: torrent{hash(i + 1), name, 1 << 30, 5}, metadata: parseMetadata(name)})
+	}
+	streams, err := box.streams(t.Context(), "", media{Kind: series, Season: 1, Episode: 2}, 2160, items)
+	if err != nil || len(streams) != 5 {
+		t.Fatalf("streams = %+v, %v", streams, err)
+	}
+	var got []string
+	for _, stream := range streams {
+		got = append(got, strings.Split(stream.URL, "/")[2])
+	}
+	// Format comes first. At the same format, a release group beats a pack,
+	// and packs beat single episodes among releases that share group status.
+	want := []string{hash(5), hash(4), hash(3), hash(2), hash(1)}
+	if !slices.Equal(got, want) {
+		t.Fatalf("order = %q, want %q", got, want)
+	}
+}
+
 func TestSelectFile(t *testing.T) {
 	for _, test := range []struct {
 		name            string

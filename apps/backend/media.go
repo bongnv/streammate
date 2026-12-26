@@ -276,25 +276,29 @@ func filterCandidates(items []candidate, target media) []candidate {
 	return out
 }
 
-func compareQuality(a, b metadata, kind string) int {
-	order := []int{
+// compareFormat puts the highest resolution first, then HDR, then the best
+// codec.
+func compareFormat(a, b metadata) int {
+	return cmp.Or(
 		cmp.Compare(b.Resolution, a.Resolution),
 		cmp.Compare(hdr(b.Color), hdr(a.Color)),
 		cmp.Compare(b.Codec, a.Codec),
+	)
+}
+
+// comparePack puts series releases that cover more episodes first: unknown
+// seasons, then wider season ranges, unknown episodes and wider episode
+// ranges. It does not order movies.
+func comparePack(a, b metadata, kind string) int {
+	if kind != series {
+		return 0
 	}
-	if kind == series {
-		order = append(order,
-			cmp.Compare(unknown(b.SeasonFrom), unknown(a.SeasonFrom)),
-			cmp.Compare(b.SeasonTo-b.SeasonFrom, a.SeasonTo-a.SeasonFrom),
-			cmp.Compare(unknown(b.EpisodeFrom), unknown(a.EpisodeFrom)),
-			cmp.Compare(b.EpisodeTo-b.EpisodeFrom, a.EpisodeTo-a.EpisodeFrom))
-	}
-	for _, result := range order {
-		if result != 0 {
-			return result
-		}
-	}
-	return 0
+	return cmp.Or(
+		cmp.Compare(unknown(b.SeasonFrom), unknown(a.SeasonFrom)),
+		cmp.Compare(b.SeasonTo-b.SeasonFrom, a.SeasonTo-a.SeasonFrom),
+		cmp.Compare(unknown(b.EpisodeFrom), unknown(a.EpisodeFrom)),
+		cmp.Compare(b.EpisodeTo-b.EpisodeFrom, a.EpisodeTo-a.EpisodeFrom),
+	)
 }
 
 func hdr(color int) int {
@@ -330,7 +334,7 @@ func compareCandidate(a, b candidate, kind string) int {
 		}
 		return 1
 	}
-	if quality := compareQuality(a.metadata, b.metadata, kind); quality != 0 {
+	if quality := cmp.Or(compareFormat(a.metadata, b.metadata), comparePack(a.metadata, b.metadata, kind)); quality != 0 {
 		return quality
 	}
 	if a.LastCachedAt != b.LastCachedAt {

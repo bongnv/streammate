@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.1
+
+### Changed
+
+- For shows, a cached stream with a group name now comes before a season pack without one when both have the same resolution, HDR and codec. Packs still come first when both streams have a group name or both lack one.
+
 ## 1.1.0
 
 ### Added

@@ -464,14 +464,19 @@ func (b *torBox) streams(ctx context.Context, baseURL string, target media, maxR
 			}
 			return 1
 		}
-		if quality := compareQuality(a.metadata, b.metadata, target.Kind); quality != 0 {
-			return quality
+		if format := compareFormat(a.metadata, b.metadata); format != 0 {
+			return format
 		}
+		// A known release group outranks a series pack that covers more
+		// episodes.
 		if namedA, namedB := a.Group != "", b.Group != ""; namedA != namedB {
 			if namedA {
 				return -1
 			}
 			return 1
+		}
+		if pack := comparePack(a.metadata, b.metadata, target.Kind); pack != 0 {
+			return pack
 		}
 		return cmp.Compare(b.file.Size, a.file.Size)
 	})
