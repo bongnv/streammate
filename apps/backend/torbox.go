@@ -306,8 +306,8 @@ func (b *torBox) cachedFiles(ctx context.Context, hashes []string) (map[string][
 		}
 	}
 	if err == nil && b.store != nil {
-		if err := b.store.markCached(ctx, cachedHashes); err != nil {
-			log.Printf("record TorBox cache hits: %v", err)
+		if err := b.store.markChecked(ctx, hashes, cachedHashes); err != nil {
+			log.Printf("record TorBox cache check: %v", err)
 		}
 	}
 	return cache, err

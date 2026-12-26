@@ -21,6 +21,8 @@ type indexedTorrent struct {
 	ImdbID       int64
 	UpdatedAt    int64
 	LastCachedAt sql.NullInt64
+	// LastCheckedAt is the last time TorBox was asked whether it is cached.
+	LastCheckedAt sql.NullInt64
 }
 
 func openStorage(connection string) (*storage, error) {
@@ -95,6 +97,9 @@ func openStorage(connection string) (*storage, error) {
 	if err == nil {
 		err = addColumn(db, "tmdb_title", "has_next_episode", "INTEGER")
 	}
+	if err == nil {
+		err = addColumn(db, "indexed_torrent", "last_checked_at", "INTEGER")
+	}
 	if err != nil {
 		db.Close()
 		return nil, fmt.Errorf("initialize SQLite: %w", err)
@@ -115,11 +120,11 @@ func addColumn(db *sql.DB, table, column, definition string) error {
 	return err
 }
 
-const torrentColumns = "hash, imdb_id, name, size, seeders, updated_at, last_cached_at"
+const torrentColumns = "hash, imdb_id, name, size, seeders, updated_at, last_cached_at, last_checked_at"
 
 func scanTorrent(row interface{ Scan(...any) error }) (indexedTorrent, error) {
 	var t indexedTorrent
-	err := row.Scan(&t.Hash, &t.ImdbID, &t.Name, &t.Size, &t.Seeds, &t.UpdatedAt, &t.LastCachedAt)
+	err := row.Scan(&t.Hash, &t.ImdbID, &t.Name, &t.Size, &t.Seeds, &t.UpdatedAt, &t.LastCachedAt, &t.LastCheckedAt)
 	return t, err
 }
 
@@ -154,7 +159,7 @@ func (s *storage) listTorrents(ctx context.Context, imdbID int64, bySeeds bool) 
 
 func (s *storage) createTorrent(ctx context.Context, t indexedTorrent) (indexedTorrent, error) {
 	return scanTorrent(s.db.QueryRowContext(ctx, `
-		INSERT INTO indexed_torrent (`+torrentColumns+`) VALUES (?, ?, ?, ?, ?, ?, NULL)
+		INSERT INTO indexed_torrent (`+torrentColumns+`) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL)
 		ON CONFLICT(hash) DO UPDATE SET imdb_id = excluded.imdb_id, name = excluded.name,
 			size = excluded.size, seeders = excluded.seeders, updated_at = excluded.updated_at
 		RETURNING `+torrentColumns, t.Hash, t.ImdbID, t.Name, t.Size, t.Seeds, t.UpdatedAt))
@@ -196,7 +201,7 @@ func (s *storage) index(ctx context.Context, key string, imdbID int64, torrents 
 	}
 	defer tx.Rollback()
 	stmt, err := tx.PrepareContext(ctx, `
-		INSERT INTO indexed_torrent (`+torrentColumns+`) VALUES (?, ?, ?, ?, ?, ?, NULL)
+		INSERT INTO indexed_torrent (`+torrentColumns+`) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL)
 		ON CONFLICT(hash) DO UPDATE SET seeders = excluded.seeders, updated_at = excluded.updated_at
 		WHERE indexed_torrent.imdb_id = excluded.imdb_id AND indexed_torrent.imdb_id != 0
 		AND indexed_torrent.seeders >= 0 AND indexed_torrent.seeders < excluded.seeders
@@ -221,16 +226,35 @@ func (s *storage) index(ctx context.Context, key string, imdbID int64, torrents 
 	return tx.Commit()
 }
 
-func (s *storage) markCached(ctx context.Context, hashes []string) error {
-	if len(hashes) == 0 {
+// markChecked records one TorBox cache check. Every checked hash gets the
+// check time, and cached hashes get the same time as their last cached time.
+func (s *storage) markChecked(ctx context.Context, checked, cached []string) error {
+	if len(checked) == 0 {
 		return nil
 	}
-	args := []any{time.Now().UnixMilli()}
-	for _, hash := range hashes {
-		args = append(args, strings.ToLower(hash))
+	now := time.Now().UnixMilli()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
 	}
-	_, err := s.db.ExecContext(ctx, "UPDATE indexed_torrent SET last_cached_at = ? WHERE hash IN (?"+strings.Repeat(",?", len(hashes)-1)+")", args...)
-	return err
+	defer tx.Rollback()
+	for _, update := range []struct {
+		column string
+		hashes []string
+	}{{"last_checked_at", checked}, {"last_cached_at", cached}} {
+		if len(update.hashes) == 0 {
+			continue
+		}
+		args := []any{now}
+		for _, hash := range update.hashes {
+			args = append(args, strings.ToLower(hash))
+		}
+		query := "UPDATE indexed_torrent SET " + update.column + " = ? WHERE hash IN (?" + strings.Repeat(",?", len(update.hashes)-1) + ")"
+		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // tmdbTitle maps a TMDB title to its IMDb code and keeps its English title and

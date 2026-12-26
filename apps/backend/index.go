@@ -140,7 +140,7 @@ func (ix *indexer) search(ctx context.Context, target media, scope searchScope) 
 func enrichIndexed(rows []indexedTorrent) []candidate {
 	out := make([]candidate, 0, len(rows))
 	for _, t := range rows {
-		out = append(out, candidate{t.torrent, parseMetadata(t.Name), t.LastCachedAt.Int64})
+		out = append(out, candidate{t.torrent, parseMetadata(t.Name), t.LastCachedAt.Int64, t.LastCheckedAt.Int64})
 	}
 	return out
 }

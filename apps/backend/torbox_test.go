@@ -263,3 +263,38 @@ func TestTorBoxCapsCacheProbes(t *testing.T) {
 		t.Fatalf("batches = %v, streams = %v, err = %v", batches, streams, err)
 	}
 }
+
+func TestTorBoxRecordsCacheChecks(t *testing.T) {
+	store := testStore(t, ":memory:")
+	hit, miss, unchecked := strings.Repeat("a", 40), strings.Repeat("b", 40), strings.Repeat("c", 40)
+	for _, hash := range []string{hit, miss, unchecked} {
+		if _, err := store.createTorrent(t.Context(), indexedTorrent{torrent: torrent{hash, "Example", 700000000, 1}, ImdbID: 1234}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	client := testUpstream(func(r *http.Request) (int, string) {
+		return 200, fmt.Sprintf(`{"success":true,"data":[{"hash":%q,"files":[{"id":1,"name":"Example.mkv","size":700000000}]},{"hash":%q,"files":[]}]}`, strings.ToUpper(hit), miss)
+	})
+	box := &torBox{upstream: client, token: "token", lifecycle: t.Context(), store: store}
+	if _, err := box.cachedFiles(t.Context(), []string{hit, miss}); err != nil {
+		t.Fatal(err)
+	}
+	rows := make([]indexedTorrent, 0, 3)
+	for _, hash := range []string{hit, miss, unchecked} {
+		row, err := store.findTorrent(t.Context(), hash)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows = append(rows, row)
+	}
+	got := enrichIndexed(rows)
+	if got[0].LastCheckedAt == 0 || got[0].LastCachedAt != got[0].LastCheckedAt || got[0].knownMiss() {
+		t.Errorf("hit = %+v", got[0])
+	}
+	if got[1].LastCheckedAt == 0 || got[1].LastCachedAt != 0 || !got[1].knownMiss() {
+		t.Errorf("miss = %+v", got[1])
+	}
+	if got[2].LastCheckedAt != 0 || got[2].knownMiss() {
+		t.Errorf("unchecked = %+v", got[2])
+	}
+}

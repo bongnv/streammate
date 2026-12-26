@@ -31,7 +31,12 @@ type torrent struct {
 type candidate struct {
 	torrent
 	metadata
-	LastCachedAt int64
+	LastCachedAt, LastCheckedAt int64
+}
+
+// knownMiss reports whether the last TorBox cache check found no cached copy.
+func (c candidate) knownMiss() bool {
+	return c.LastCheckedAt > c.LastCachedAt
 }
 
 type metadata struct {
@@ -218,12 +223,30 @@ func unknown(value int) int {
 	return 0
 }
 
+// compareCandidate orders candidates for cache checks. Known misses go last.
+// Then come the highest resolution, torrents seen cached before never checked
+// ones, the best quality, the most recently cached and the most seeds.
 func compareCandidate(a, b candidate, kind string) int {
-	if a.LastCachedAt != b.LastCachedAt {
-		return cmp.Compare(b.LastCachedAt, a.LastCachedAt)
+	if a.knownMiss() != b.knownMiss() {
+		if a.knownMiss() {
+			return 1
+		}
+		return -1
+	}
+	if a.Resolution != b.Resolution {
+		return cmp.Compare(b.Resolution, a.Resolution)
+	}
+	if seenA, seenB := a.LastCachedAt > 0, b.LastCachedAt > 0; seenA != seenB {
+		if seenA {
+			return -1
+		}
+		return 1
 	}
 	if quality := compareQuality(a.metadata, b.metadata, kind); quality != 0 {
 		return quality
+	}
+	if a.LastCachedAt != b.LastCachedAt {
+		return cmp.Compare(b.LastCachedAt, a.LastCachedAt)
 	}
 	return cmp.Compare(b.Seeds, a.Seeds)
 }

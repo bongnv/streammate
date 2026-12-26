@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.1
+
+### Changed
+
+- Cache checks now remember misses. Releases last seen cached and releases never checked go first, and releases that missed on their last check go last.
+- Within each group, cache checks try the highest resolution first, then releases seen cached, then the best quality, so a 4K release is no longer crowded out by older 1080p hits.
+
 ## 1.0.0
 
 ### Added
