@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -76,15 +77,41 @@ type tmdbEpisode struct {
 	Runtime       int      `json:"runtime"`
 }
 
+// Details may omit the IMDb code. Only a valid code can contradict a stored mapping.
+type tmdbImdbCode string
+
+func (code *tmdbImdbCode) UnmarshalJSON(data []byte) error {
+	var value string
+	*code = ""
+	if json.Unmarshal(data, &value) == nil && imdbPattern.MatchString(value) {
+		*code = tmdbImdbCode(value)
+	}
+	return nil
+}
+
+type tmdbExternalIDs struct {
+	ImdbCode tmdbImdbCode `json:"imdb_id"`
+}
+
+func (ids *tmdbExternalIDs) UnmarshalJSON(data []byte) error {
+	type fields tmdbExternalIDs
+	if json.Unmarshal(data, (*fields)(ids)) != nil {
+		*ids = tmdbExternalIDs{}
+	}
+	return nil
+}
+
 type tmdbDetails struct {
-	ID           int64    `json:"id"`
-	Title        string   `json:"title"`
-	Name         string   `json:"name"`
-	Overview     string   `json:"overview"`
-	PosterPath   string   `json:"poster_path"`
-	BackdropPath string   `json:"backdrop_path"`
-	ReleaseDate  tmdbDate `json:"release_date"`
-	FirstAirDate tmdbDate `json:"first_air_date"`
+	ImdbCode     tmdbImdbCode    `json:"imdb_id"`
+	ExternalIDs  tmdbExternalIDs `json:"external_ids"`
+	ID           int64           `json:"id"`
+	Title        string          `json:"title"`
+	Name         string          `json:"name"`
+	Overview     string          `json:"overview"`
+	PosterPath   string          `json:"poster_path"`
+	BackdropPath string          `json:"backdrop_path"`
+	ReleaseDate  tmdbDate        `json:"release_date"`
+	FirstAirDate tmdbDate        `json:"first_air_date"`
 	tmdbAirSchedule
 	Status string `json:"status"`
 	tmdbRuntime
@@ -138,38 +165,85 @@ type tmdbDetails struct {
 // videos, logos and certifications. Series also get every season's episodes.
 // It returns nil details when TMDB has no title of this kind for the code.
 func (t *tmdbClient) details(ctx context.Context, kind, imdbCode string) (*tmdbDetails, []tmdbEpisode, error) {
-	tmdbID, err := t.find(ctx, kind, imdbCode)
-	if err != nil || tmdbID == 0 {
+	details, err := t.titleDetails(ctx, kind, imdbCode)
+	if err != nil || details == nil {
 		return nil, nil, err
 	}
-	ratings := "release_dates"
+	if kind != series {
+		if err := t.store.rememberMovieDetails(ctx, details.ID, imdbCode, details.minutes(movie)); err != nil {
+			log.Printf("store TMDB movie %d: %v", details.ID, err)
+		}
+		return details, nil, nil
+	}
+	t.rememberSeries(ctx, details.ID, imdbCode, details)
+	episodes, err := t.episodes(ctx, fmt.Sprintf("/tv/%d", details.ID), details.Seasons)
+	if err != nil {
+		return nil, nil, err
+	}
+	return details, episodes, nil
+}
+
+// Reuse only the ID, not the title's release or schedule data. Fetch current
+// details even when the catalog row is due for a refresh.
+func (t *tmdbClient) titleDetails(ctx context.Context, kind, imdbCode string) (*tmdbDetails, error) {
+	stored, found, err := t.store.findTmdbTitleByImdb(ctx, kind, imdbCode)
+	if err != nil {
+		log.Printf("look up stored TMDB %s %s: %v", kind, imdbCode, err)
+	}
+	if found && stored.TmdbID > 0 {
+		details, err := t.fetchDetails(ctx, kind, stored.TmdbID, true)
+		if err != nil {
+			if httpErr, ok := errors.AsType[*upstreamHTTPError](err); !ok || httpErr.status != http.StatusNotFound {
+				return nil, err
+			}
+		} else if details.matches(stored.TmdbID, imdbCode) {
+			return details, nil
+		}
+	}
+	tmdbID, err := t.find(ctx, kind, imdbCode)
+	if err != nil || tmdbID == 0 || (found && tmdbID == stored.TmdbID) {
+		return nil, err
+	}
+	details, err := t.fetchDetails(ctx, kind, tmdbID, false)
+	if err != nil {
+		return nil, err
+	}
+	if !details.matches(tmdbID, imdbCode) {
+		return nil, fmt.Errorf("TMDB %s %d does not match %s", kind, tmdbID, imdbCode)
+	}
+	if found {
+		if err := t.store.clearTmdbMapping(ctx, stored); err != nil {
+			log.Printf("clear invalid TMDB %s %d mapping: %v", kind, stored.TmdbID, err)
+		}
+	}
+	return details, nil
+}
+
+func (d *tmdbDetails) matches(tmdbID int64, imdbCode string) bool {
+	code := cmp.Or(d.ImdbCode, d.ExternalIDs.ImdbCode)
+	return d.ID == tmdbID && (code == "" || string(code) == imdbCode)
+}
+
+func (t *tmdbClient) fetchDetails(ctx context.Context, kind string, tmdbID int64, verifyMapping bool) (*tmdbDetails, error) {
+	extras := "release_dates"
 	if kind == series {
-		ratings = "content_ratings"
+		extras = "content_ratings"
+		// Movies include imdb_id directly. Series expose it through external_ids.
+		if verifyMapping {
+			extras += ",external_ids"
+		}
 	}
 	path := fmt.Sprintf("/%s/%d", tmdbKind(kind), tmdbID)
 	params := url.Values{
-		"append_to_response":     {"credits,videos,images," + ratings},
+		"append_to_response":     {"credits,videos,images," + extras},
 		"include_image_language": {"en,null"},
 		"include_video_language": {"en,null"},
 	}
 	var details tmdbDetails
 	if err := t.list(ctx, path, params, &details); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	if kind != series {
-		if minutes := details.minutes(movie); minutes > 0 {
-			if err := t.store.updateMovieRuntime(ctx, tmdbID, minutes); err != nil {
-				log.Printf("store TMDB movie %d runtime: %v", tmdbID, err)
-			}
-		}
-		return &details, nil, nil
-	}
-	t.rememberSeries(ctx, tmdbID, imdbCode, &details)
-	episodes, err := t.episodes(ctx, path, details.Seasons)
-	if err != nil {
-		return nil, nil, err
-	}
-	return &details, episodes, nil
+	return &details, nil
 }
 
 // rememberSeries updates the stored title and schedule when details are fetched,

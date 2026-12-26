@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.1
+
+### Changed
+
+- Streammate saves new and corrected movie and series IDs in SQLite. Opening details for a known title now skips one TMDB request, even after a restart.
+
 ## 1.2.0
 
 ### Added

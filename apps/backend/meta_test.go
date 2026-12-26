@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -21,7 +22,7 @@ func findReply(movies, series string) func(*http.Request) (int, string) {
 }
 
 const movieDetailsBody = `{
-	"id": 10, "title": "Heat", "overview": "A heist.", "poster_path": "/p.jpg", "backdrop_path": "/b.jpg",
+	"id": 10, "imdb_id": "tt0113277", "title": "Heat", "overview": "A heist.", "poster_path": "/p.jpg", "backdrop_path": "/b.jpg",
 	"release_date": "1995-12-15", "status": "Released", "runtime": 170, "vote_average": 7.94, "vote_count": 7000,
 	"genres": [{"name": "Crime"}, {"name": "Drama"}],
 	"production_countries": [{"name": "United States of America"}, {"name": "Canada"}],
@@ -102,8 +103,8 @@ func TestMetaMovie(t *testing.T) {
 	if hints := raw["meta"]["behaviorHints"].(map[string]any); hints["hasScheduledVideos"] != false {
 		t.Errorf("movie behaviorHints = %v", hints)
 	}
-	if fake.count("/movie/10") != 2 {
-		t.Errorf("movie details calls = %d", fake.count("/movie/10"))
+	if fake.count("/movie/10") != 2 || fake.count("/find/tt0113277") != 1 {
+		t.Errorf("expected one ID lookup and two movie fetches, got %v", fake.calls)
 	}
 }
 
@@ -125,7 +126,7 @@ func TestMetaSeries(t *testing.T) {
 		cast = append(cast, fmt.Sprintf(`{"id":%d,"name":"Actor %d","character":"Role %d"}`, 100+n, n, n))
 	}
 	details := fmt.Sprintf(`{
-		"id": 20, "name": "Long Show", "first_air_date": "2008-01-20", "last_air_date": "2013-09-29", "status": "Ended", "next_episode_to_air": null,
+		"id": 20, "external_ids": {"imdb_id":"tt0903747"}, "name": "Long Show", "first_air_date": "2008-01-20", "last_air_date": "2013-09-29", "status": "Ended", "next_episode_to_air": null,
 		"episode_run_time": [47, 60], "vote_count": 0, "vote_average": 0,
 		"created_by": [{"id": 9, "name": "Show Creator", "profile_path": "/c.jpg"}],
 		"seasons": [%s],
@@ -141,7 +142,11 @@ func TestMetaSeries(t *testing.T) {
 		"/tv/20": func(r *http.Request) (int, string) {
 			appends := strings.Split(r.URL.Query().Get("append_to_response"), ",")
 			if appends[0] == "credits" {
-				if !slices.Equal(appends, []string{"credits", "videos", "images", "content_ratings"}) {
+				want := []string{"credits", "videos", "images", "content_ratings"}
+				if len(batches) > 0 {
+					want = append(want, "external_ids")
+				}
+				if !slices.Equal(appends, want) {
 					t.Errorf("series details appends = %v", appends)
 				}
 				return 200, details
@@ -216,8 +221,115 @@ func TestMetaSeries(t *testing.T) {
 		t.Errorf("season 20 videos = %+v", last)
 	}
 	raw := decode[map[string]map[string]any](t, request(t, handler, "GET", "/secret/c=au/meta/series/tt0903747.json", "", "", 200))
+	if fake.count("/find/tt0903747") != 1 || fake.count("/tv/20") != 6 {
+		t.Errorf("expected one ID lookup and two full series fetches, got %v", fake.calls)
+	}
 	if video := raw["meta"]["videos"].([]any)[42].(map[string]any); video["available"] != false {
 		t.Errorf("unscheduled video JSON = %v", video)
+	}
+}
+
+func TestMetaMappingsSurviveRestart(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "titles.db")
+	fake := &fakeTMDB{t: t, calls: map[string]int{}, routes: map[string]func(*http.Request) (int, string){
+		"/find/tt0113277": findReply(`{"id":10}`, ""),
+		"/movie/10":       reply(movieDetailsBody),
+		"/tv/19":          reply(`{"id":19,"external_ids":{"imdb_id":"tt0000019"}}`),
+		"/find/tt0903747": findReply("", `{"id":20}`),
+		"/tv/20":          reply(`{"id":20,"name":"Show","external_ids":{"imdb_id":"tt0903747"}}`),
+	}}
+	for run := range 2 {
+		store := testStore(t, file)
+		if run == 0 {
+			// The movie is new. The series has a stale mapping to repair.
+			if err := store.saveTmdbTitle(t.Context(), tmdbTitle{Kind: series, TmdbID: 19, ImdbCode: "tt0903747"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		client := newTMDBClient(testUpstream(fake.serve), store, "v4.token")
+		for kind, code := range map[string]string{movie: "tt0113277", series: "tt0903747"} {
+			if d, _, err := client.details(t.Context(), kind, code); err != nil || d == nil {
+				t.Fatalf("run %d: %s details failed: %v", run, kind, err)
+			}
+		}
+		if err := store.db.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if fake.count("/find/tt0113277") != 1 || fake.count("/find/tt0903747") != 1 || fake.count("/tv/19") != 1 ||
+		fake.count("/movie/10") != 2 || fake.count("/tv/20") != 2 {
+		t.Errorf("expected only fresh detail requests after restart: %v", fake.calls)
+	}
+}
+
+func TestMetaStoredMapping(t *testing.T) {
+	for _, tc := range []struct {
+		name                 string
+		status               int
+		body                 string
+		wantStatus, wantFind int
+	}{
+		{"removed title", 404, `{}`, 200, 1},
+		{"changed IMDb code", 200, `{"id":9,"imdb_id":"tt0000009","title":"Wrong"}`, 200, 1},
+		{"bad response ID", 200, `{"id":99}`, 200, 1},
+		{"temporary failure", 503, `{}`, 500, 0},
+		{"rate limited", 429, `{}`, 500, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			handler, fake, store := catalogServer(t, map[string]func(*http.Request) (int, string){
+				"/movie/9":        func(*http.Request) (int, string) { return tc.status, tc.body },
+				"/find/tt0113277": findReply(`{"id":10}`, ""),
+				"/movie/10":       reply(movieDetailsBody),
+			})
+			if err := store.saveTmdbTitle(t.Context(), tmdbTitle{Kind: movie, ImdbCode: "tt0113277", TmdbID: 9}); err != nil {
+				t.Fatal(err)
+			}
+			rec := request(t, handler, "GET", "/secret/c=au/meta/movie/tt0113277.json", "", "", tc.wantStatus)
+			if fake.count("/movie/9") != 1 || fake.count("/find/tt0113277") != tc.wantFind || fake.count("/movie/10") != tc.wantFind {
+				t.Errorf("calls = %v", fake.calls)
+			}
+			if tc.wantStatus != 200 {
+				return
+			}
+			if decode[struct{ Meta metaDetail }](t, rec).Meta.Name != "Heat" {
+				t.Error("did not return the replacement title")
+			}
+			request(t, handler, "GET", "/secret/c=au/meta/movie/tt0113277.json", "", "", 200)
+			if fake.count("/movie/9") != 1 || fake.count("/find/tt0113277") != 1 || fake.count("/movie/10") != 2 {
+				t.Errorf("replacement mapping not reused: %v", fake.calls)
+			}
+			row, found, err := store.findTmdbTitle(t.Context(), movie, 10)
+			if err != nil || !found || row.ImdbCode != "tt0113277" || row.CheckedAt != 0 || row.HasReleaseData {
+				t.Errorf("replacement should still need a catalog lookup: %+v, %v", row, err)
+			}
+		})
+	}
+}
+
+func TestMetaStoredSeriesID(t *testing.T) {
+	for _, tc := range []struct {
+		name, externalIDs, findResult string
+		status, finds                 int
+	}{
+		{"missing code", `null`, "", 200, 0},
+		{"malformed IDs", `42`, "", 200, 0},
+		{"malformed code", `{"imdb_id":42}`, "", 200, 0},
+		{"no new match", `{"imdb_id":"tt0000009"}`, "", 404, 1},
+		{"same rejected ID", `{"imdb_id":"tt0000009"}`, `{"id":20}`, 404, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			handler, fake, store := catalogServer(t, map[string]func(*http.Request) (int, string){
+				"/tv/20":          reply(`{"id":20,"name":"Show","external_ids":` + tc.externalIDs + `}`),
+				"/find/tt0903747": findReply("", tc.findResult),
+			})
+			if err := store.saveTmdbTitle(t.Context(), tmdbTitle{Kind: series, ImdbCode: "tt0903747", TmdbID: 20}); err != nil {
+				t.Fatal(err)
+			}
+			request(t, handler, "GET", "/secret/c=au/meta/series/tt0903747.json", "", "", tc.status)
+			if fake.count("/tv/20") != 1 || fake.count("/find/tt0903747") != tc.finds {
+				t.Errorf("calls = %v", fake.calls)
+			}
+		})
 	}
 }
 

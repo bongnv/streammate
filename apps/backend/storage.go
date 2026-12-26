@@ -325,9 +325,24 @@ func (s *storage) saveTmdbTitle(ctx context.Context, t tmdbTitle) error {
 	return err
 }
 
-// Movie details can fill an existing preview without changing its release checks or freshness.
-func (s *storage) updateMovieRuntime(ctx context.Context, tmdbID int64, minutes int) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE tmdb_title SET runtime_minutes = ?
-		WHERE kind = ? AND tmdb_id = ? AND runtime_minutes IS NOT ?`, minutes, movie, tmdbID, minutes)
+// Details supply an ID and runtime, not a catalog release check. A new row
+// keeps its title empty so the first catalog lookup still refreshes it.
+func (s *storage) rememberMovieDetails(ctx context.Context, tmdbID int64, imdbCode string, minutes int) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO tmdb_title
+		(kind, tmdb_id, imdb_code, runtime_minutes, has_release_data, checked_at)
+		VALUES (?, ?, ?, NULLIF(?, 0), 0, 0)
+		ON CONFLICT(kind, tmdb_id) DO UPDATE SET imdb_code = excluded.imdb_code,
+			runtime_minutes = COALESCE(excluded.runtime_minutes, tmdb_title.runtime_minutes)
+		WHERE tmdb_title.imdb_code != excluded.imdb_code
+			OR (excluded.runtime_minutes IS NOT NULL AND tmdb_title.runtime_minutes IS NOT excluded.runtime_minutes)`,
+		movie, tmdbID, imdbCode, minutes)
+	return err
+}
+
+// Let the next catalog lookup refresh the rejected ID, even if it was recently checked.
+func (s *storage) clearTmdbMapping(ctx context.Context, title tmdbTitle) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE tmdb_title SET imdb_code = '', checked_at = 0
+		WHERE kind = ? AND tmdb_id = ? AND imdb_code = ? AND checked_at = ?`,
+		title.Kind, title.TmdbID, title.ImdbCode, title.CheckedAt)
 	return err
 }

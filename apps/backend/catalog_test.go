@@ -355,7 +355,6 @@ func TestCatalogOptionalPreviewFields(t *testing.T) {
 func TestCatalogRuntimeFromMovieDetails(t *testing.T) {
 	handler, fake, store := catalogServer(t, map[string]func(*http.Request) (int, string){
 		"/discover/movie": reply(`{"results":[{"id":10,"title":"Heat","release_date":"1995-12-15"}]}`),
-		"/find/tt0113277": findReply(`{"id":10}`, ""),
 		"/movie/10":       reply(movieDetailsBody),
 	})
 	// A settled movie cached before the migration must not trigger another lookup.
@@ -377,7 +376,7 @@ func TestCatalogRuntimeFromMovieDetails(t *testing.T) {
 		t.Fatalf("before details: runtime = %q, calls = %v", got, fake.calls)
 	}
 	request(t, handler, "GET", "/secret/c=au/meta/movie/tt0113277.json", "", "", 200)
-	if got := preview().Runtime; got != "170 min" || fake.count("/movie/10") != 1 || fake.count("/find/tt0113277") != 1 {
+	if got := preview().Runtime; got != "170 min" || fake.count("/movie/10") != 1 || fake.count("/find/tt0113277") != 0 {
 		t.Errorf("after details: runtime = %q, calls = %v", got, fake.calls)
 	}
 	title.RuntimeMinutes = 170

@@ -14,6 +14,15 @@ import (
 
 type upstream struct{ http *http.Client }
 
+type upstreamHTTPError struct {
+	host   string
+	status int
+}
+
+func (e *upstreamHTTPError) Error() string {
+	return fmt.Sprintf("%s returned HTTP %d", e.host, e.status)
+}
+
 type fetcher func(context.Context, string, url.Values) ([]byte, error)
 
 const userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
@@ -73,7 +82,7 @@ func (u *upstream) request(ctx context.Context, timeout time.Duration, method, e
 	}
 	defer res.Body.Close()
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return fmt.Errorf("%s returned HTTP %d", target.Host, res.StatusCode)
+		return &upstreamHTTPError{host: target.Host, status: res.StatusCode}
 	}
 	const maxResponse = 32 << 20
 	data, err := io.ReadAll(io.LimitReader(res.Body, maxResponse+1))
