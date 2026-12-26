@@ -226,7 +226,7 @@ func (s *server) manifest(w http.ResponseWriter, _ *http.Request, config addonCo
 	}
 	writeJSON(w, 200, map[string]any{
 		"id": "stremio.addon.streammate", "name": "Stream Mate",
-		"description": "An addon for streaming movies and shows in Stremio", "version": "1.0.0",
+		"description": "An addon for streaming movies and shows in Stremio", "version": addonVersion,
 		"idPrefixes": prefixes, "types": kinds, "catalogs": catalogs,
 		"behaviorHints": map[string]bool{"configurable": false, "configurationRequired": false},
 		"resources":     resources,

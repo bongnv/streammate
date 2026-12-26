@@ -149,8 +149,8 @@ Available endpoints:
 The GitHub Actions workflow in `.github/workflows/ci.yml`:
 
 - **Pull requests**: runs backend tests and build, frontend lint/tests/build, and a Docker image build (not pushed)
-- **Pushes to `main`**: same checks, then builds and pushes the image to GitHub Container Registry (`ghcr.io`)
-- **Version tags** (`v*`): same as main, with semantic version tags applied to the image
+- **Pushes to `main`**: same checks, then builds and pushes the image to GitHub Container Registry (`ghcr.io`). Runs on `main` queue so images publish in push order. Only `main` publishes, including manual runs
+- **New versions**: when a push to `main` brings a version in `apps/backend/VERSION` that has no `v*` tag yet, CI also applies the semantic version tags to the image and pushes the Git tag. See [RELEASING.md](RELEASING.md)
 - Docker images are published for both `linux/amd64` and `linux/arm64` so the same tag works on x86 and ARM VPS hosts
 
 The image is published to `ghcr.io/OWNER/streammate`. No additional secrets are required beyond the automatic `GITHUB_TOKEN`.
