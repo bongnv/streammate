@@ -242,17 +242,19 @@ func TestTorBoxPrefersReleaseGroupsAndDescribesStreams(t *testing.T) {
 		}
 	})
 	box := &torBox{upstream: client, token: "token", lifecycle: t.Context()}
-	var items []candidate
-	for i, name := range []string{
-		"Example 2020 1080p BluRay x264",
-		"Example 2020 1080p BluRay x264",
-		"Example.2020.1080p.BluRay.x264.DTS-NTb",
-		"Example 2020 720p WEB x264",
-		"Example 2020 480p TrueHD",
-		"Example 2020 480p TrueHD Atmos",
-	} {
-		items = append(items, candidate{torrent: torrent{hash(i + 1), name, 1 << 30, 5}, metadata: parseMetadata(name)})
+	item := func(id int, name string, seeds int64) candidate {
+		return candidate{torrent: torrent{hash(id), name, 1 << 30, seeds}, metadata: parseMetadata(name)}
 	}
+	items := []candidate{
+		item(1, "Example 2020 1080p BluRay x264", 100),
+		item(2, "Example 2020 1080p BluRay x264", 40),
+		item(3, "Example.2020.1080p.BluRay.x264.DTS-NTb", 5),
+		item(4, "Example 2020 720p WEB x264", 200),
+		item(6, "Example 2020 480p TrueHD Atmos", 5),
+		item(5, "Example 2020 480p TrueHD", 5),
+	}
+	// Probe NTb first so the final sort cannot rely on cache check order.
+	items[2].LastCachedAt = 1
 	streams, err := box.streams(t.Context(), "", media{Kind: movie}, 2160, items)
 	if err != nil || len(streams) != 6 {
 		t.Fatalf("streams = %+v, %v", streams, err)
@@ -262,13 +264,12 @@ func TestTorBoxPrefersReleaseGroupsAndDescribesStreams(t *testing.T) {
 		_, line, _ := strings.Cut(stream.Title, "\n")
 		details = append(details, line)
 	}
-	// Named releases beat the larger unnamed one at the same quality and are
-	// ordered by size among themselves. The torrent name supplies the group
-	// and audio when the file name has none. A file that names a different
-	// codec replaces the torrent's audio, Atmos included.
+	// Both named releases beat the more seeded unnamed one. SPARKS beats
+	// the larger NTb by seeder count. At 480p the counts tie, so size wins.
+	// NTb inherits group and audio from the torrent. AC3 overrides Atmos.
 	want := []string{
-		"Blu-ray | x264 | DTS | NTb",
 		"Blu-ray | x264 | TrueHD Atmos | SPARKS",
+		"Blu-ray | x264 | DTS | NTb",
 		"Blu-ray | x264",
 		"Web | x264 | AAC | ReallyLong...",
 		"TrueHD Atmos",
@@ -314,6 +315,9 @@ func TestTorBoxPrefersReleaseGroupsOverSeriesPacks(t *testing.T) {
 	} {
 		items = append(items, candidate{torrent: torrent{hash(i + 1), name, 1 << 30, 5}, metadata: parseMetadata(name)})
 	}
+	// More seeders must not outweigh pack coverage or a release group.
+	items[0].Seeds = 100
+	items[1].Seeds = 50
 	streams, err := box.streams(t.Context(), "", media{Kind: series, Season: 1, Episode: 2}, 2160, items)
 	if err != nil || len(streams) != 5 {
 		t.Fatalf("streams = %+v, %v", streams, err)

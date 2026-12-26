@@ -475,10 +475,11 @@ func (b *torBox) streams(ctx context.Context, baseURL string, target media, maxR
 			}
 			return 1
 		}
-		if pack := comparePack(a.metadata, b.metadata, target.Kind); pack != 0 {
-			return pack
-		}
-		return cmp.Compare(b.file.Size, a.file.Size)
+		return cmp.Or(
+			comparePack(a.metadata, b.metadata, target.Kind),
+			cmp.Compare(b.Seeds, a.Seeds),
+			cmp.Compare(b.file.Size, a.file.Size),
+		)
 	})
 	out := make([]streamItem, 0, len(streams))
 	for _, item := range streams {

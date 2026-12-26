@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.2
+
+### Changed
+
+- When cached streams otherwise rank equally, the release with more seeders now comes first. If seeder counts match, the larger file still comes first.
+
 ## 1.1.1
 
 ### Changed
