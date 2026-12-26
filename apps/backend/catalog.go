@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"log"
@@ -166,14 +167,34 @@ func (s *server) catalogRoute(run func(http.ResponseWriter, *http.Request, catal
 	}
 }
 
+func genreNames(kind string, ids tmdbPositiveInts) []string {
+	// Keep TMDB order: some clients show only the first genre.
+	var names []string
+	for _, id := range ids {
+		for _, g := range catalogGenres[kind] {
+			if g.id == int(id) {
+				names = append(names, g.name)
+				break
+			}
+		}
+	}
+	return names
+}
+
 type metaPreview struct {
-	ID          string `json:"id"`
-	Type        string `json:"type"`
-	Name        string `json:"name"`
-	Poster      string `json:"poster,omitempty"`
-	Background  string `json:"background,omitempty"`
-	ReleaseInfo string `json:"releaseInfo,omitempty"`
-	Description string `json:"description,omitempty"`
+	ID          string   `json:"id"`
+	ImdbID      string   `json:"imdb_id"`
+	Type        string   `json:"type"`
+	Name        string   `json:"name"`
+	Poster      string   `json:"poster,omitempty"`
+	Background  string   `json:"background,omitempty"`
+	ReleaseInfo string   `json:"releaseInfo,omitempty"`
+	Description string   `json:"description,omitempty"`
+	Genres      []string `json:"genres,omitempty"`
+	ImdbRating  string   `json:"imdbRating,omitempty"`
+	Status      string   `json:"status,omitempty"`
+	Released    string   `json:"released,omitempty"`
+	Runtime     string   `json:"runtime,omitempty"`
 }
 
 func (s *server) catalog(w http.ResponseWriter, r *http.Request, request catalogRequest) error {
@@ -247,13 +268,13 @@ const (
 )
 
 // movieVerdict applies the list date part of the release rule.
-func movieVerdict(date string, now time.Time) releaseVerdict {
-	if date == "" {
+func movieVerdict(date tmdbDate, now time.Time) releaseVerdict {
+	if !date.supplied {
 		return releaseCheck
 	}
-	at, err := time.Parse(time.DateOnly, date)
+	at := date.at
 	switch {
-	case err != nil:
+	case at.IsZero():
 		return releaseKeep
 	case at.After(now):
 		return releaseHide
@@ -266,22 +287,16 @@ func movieVerdict(date string, now time.Time) releaseVerdict {
 // movieOut applies the release dates part of the rule. Movies without release
 // data are kept. Otherwise a home release must have happened, and when TMDB has
 // no list date the first release must have happened too.
-func movieOut(date string, title tmdbTitle, now time.Time) bool {
+func movieOut(date tmdbDate, title tmdbTitle, now time.Time) bool {
 	if !title.HasReleaseData {
 		return true
 	}
 	ms := now.UnixMilli()
 	home := title.HomeRelease.Valid && title.HomeRelease.Int64 <= ms
-	if date == "" {
+	if !date.supplied {
 		return home && title.FirstRelease.Valid && title.FirstRelease.Int64 <= ms
 	}
 	return home
-}
-
-// seriesOut drops series whose first air date is in the future.
-func seriesOut(date string, now time.Time) bool {
-	at, err := time.Parse(time.DateOnly, date)
-	return err != nil || !at.After(now)
 }
 
 // previews maps TMDB items to Stremio previews with IMDb IDs, keeping their
@@ -324,7 +339,7 @@ func (t *tmdbClient) preview(ctx context.Context, kind string, item tmdbItem, ch
 	if checkRelease {
 		if kind == movie {
 			verdict = movieVerdict(item.ReleaseDate, now)
-		} else if !seriesOut(item.FirstAirDate, now) {
+		} else if item.FirstAirDate.at.After(now) {
 			verdict = releaseHide
 		}
 	}
@@ -341,17 +356,25 @@ func (t *tmdbClient) preview(ctx context.Context, kind string, item tmdbItem, ch
 	if verdict == releaseCheck && !movieOut(item.ReleaseDate, title, now) {
 		return nil, nil
 	}
-	preview := &metaPreview{ID: title.ImdbCode, Type: kind, Name: item.title(), Description: item.Overview}
-	if item.PosterPath != "" {
-		preview.Poster = tmdbImageURL + "w500" + item.PosterPath
-	}
-	if item.BackdropPath != "" {
-		preview.Background = tmdbImageURL + "w1280" + item.BackdropPath
+	date := cmp.Or(item.ReleaseDate, item.FirstAirDate)
+	preview := &metaPreview{
+		ID:          title.ImdbCode,
+		ImdbID:      title.ImdbCode,
+		Type:        kind,
+		Name:        item.title(),
+		Description: item.Overview,
+		Poster:      tmdbImage("w500", item.PosterPath),
+		Background:  tmdbImage("w1280", item.BackdropPath),
+		Genres:      genreNames(kind, item.GenreIDs),
+		ImdbRating:  ratingText(item.VoteAverage, item.VoteCount),
+		Released:    date.releasedAt(),
+		Runtime:     runtimeText(title.RuntimeMinutes),
 	}
 	if kind == series && title.Status != "" {
+		preview.Status = title.Status
 		preview.ReleaseInfo = releaseInfo(series, title.FirstYear, title.LastYear, title.Status)
 	} else {
-		preview.ReleaseInfo = releaseInfo(movie, dateYear(item.date()), sql.NullInt64{}, "")
+		preview.ReleaseInfo = releaseInfo(movie, date.year(), sql.NullInt64{}, "")
 	}
 	return preview, err
 }

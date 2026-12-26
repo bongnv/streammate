@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0
+
+### Added
+
+- Catalog and search previews now include TMDB ratings, genres, full release dates, series status and an explicit IMDb ID when available. These fields use existing TMDB requests.
+- Previews also show movie or episode runtime when known. Cached titles pick it up on the next regular refresh or when Streammate fetches their details.
+
 ## 1.1.2
 
 ### Changed

@@ -98,6 +98,9 @@ func openStorage(connection string) (*storage, error) {
 		err = addColumn(db, "tmdb_title", "has_next_episode", "INTEGER")
 	}
 	if err == nil {
+		err = addColumn(db, "tmdb_title", "runtime_minutes", "INTEGER")
+	}
+	if err == nil {
 		err = addColumn(db, "indexed_torrent", "last_checked_at", "INTEGER")
 	}
 	if err != nil {
@@ -274,11 +277,12 @@ type tmdbTitle struct {
 	FirstYear      sql.NullInt64
 	LastYear       sql.NullInt64
 	HasNextEpisode sql.NullBool
+	RuntimeMinutes int // Movie or typical episode length; zero when unknown.
 	CheckedAt      int64
 }
 
 const tmdbTitleColumns = `kind, tmdb_id, imdb_code, title, has_release_data, first_release_at, home_release_at,
-	status, first_year, last_year, has_next_episode, checked_at`
+	status, first_year, last_year, has_next_episode, runtime_minutes, checked_at`
 
 func (s *storage) findTmdbTitle(ctx context.Context, kind string, tmdbID int64) (tmdbTitle, bool, error) {
 	return scanTmdbTitle(s.db.QueryRowContext(ctx,
@@ -297,8 +301,10 @@ func (s *storage) findTmdbTitleByImdb(ctx context.Context, kind, imdbCode string
 
 func scanTmdbTitle(row *sql.Row) (tmdbTitle, bool, error) {
 	var t tmdbTitle
+	var runtime sql.Null[int]
 	err := row.Scan(&t.Kind, &t.TmdbID, &t.ImdbCode, &t.Title, &t.HasReleaseData, &t.FirstRelease, &t.HomeRelease,
-		&t.Status, &t.FirstYear, &t.LastYear, &t.HasNextEpisode, &t.CheckedAt)
+		&t.Status, &t.FirstYear, &t.LastYear, &t.HasNextEpisode, &runtime, &t.CheckedAt)
+	t.RuntimeMinutes = runtime.V
 	if errors.Is(err, sql.ErrNoRows) {
 		return tmdbTitle{}, false, nil
 	}
@@ -307,13 +313,21 @@ func scanTmdbTitle(row *sql.Row) (tmdbTitle, bool, error) {
 
 func (s *storage) saveTmdbTitle(ctx context.Context, t tmdbTitle) error {
 	_, err := s.db.ExecContext(ctx, "INSERT INTO tmdb_title ("+tmdbTitleColumns+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, 0), ?)
 		ON CONFLICT(kind, tmdb_id) DO UPDATE SET imdb_code = excluded.imdb_code, title = excluded.title,
 			has_release_data = excluded.has_release_data, first_release_at = excluded.first_release_at,
 			home_release_at = excluded.home_release_at, status = excluded.status,
 			first_year = excluded.first_year, last_year = excluded.last_year,
-			has_next_episode = excluded.has_next_episode, checked_at = excluded.checked_at
+			has_next_episode = excluded.has_next_episode, checked_at = excluded.checked_at,
+			runtime_minutes = COALESCE(excluded.runtime_minutes, tmdb_title.runtime_minutes)
 	`, t.Kind, t.TmdbID, t.ImdbCode, t.Title, t.HasReleaseData, t.FirstRelease, t.HomeRelease,
-		t.Status, t.FirstYear, t.LastYear, t.HasNextEpisode, t.CheckedAt)
+		t.Status, t.FirstYear, t.LastYear, t.HasNextEpisode, t.RuntimeMinutes, t.CheckedAt)
+	return err
+}
+
+// Movie details can fill an existing preview without changing its release checks or freshness.
+func (s *storage) updateMovieRuntime(ctx context.Context, tmdbID int64, minutes int) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE tmdb_title SET runtime_minutes = ?
+		WHERE kind = ? AND tmdb_id = ? AND runtime_minutes IS NOT ?`, minutes, movie, tmdbID, minutes)
 	return err
 }

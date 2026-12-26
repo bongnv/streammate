@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"path"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -43,11 +44,12 @@ func TestMovieReleaseRule(t *testing.T) {
 		{"recent and cinema only", "2025-06-01", cinemaOnly, false},
 	} {
 		got := false
-		switch movieVerdict(test.date, catalogNow) {
+		date := parseTMDBDate(test.date)
+		switch movieVerdict(date, catalogNow) {
 		case releaseKeep:
 			got = true
 		case releaseCheck:
-			got = movieOut(test.date, test.title, catalogNow)
+			got = movieOut(date, test.title, catalogNow)
 		}
 		if got != test.want {
 			t.Errorf("%s: released = %v, want %v", test.name, got, test.want)
@@ -242,7 +244,8 @@ func TestCatalogBrowse(t *testing.T) {
 				t.Errorf("popular query = %s", r.URL.RawQuery)
 			}
 			return 200, `{"results":[
-				{"id":1,"title":"Kept","overview":"About","poster_path":"/p.jpg","backdrop_path":"/b.jpg","release_date":"2025-05-01"},
+				{"id":1,"title":"Kept","overview":"About","poster_path":"/p.jpg","backdrop_path":"/b.jpg","release_date":"2025-05-01",
+				 "genre_ids":[878,"bad",99999,18],"vote_average":8.437,"vote_count":99},
 				{"id":2,"title":"Adult","adult":true},
 				{"id":3,"title":"No IMDb"}]}`
 		},
@@ -259,7 +262,7 @@ func TestCatalogBrowse(t *testing.T) {
 			{"id":12,"title":"In cinemas","release_date":"2025-06-01"},
 			{"id":13,"title":"At home","release_date":"2025-03-01"},
 			{"id":14,"title":"Broken"}]}`),
-		"/movie/1":  movieDetails("tt0000001"),
+		"/movie/1":  reply(`{"id":1,"imdb_id":"tt0000001","title":"Kept","runtime":169}`),
 		"/movie/3":  movieDetails(""),
 		"/tv/7":     seriesDetails("tt0000007", "2030-01-01", "", "In Production"),
 		"/movie/10": movieDetails("tt0000010"),
@@ -272,13 +275,19 @@ func TestCatalogBrowse(t *testing.T) {
 	if got := popular.Header().Get("Cache-Control"); got != "public, max-age=86400, stale-if-error=604800" {
 		t.Errorf("popular cache control = %q", got)
 	}
-	want := metaPreview{ID: "tt0000001", Type: movie, Name: "Kept", Description: "About", ReleaseInfo: "2025",
-		Poster: "https://image.tmdb.org/t/p/w500/p.jpg", Background: "https://image.tmdb.org/t/p/w1280/b.jpg"}
-	if metas := decode[catalogResponse](t, popular).Metas; len(metas) != 1 || metas[0] != want {
-		t.Errorf("popular metas = %+v", metas)
+	want := metaPreview{
+		ID: "tt0000001", ImdbID: "tt0000001", Type: movie, Name: "Kept", Description: "About",
+		ReleaseInfo: "2025", Released: "2025-05-01T00:00:00Z",
+		Genres: []string{"Science Fiction", "Drama"}, ImdbRating: "8.4", Runtime: "169 min",
+		Poster: "https://image.tmdb.org/t/p/w500/p.jpg", Background: "https://image.tmdb.org/t/p/w1280/b.jpg",
 	}
-	request(t, handler, "GET", path, "", "", 200)
-	if fake.count("/movie/1") != 1 || fake.count("/movie/2") != 0 {
+	repeat := request(t, handler, "GET", path, "", "", 200)
+	for _, response := range []catalogResponse{decode[catalogResponse](t, popular), decode[catalogResponse](t, repeat)} {
+		if !reflect.DeepEqual(response.Metas, []metaPreview{want}) {
+			t.Errorf("popular metas = %+v", response.Metas)
+		}
+	}
+	if fake.count("/discover/movie") != 2 || fake.count("/movie/1") != 1 || fake.count("/movie/2") != 0 {
 		t.Errorf("lookups were not stored: %v", fake.calls)
 	}
 	if title, found, err := store.findTmdbTitle(t.Context(), movie, 1); !found || err != nil || title.ImdbCode != "tt0000001" {
@@ -309,6 +318,74 @@ func TestCatalogBrowse(t *testing.T) {
 	}
 }
 
+func TestCatalogOptionalPreviewFields(t *testing.T) {
+	handler, fake, _ := catalogServer(t, map[string]func(*http.Request) (int, string){
+		"/discover/movie": reply(`{"results":[
+			{"id":1,"title":"Missing","vote_count":2},
+			{"id":2,"title":"Unrated","vote_average":7,"vote_count":0},
+			{"id":3,"title":"Malformed","vote_average":"bad","vote_count":1,"genre_ids":"bad","release_date":"soon"},
+			{"id":4,"title":"Out of range","vote_average":11,"vote_count":2,"genre_ids":[99999]},
+			{"id":5,"title":"Bad count","vote_average":8,"vote_count":"bad"}]}`),
+		"/movie/1": movieDetails("tt0000001"),
+		"/movie/2": reply(`{"id":2,"imdb_id":"tt0000002","title":"Unrated","runtime":0}`),
+		"/movie/3": reply(`{"id":3,"imdb_id":"tt0000003","title":"Malformed","runtime":"bad"}`),
+		"/movie/4": movieDetails("tt0000004"),
+		"/movie/5": movieDetails("tt0000005"),
+	})
+	resp := request(t, handler, "GET", "/secret/c=au/catalog/movie/streammate.popular.json", "", "", 200)
+	metas := decode[struct {
+		Metas []map[string]any `json:"metas"`
+	}](t, resp).Metas
+	if len(metas) != 5 {
+		t.Fatalf("optional fields dropped titles: %v", metas)
+	}
+	for i, meta := range metas {
+		id := fmt.Sprintf("tt%07d", i+1)
+		if meta["imdb_id"] != id || meta["id"] != id || fake.count(fmt.Sprintf("/movie/%d", i+1)) != 1 {
+			t.Errorf("preview %d = %v, calls = %v", i, meta, fake.calls)
+		}
+		for _, key := range []string{"imdbRating", "genres", "released", "status", "runtime"} {
+			if _, ok := meta[key]; ok {
+				t.Errorf("unexpected %s in %v", key, meta)
+			}
+		}
+	}
+}
+
+func TestCatalogRuntimeFromMovieDetails(t *testing.T) {
+	handler, fake, store := catalogServer(t, map[string]func(*http.Request) (int, string){
+		"/discover/movie": reply(`{"results":[{"id":10,"title":"Heat","release_date":"1995-12-15"}]}`),
+		"/find/tt0113277": findReply(`{"id":10}`, ""),
+		"/movie/10":       reply(movieDetailsBody),
+	})
+	// A settled movie cached before the migration must not trigger another lookup.
+	title := tmdbTitle{Kind: movie, TmdbID: 10, ImdbCode: "tt0113277", Title: "Heat", CheckedAt: 1,
+		HasReleaseData: true, HomeRelease: sql.NullInt64{Int64: 2, Valid: true}}
+	if err := store.saveTmdbTitle(t.Context(), title); err != nil {
+		t.Fatal(err)
+	}
+	preview := func() metaPreview {
+		t.Helper()
+		rec := request(t, handler, "GET", "/secret/c=au/catalog/movie/streammate.popular.json", "", "", 200)
+		metas := decode[catalogResponse](t, rec).Metas
+		if len(metas) != 1 {
+			t.Fatalf("previews = %+v", metas)
+		}
+		return metas[0]
+	}
+	if got := preview().Runtime; got != "" || fake.count("/movie/10") != 0 {
+		t.Fatalf("before details: runtime = %q, calls = %v", got, fake.calls)
+	}
+	request(t, handler, "GET", "/secret/c=au/meta/movie/tt0113277.json", "", "", 200)
+	if got := preview().Runtime; got != "170 min" || fake.count("/movie/10") != 1 || fake.count("/find/tt0113277") != 1 {
+		t.Errorf("after details: runtime = %q, calls = %v", got, fake.calls)
+	}
+	title.RuntimeMinutes = 170
+	if saved, _, err := store.findTmdbTitle(t.Context(), movie, 10); err != nil || saved != title {
+		t.Errorf("stored movie = %+v, %v, want %+v", saved, err, title)
+	}
+}
+
 func TestCatalogSearch(t *testing.T) {
 	handler, fake, _ := catalogServer(t, map[string]func(*http.Request) (int, string){
 		"/search/movie": func(r *http.Request) (int, string) {
@@ -335,13 +412,14 @@ func TestCatalogSearch(t *testing.T) {
 			if r.URL.Query().Get("external_source") != "imdb_id" {
 				t.Errorf("find query = %v", r.URL.Query())
 			}
-			return 200, `{"movie_results":[],"tv_results":[{"id":9,"name":"Found"}]}`
+			return 200, `{"movie_results":[],"tv_results":[{"id":9,"name":"Found","first_air_date":"1999-10-20","genre_ids":[10765,28,18],"vote_count":42,"vote_average":8}]}`
 		},
 		"/movie/1": movieDetails("tt0000001"),
 		"/movie/2": movieDetails("tt0000002"),
 		"/movie/3": movieDetails("tt0000003"),
 		"/movie/4": movieDetails("tt0000004"),
-		"/tv/9":    seriesDetails("tt0000009", "1999-10-20", "2025-03-02", "Returning Series"),
+		"/tv/9": reply(`{"id":9,"name":"Found","first_air_date":"1999-10-20","status":"Returning Series",
+			"episode_run_time":[0,"bad",47,60],"external_ids":{"imdb_id":"tt0000009"}}`),
 	})
 	result := request(t, handler, "GET", "/secret/c=au/catalog/movie/streammate.search/search=tom+hanks.json", "", "", 200)
 	var ids []string
@@ -356,7 +434,9 @@ func TestCatalogSearch(t *testing.T) {
 	}
 	request(t, handler, "GET", "/secret/c=au/catalog/movie/streammate.search/search=Face%2FOff%20%26%20more.json", "", "", 200)
 	found := decode[catalogResponse](t, request(t, handler, "GET", "/secret/c=au/catalog/series/streammate.search/search=TT0000009.json", "", "", 200))
-	if len(found.Metas) != 1 || found.Metas[0].ID != "tt0000009" || found.Metas[0].Type != series || found.Metas[0].ReleaseInfo != "1999–" {
+	want := metaPreview{ID: "tt0000009", ImdbID: "tt0000009", Type: series, Name: "Found", ReleaseInfo: "1999–",
+		Released: "1999-10-20T00:00:00Z", Status: "Returning Series", Genres: []string{"Sci-Fi & Fantasy", "Drama"}, ImdbRating: "8.0", Runtime: "47 min"}
+	if len(found.Metas) != 1 || !reflect.DeepEqual(found.Metas[0], want) || fake.count("/tv/9") != 1 {
 		t.Errorf("IMDb search = %+v", found.Metas)
 	}
 }
@@ -428,7 +508,7 @@ func TestSeriesReleaseInfoRefresh(t *testing.T) {
 		result := request(t, handler, "GET", "/secret/c=au/catalog/series/streammate.search/search=long+show.json", "", "", 200)
 		cacheControl = result.Header().Get("Cache-Control")
 		metas := decode[catalogResponse](t, result).Metas
-		if len(metas) != 1 || metas[0].ID != "tt0000007" {
+		if len(metas) != 1 || metas[0].ID != "tt0000007" || metas[0].Status != "Ended" {
 			t.Fatalf("search metas = %+v", metas)
 		}
 		return metas[0].ReleaseInfo
@@ -492,12 +572,13 @@ func TestStorageAddsTitleColumns(t *testing.T) {
 	store := testStore(t, file)
 	title, found, err := store.findTmdbTitle(t.Context(), series, 7)
 	if !found || err != nil || title.ImdbCode != "tt0000007" || title.Title != "" || title.Status != "" ||
-		title.FirstYear.Valid || title.LastYear.Valid || title.HasNextEpisode.Valid {
+		title.FirstYear.Valid || title.LastYear.Valid || title.HasNextEpisode.Valid || title.RuntimeMinutes != 0 {
 		t.Fatalf("old row = %+v, %v, %v", title, found, err)
 	}
 	if byImdb, found, err := store.findTmdbTitleByImdb(t.Context(), series, "tt0000007"); !found || err != nil || byImdb != title {
 		t.Fatalf("old row by IMDb = %+v, %v, %v", byImdb, found, err)
 	}
+	title.RuntimeMinutes = 47
 	title.Title = "Long Show"
 	title.Status = "Returning Series"
 	title.FirstYear = sql.NullInt64{Int64: 1999, Valid: true}

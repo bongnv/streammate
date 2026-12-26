@@ -184,7 +184,7 @@ func TestMetaSeries(t *testing.T) {
 	}
 	// Opening the details refreshes the title and years that catalog previews and keyword searches use.
 	stored, found, err := store.findTmdbTitle(t.Context(), series, 20)
-	if !found || err != nil || stored.ImdbCode != "tt0903747" || stored.Title != "Long Show" || stored.Status != "Ended" ||
+	if !found || err != nil || stored.ImdbCode != "tt0903747" || stored.Title != "Long Show" || stored.Status != "Ended" || stored.RuntimeMinutes != 47 ||
 		stored.FirstYear != (sql.NullInt64{Int64: 2008, Valid: true}) || stored.LastYear != (sql.NullInt64{Int64: 2013, Valid: true}) ||
 		stored.HasNextEpisode != (sql.NullBool{Valid: true}) || stored.CheckedAt != catalogNow.UnixMilli() {
 		t.Errorf("stored series = %+v, %v, %v", stored, found, err)

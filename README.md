@@ -111,6 +111,8 @@ Add install options as one path segment before `manifest.json`, joined with `&`:
 | `c=au` | Adds catalogs, search and title details. Place the addon above Cinemeta so its title details are used. Titles TMDB does not know fall back to the next addon. |
 | `q=fhd` | Caps streams at 1080p. The default is `q=4k`, which caps streams at 2160p. |
 
+Catalog previews and title details use TMDB scores for `imdbRating`. Some clients, including Nuvio TV, display these scores with an IMDb label.
+
 For example, `http://localhost:3001/YOUR_SECRET_KEY/c=au&q=fhd/manifest.json` adds catalogs and caps streams at 1080p. The older `catalog=au` segment is no longer accepted, so reinstall those addons with `c=au`.
 
 ## Test Streams

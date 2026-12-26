@@ -67,32 +67,31 @@ type tmdbSeason struct {
 }
 
 type tmdbEpisode struct {
-	SeasonNumber  int    `json:"season_number"`
-	EpisodeNumber int    `json:"episode_number"`
-	Name          string `json:"name"`
-	Overview      string `json:"overview"`
-	StillPath     string `json:"still_path"`
-	AirDate       string `json:"air_date"`
-	Runtime       int    `json:"runtime"`
+	SeasonNumber  int      `json:"season_number"`
+	EpisodeNumber int      `json:"episode_number"`
+	Name          string   `json:"name"`
+	Overview      string   `json:"overview"`
+	StillPath     string   `json:"still_path"`
+	AirDate       tmdbDate `json:"air_date"`
+	Runtime       int      `json:"runtime"`
 }
 
 type tmdbDetails struct {
-	ID           int64  `json:"id"`
-	Title        string `json:"title"`
-	Name         string `json:"name"`
-	Overview     string `json:"overview"`
-	PosterPath   string `json:"poster_path"`
-	BackdropPath string `json:"backdrop_path"`
-	ReleaseDate  string `json:"release_date"`
-	FirstAirDate string `json:"first_air_date"`
+	ID           int64    `json:"id"`
+	Title        string   `json:"title"`
+	Name         string   `json:"name"`
+	Overview     string   `json:"overview"`
+	PosterPath   string   `json:"poster_path"`
+	BackdropPath string   `json:"backdrop_path"`
+	ReleaseDate  tmdbDate `json:"release_date"`
+	FirstAirDate tmdbDate `json:"first_air_date"`
 	tmdbAirSchedule
-	Status         string       `json:"status"`
-	Runtime        int          `json:"runtime"`
-	EpisodeRunTime []int        `json:"episode_run_time"`
-	VoteAverage    float64      `json:"vote_average"`
-	VoteCount      int          `json:"vote_count"`
-	CreatedBy      []tmdbCredit `json:"created_by"`
-	Genres         []struct {
+	Status string `json:"status"`
+	tmdbRuntime
+	VoteAverage SafeFloat64     `json:"vote_average"`
+	VoteCount   tmdbPositiveInt `json:"vote_count"`
+	CreatedBy   []tmdbCredit    `json:"created_by"`
+	Genres      []struct {
 		Name string `json:"name"`
 	} `json:"genres"`
 	ProductionCountries []struct {
@@ -158,6 +157,11 @@ func (t *tmdbClient) details(ctx context.Context, kind, imdbCode string) (*tmdbD
 		return nil, nil, err
 	}
 	if kind != series {
+		if minutes := details.minutes(movie); minutes > 0 {
+			if err := t.store.updateMovieRuntime(ctx, tmdbID, minutes); err != nil {
+				log.Printf("store TMDB movie %d runtime: %v", tmdbID, err)
+			}
+		}
 		return &details, nil, nil
 	}
 	t.rememberSeries(ctx, tmdbID, imdbCode, &details)
@@ -173,7 +177,7 @@ func (t *tmdbClient) details(ctx context.Context, kind, imdbCode string) (*tmdbD
 func (t *tmdbClient) rememberSeries(ctx context.Context, tmdbID int64, imdbCode string, d *tmdbDetails) {
 	title := tmdbTitle{
 		Kind: series, TmdbID: tmdbID, ImdbCode: imdbCode, Title: d.Name, Status: d.Status, CheckedAt: t.now().UnixMilli(),
-		FirstYear: dateYear(d.FirstAirDate),
+		FirstYear: d.FirstAirDate.year(), RuntimeMinutes: d.minutes(series),
 	}
 	d.tmdbAirSchedule.applyTo(&title)
 	if err := t.store.saveTmdbTitle(ctx, title); err != nil {
@@ -296,6 +300,7 @@ type metaDetail struct {
 
 // buildMeta maps TMDB details to a Stremio meta object.
 func buildMeta(target media, d *tmdbDetails, episodes []tmdbEpisode, now time.Time) metaDetail {
+	date := cmp.Or(d.ReleaseDate, d.FirstAirDate)
 	meta := metaDetail{
 		ID:          target.ImdbCode,
 		Type:        target.Kind,
@@ -304,20 +309,15 @@ func buildMeta(target media, d *tmdbDetails, episodes []tmdbEpisode, now time.Ti
 		Background:  tmdbImage("w1280", d.BackdropPath),
 		Logo:        tmdbLogo(d),
 		Description: d.Overview,
-		ReleaseInfo: releaseInfo(target.Kind, dateYear(cmp.Or(d.ReleaseDate, d.FirstAirDate)), d.LastYear.NullInt64, d.Status),
-		Released:    releasedAt(cmp.Or(d.ReleaseDate, d.FirstAirDate)),
+		ReleaseInfo: releaseInfo(target.Kind, date.year(), d.LastYear.NullInt64, d.Status),
+		Released:    date.releasedAt(),
 		Status:      d.Status,
-		Runtime:     runtimeText(d.Runtime),
+		ImdbRating:  ratingText(d.VoteAverage, d.VoteCount),
+		Runtime:     runtimeText(d.minutes(target.Kind)),
 		Trailers:    tmdbTrailers(d),
-	}
-	if target.Kind == series && len(d.EpisodeRunTime) > 0 {
-		meta.Runtime = runtimeText(d.EpisodeRunTime[0])
 	}
 	for _, g := range d.Genres {
 		meta.Genres = append(meta.Genres, g.Name)
-	}
-	if d.VoteCount > 0 {
-		meta.ImdbRating = strconv.FormatFloat(d.VoteAverage, 'f', 1, 64)
 	}
 	countries := []string{}
 	for _, c := range d.ProductionCountries {
@@ -362,12 +362,10 @@ func buildMeta(target media, d *tmdbDetails, episodes []tmdbEpisode, now time.Ti
 			Episode:   e.EpisodeNumber,
 			Overview:  e.Overview,
 			Thumbnail: tmdbImage("w300", e.StillPath),
-			Released:  releasedAt(e.AirDate),
+			Released:  e.AirDate.releasedAt(),
 			Runtime:   runtimeText(e.Runtime),
 		}
-		if at, err := time.Parse(time.DateOnly, e.AirDate); err == nil {
-			video.Available = !at.After(now)
-		}
+		video.Available = !e.AirDate.at.IsZero() && !e.AirDate.at.After(now)
 		meta.Videos = append(meta.Videos, video)
 	}
 	return meta
@@ -407,19 +405,22 @@ func seriesEnded(status string) bool {
 // dateYear reads the year of a TMDB date like 1999-10-20. A missing or
 // malformed date has no year.
 func dateYear(date string) sql.NullInt64 {
-	at, err := time.Parse(time.DateOnly, date)
-	if err != nil {
-		return sql.NullInt64{}
-	}
-	return sql.NullInt64{Int64: int64(at.Year()), Valid: true}
+	return parseTMDBDate(date).year()
 }
 
-func releasedAt(date string) string {
-	at, err := time.Parse(time.DateOnly, date)
-	if err != nil {
+func (d tmdbDate) releasedAt() string {
+	if d.at.IsZero() {
 		return ""
 	}
-	return at.Format(time.RFC3339)
+	return d.at.Format(time.RFC3339)
+}
+
+// The addon field is named imdbRating, but the score comes from TMDB.
+func ratingText(average SafeFloat64, count tmdbPositiveInt) string {
+	if count == 0 || !average.Valid || average.Value <= 0 || average.Value > 10 {
+		return ""
+	}
+	return strconv.FormatFloat(average.Value, 'f', 1, 64)
 }
 
 func runtimeText(minutes int) string {

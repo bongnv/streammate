@@ -114,7 +114,7 @@ func famousPerson(people []tmdbPerson, query string) (tmdbPerson, bool) {
 		return tmdbPerson{}, false
 	}
 	person := slices.MaxFunc(matches, func(a, b tmdbPerson) int { return cmp.Compare(a.Popularity, b.Popularity) })
-	votes := 0
+	var votes tmdbPositiveInt
 	for _, item := range person.KnownFor {
 		votes = max(votes, item.VoteCount)
 	}

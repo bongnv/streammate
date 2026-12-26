@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -37,17 +38,19 @@ func newTMDBClient(client *upstream, store *storage, key string) *tmdbClient {
 
 // tmdbItem is the shape shared by TMDB list, search, credit and find results.
 type tmdbItem struct {
-	ID           int64   `json:"id"`
-	Title        string  `json:"title"`
-	Name         string  `json:"name"`
-	Overview     string  `json:"overview"`
-	PosterPath   string  `json:"poster_path"`
-	BackdropPath string  `json:"backdrop_path"`
-	ReleaseDate  string  `json:"release_date"`
-	FirstAirDate string  `json:"first_air_date"`
-	Adult        bool    `json:"adult"`
-	Popularity   float64 `json:"popularity"`
-	VoteCount    int     `json:"vote_count"`
+	ID           int64            `json:"id"`
+	Title        string           `json:"title"`
+	Name         string           `json:"name"`
+	Overview     string           `json:"overview"`
+	PosterPath   string           `json:"poster_path"`
+	BackdropPath string           `json:"backdrop_path"`
+	ReleaseDate  tmdbDate         `json:"release_date"`
+	FirstAirDate tmdbDate         `json:"first_air_date"`
+	Adult        bool             `json:"adult"`
+	Popularity   float64          `json:"popularity"`
+	GenreIDs     tmdbPositiveInts `json:"genre_ids"`
+	VoteAverage  SafeFloat64      `json:"vote_average"`
+	VoteCount    tmdbPositiveInt  `json:"vote_count"`
 }
 
 func (i tmdbItem) title() string {
@@ -57,11 +60,73 @@ func (i tmdbItem) title() string {
 	return i.Name
 }
 
-func (i tmdbItem) date() string {
-	if i.ReleaseDate != "" {
-		return i.ReleaseDate
+// Optional vote counts, runtimes and genre IDs must not invalidate the entire page.
+type tmdbPositiveInt int
+
+func (v *tmdbPositiveInt) UnmarshalJSON(data []byte) error {
+	*v = 0
+	var n int
+	if json.Unmarshal(data, &n) == nil && n > 0 {
+		*v = tmdbPositiveInt(n)
 	}
-	return i.FirstAirDate
+	return nil
+}
+
+type tmdbPositiveInts []tmdbPositiveInt
+
+func (ids *tmdbPositiveInts) UnmarshalJSON(data []byte) error {
+	var values []tmdbPositiveInt
+	if json.Unmarshal(data, &values) != nil {
+		values = nil
+	}
+	*ids = values
+	return nil
+}
+
+// The movie release filter distinguishes a missing date from a nonempty
+// invalid one. Neither produces a release date in the preview.
+type tmdbDate struct {
+	at       time.Time
+	supplied bool
+}
+
+func parseTMDBDate(raw string) tmdbDate {
+	at, _ := time.Parse(time.DateOnly, raw)
+	return tmdbDate{at: at, supplied: raw != ""}
+}
+
+func (d *tmdbDate) UnmarshalJSON(data []byte) error {
+	var raw string
+	if json.Unmarshal(data, &raw) != nil {
+		*d = tmdbDate{}
+		return nil
+	}
+	*d = parseTMDBDate(raw)
+	return nil
+}
+
+func (d tmdbDate) year() sql.NullInt64 {
+	if d.at.IsZero() {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: int64(d.at.Year()), Valid: true}
+}
+
+// TMDB reports movie length in runtime and typical episode lengths in episode_run_time.
+type tmdbRuntime struct {
+	Runtime        tmdbPositiveInt  `json:"runtime"`
+	EpisodeRunTime tmdbPositiveInts `json:"episode_run_time"`
+}
+
+func (r tmdbRuntime) minutes(kind string) int {
+	if kind == series {
+		for _, minutes := range r.EpisodeRunTime {
+			if minutes > 0 {
+				return int(minutes)
+			}
+		}
+	}
+	return int(r.Runtime)
 }
 
 type tmdbPage struct {
@@ -152,6 +217,7 @@ func (t *tmdbClient) refresh(ctx context.Context, kind, id string, stored tmdbTi
 	fresh := tmdbTitle{Kind: kind, CheckedAt: t.now().UnixMilli()}
 	if kind == movie {
 		var response struct {
+			tmdbRuntime
 			ID           int64  `json:"id"`
 			ImdbCode     string `json:"imdb_id"`
 			Title        string `json:"title"`
@@ -169,6 +235,7 @@ func (t *tmdbClient) refresh(ctx context.Context, kind, id string, stored tmdbTi
 			return stored, err
 		}
 		fresh.TmdbID = response.ID
+		fresh.RuntimeMinutes = response.minutes(kind)
 		fresh.ImdbCode = response.ImdbCode
 		fresh.Title = response.Title
 		fresh.FirstYear = dateYear(response.ReleaseDate)
@@ -188,6 +255,7 @@ func (t *tmdbClient) refresh(ctx context.Context, kind, id string, stored tmdbTi
 		}
 	} else {
 		var response struct {
+			tmdbRuntime
 			ID           int64  `json:"id"`
 			Name         string `json:"name"`
 			FirstAirDate string `json:"first_air_date"`
@@ -201,6 +269,7 @@ func (t *tmdbClient) refresh(ctx context.Context, kind, id string, stored tmdbTi
 			return stored, err
 		}
 		fresh.TmdbID = response.ID
+		fresh.RuntimeMinutes = response.minutes(kind)
 		fresh.ImdbCode = response.ExternalIDs.ImdbCode
 		fresh.Title = response.Name
 		fresh.Status = response.Status
@@ -212,6 +281,9 @@ func (t *tmdbClient) refresh(ctx context.Context, kind, id string, stored tmdbTi
 	}
 	if fresh.ImdbCode != "" && !imdbPattern.MatchString(fresh.ImdbCode) {
 		fresh.ImdbCode = ""
+	}
+	if fresh.RuntimeMinutes == 0 && fresh.TmdbID == stored.TmdbID {
+		fresh.RuntimeMinutes = stored.RuntimeMinutes
 	}
 	if err := t.store.saveTmdbTitle(ctx, fresh); err != nil {
 		return fresh, err
