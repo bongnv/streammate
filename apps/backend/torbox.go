@@ -394,52 +394,27 @@ type streamHints struct {
 	VideoSize  float64 `json:"videoSize"`
 }
 
-func qualityBucket(m metadata) int {
-	if m.Resolution < 2160 {
-		return 2
-	}
-	if m.Color > 0 {
-		return 0
-	}
-	return 1
-}
+const (
+	// streamTarget is how many cached streams end the cache checks early.
+	streamTarget     = 10
+	cacheBatchSize   = 40
+	cacheBatchRounds = 3
+)
 
-func (b *torBox) streams(ctx context.Context, baseURL string, target media, items []candidate) ([]streamItem, error) {
-	var remaining [3][]candidate
-	for _, item := range items {
-		bucket := qualityBucket(item.metadata)
-		remaining[bucket] = append(remaining[bucket], item)
-	}
-	for _, bucket := range remaining {
-		slices.SortStableFunc(bucket, func(a, b candidate) int { return compareCandidate(a, b, target.Kind) })
-	}
+// streams checks the best candidates at or below maxResolution against the
+// TorBox cache and returns every cached hit from the checked batches.
+func (b *torBox) streams(ctx context.Context, baseURL string, target media, maxResolution int, items []candidate) ([]streamItem, error) {
+	remaining := slices.DeleteFunc(slices.Clone(items), func(c candidate) bool { return c.Resolution > maxResolution })
+	slices.SortStableFunc(remaining, func(a, b candidate) int { return compareCandidate(a, b, target.Kind) })
 
-	const batchSize = 40
-	var counts [3]int
 	var streams []streamCandidate
 	var downloaded map[string]bool
-	for range 3 {
-		hdrCount := min(counts[0], 10)
-		fourKCount := hdrCount + min(counts[1], 15-hdrCount)
-		totalCount := fourKCount + min(counts[2], 20-fourKCount)
-		missingHDR, missing4K, missingTotal := 10-hdrCount, 15-fourKCount, 20-totalCount
-		if missingTotal == 0 && (missingHDR == 0 || len(remaining[0]) == 0) &&
-			(missing4K == 0 || len(remaining[0])+len(remaining[1]) == 0) {
-			break
-		}
-		limits := [3]int{missingHDR, max(missingHDR, missing4K), max(missingHDR, missing4K, missingTotal)}
-		batch := make([]candidate, 0, batchSize)
-		hashes := make([]string, 0, batchSize)
-		for bucket, slots := range limits {
-			count := min(len(remaining[bucket]), max(0, slots*2-len(batch)))
-			for _, item := range remaining[bucket][:count] {
-				batch = append(batch, item)
-				hashes = append(hashes, item.Hash)
-			}
-			remaining[bucket] = remaining[bucket][count:]
-		}
-		if len(batch) == 0 {
-			break
+	for round := 0; round < cacheBatchRounds && len(streams) < streamTarget && len(remaining) > 0; round++ {
+		batch := remaining[:min(cacheBatchSize, len(remaining))]
+		remaining = remaining[len(batch):]
+		hashes := make([]string, len(batch))
+		for i, item := range batch {
+			hashes[i] = item.Hash
 		}
 		cached, err := b.cachedFiles(ctx, hashes)
 		if err != nil {
@@ -449,6 +424,15 @@ func (b *torBox) streams(ctx context.Context, baseURL string, target media, item
 		for _, item := range batch {
 			file := selectFile(cached[item.Hash], target.Season, target.Episode)
 			if file == nil || file.Size < minFileSize || file.Size > maxFileSize {
+				continue
+			}
+			meta := parseMetadata(file.Name)
+			item.Color = max(item.Color, meta.Color)
+			item.Source = max(item.Source, meta.Source)
+			item.Codec = max(item.Codec, meta.Codec)
+			item.Resolution = max(item.Resolution, meta.Resolution)
+			// The file name can reveal a resolution the torrent name did not.
+			if item.Resolution > maxResolution {
 				continue
 			}
 			if downloaded == nil {
@@ -461,19 +445,9 @@ func (b *torBox) streams(ctx context.Context, baseURL string, target media, item
 					downloaded[t.Hash] = true
 				}
 			}
-			meta := parseMetadata(file.Name)
-			item.Color = max(item.Color, meta.Color)
-			item.Source = max(item.Source, meta.Source)
-			item.Codec = max(item.Codec, meta.Codec)
-			item.Resolution = max(item.Resolution, meta.Resolution)
-			counts[qualityBucket(item.metadata)]++
 			streams = append(streams, streamCandidate{item, *file, downloaded[item.Hash]})
 		}
 	}
-	// Preserve quality-bucket order for equivalent streams.
-	slices.SortStableFunc(streams, func(a, b streamCandidate) int {
-		return cmp.Compare(qualityBucket(a.metadata), qualityBucket(b.metadata))
-	})
 	slices.SortStableFunc(streams, func(a, b streamCandidate) int {
 		if a.downloaded != b.downloaded {
 			if a.downloaded {

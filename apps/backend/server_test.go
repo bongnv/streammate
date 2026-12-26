@@ -159,6 +159,11 @@ func TestAddonStreamAndDownloadContracts(t *testing.T) {
 		item.Hints.BingeGroup != "silverscreen|"+testHash || item.Hints.Filename != "E02 2160p DV HEVC.mkv" {
 		t.Errorf("stream = %+v", item)
 	}
+	// The cached file is 2160p, so the fhd cap leaves no streams.
+	capped := decode[struct{ Streams []streamItem }](t, request(t, handler, "GET", "/secret/q=fhd/stream/series/tt0001234:1:2.json", "", "", 200))
+	if len(capped.Streams) != 0 {
+		t.Errorf("fhd streams = %+v", capped.Streams)
+	}
 	request(t, handler, "HEAD", wantPath, "", "", 405)
 	redirect := request(t, handler, "GET", wantPath, "", "", 302)
 	if redirect.Header().Get("Location") != "https://media.example/file" ||

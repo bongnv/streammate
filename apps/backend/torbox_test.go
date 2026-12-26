@@ -104,7 +104,7 @@ func TestTorBoxAddsOnceAndDetectsDownloading(t *testing.T) {
 	}
 }
 
-func TestTorBoxChecksQualityBucketsAndKeepsAllHits(t *testing.T) {
+func TestTorBoxChecksBestCandidatesAndKeepsAllHits(t *testing.T) {
 	var batches [][]string
 	client := testUpstream(func(r *http.Request) (int, string) {
 		switch r.URL.Path {
@@ -134,12 +134,85 @@ func TestTorBoxChecksQualityBucketsAndKeepsAllHits(t *testing.T) {
 		}
 		candidates = append(candidates, candidate{torrent: torrent{fmt.Sprintf("%040x", i), "Example", 700000000, 1}, metadata: meta})
 	}
-	streams, err := box.streams(t.Context(), "https://addon.example/secret", media{Kind: movie}, candidates)
+	slices.Reverse(candidates)
+	streams, err := box.streams(t.Context(), "https://addon.example/secret", media{Kind: movie}, 2160, candidates)
 	if err != nil || len(batches) != 1 || len(batches[0]) != 40 || len(streams) != 40 {
 		t.Fatalf("got %d streams in %v, err = %v", len(streams), batches, err)
 	}
-	if streams[0].Name != "[⚡] 4K HDR" || streams[20].Name != "[⚡] 4K" || streams[30].Name != "[⚡] 1080p" {
-		t.Errorf("unexpected stream order: %s, %s, %s", streams[0].Name, streams[20].Name, streams[30].Name)
+	if streams[0].Name != "[⚡] 4K HDR" || streams[25].Name != "[⚡] 4K" || streams[35].Name != "[⚡] 1080p" {
+		t.Errorf("unexpected stream order: %s, %s, %s", streams[0].Name, streams[25].Name, streams[35].Name)
+	}
+}
+
+func TestTorBoxStopsAtStreamTarget(t *testing.T) {
+	var batches []int
+	client := testUpstream(func(r *http.Request) (int, string) {
+		switch r.URL.Path {
+		case "/v1/api/torrents/mylist":
+			return 200, `{"success":true,"data":[]}`
+		case "/v1/api/torrents/checkcached":
+			hashes := r.URL.Query()["hash"]
+			batches = append(batches, len(hashes))
+			// Only the first 12 hashes of the first batch are cached.
+			var items []string
+			for _, hash := range hashes[:min(12, len(hashes))] {
+				if len(batches) == 1 {
+					items = append(items, fmt.Sprintf(`{"hash":%q,"files":[{"id":1,"name":"Example.mkv","size":700000000}]}`, hash))
+				}
+			}
+			return 200, `{"success":true,"data":[` + strings.Join(items, ",") + `]}`
+		default:
+			t.Errorf("unexpected TorBox call %s", r.URL.Path)
+			return 500, "{}"
+		}
+	})
+	box := &torBox{upstream: client, token: "token", lifecycle: t.Context()}
+	items := make([]candidate, 100)
+	for i := range items {
+		items[i] = candidate{torrent: torrent{Hash: fmt.Sprintf("%040x", i+1)}, metadata: metadata{Resolution: 1080}}
+	}
+	streams, err := box.streams(t.Context(), "", media{Kind: movie}, 2160, items)
+	if err != nil || len(streams) != 12 || !slices.Equal(batches, []int{40}) {
+		t.Fatalf("batches = %v, %d streams, err = %v", batches, len(streams), err)
+	}
+}
+
+func TestTorBoxCapsResolution(t *testing.T) {
+	var checked []string
+	client := testUpstream(func(r *http.Request) (int, string) {
+		switch r.URL.Path {
+		case "/v1/api/torrents/mylist":
+			return 200, `{"success":true,"data":[]}`
+		case "/v1/api/torrents/checkcached":
+			checked = r.URL.Query()["hash"]
+			files := map[string]string{
+				fmt.Sprintf("%040x", 2): "Example.1080p.mkv",
+				fmt.Sprintf("%040x", 3): "Example.2160p.mkv",
+				fmt.Sprintf("%040x", 4): "Example.mkv",
+			}
+			var items []string
+			for _, hash := range checked {
+				items = append(items, fmt.Sprintf(`{"hash":%q,"files":[{"id":1,"name":%q,"size":700000000}]}`, hash, files[hash]))
+			}
+			return 200, `{"success":true,"data":[` + strings.Join(items, ",") + `]}`
+		default:
+			t.Errorf("unexpected TorBox call %s", r.URL.Path)
+			return 500, "{}"
+		}
+	})
+	box := &torBox{upstream: client, token: "token", lifecycle: t.Context()}
+	items := []candidate{
+		{torrent: torrent{Hash: fmt.Sprintf("%040x", 1)}, metadata: metadata{Resolution: 2160}},
+		{torrent: torrent{Hash: fmt.Sprintf("%040x", 2)}, metadata: metadata{Resolution: 1080}},
+		{torrent: torrent{Hash: fmt.Sprintf("%040x", 3)}},
+		{torrent: torrent{Hash: fmt.Sprintf("%040x", 4)}},
+	}
+	streams, err := box.streams(t.Context(), "", media{Kind: movie}, 1080, items)
+	if err != nil || len(checked) != 3 || slices.Contains(checked, fmt.Sprintf("%040x", 1)) {
+		t.Fatalf("checked = %v, err = %v", checked, err)
+	}
+	if len(streams) != 2 || streams[0].Name != "[⚡] 1080p" || streams[1].Name != "[⚡]" {
+		t.Errorf("streams = %+v", streams)
 	}
 }
 
@@ -185,7 +258,7 @@ func TestTorBoxCapsCacheProbes(t *testing.T) {
 	for i := range items {
 		items[i] = candidate{torrent: torrent{Hash: fmt.Sprintf("%040x", i+1)}, metadata: metadata{Resolution: 1080}}
 	}
-	streams, err := box.streams(t.Context(), "", media{Kind: movie}, items)
+	streams, err := box.streams(t.Context(), "", media{Kind: movie}, 2160, items)
 	if err != nil || len(streams) != 0 || !slices.Equal(batches, []int{40, 40, 40}) {
 		t.Fatalf("batches = %v, streams = %v, err = %v", batches, streams, err)
 	}

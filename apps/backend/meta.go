@@ -33,7 +33,7 @@ func (s *server) metaRoute(run func(http.ResponseWriter, *http.Request, media) e
 			notFound(w)
 			return nil
 		}
-		return s.addon(func(w http.ResponseWriter, r *http.Request) error {
+		return s.addon(true, func(w http.ResponseWriter, r *http.Request, _ addonConfig) error {
 			return run(w, r, target)
 		})(w, r)
 	}

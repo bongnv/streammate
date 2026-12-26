@@ -5,9 +5,9 @@ A Stremio addon that aggregates torrents from multiple sources and streams them 
 ## Features
 
 - **Streams** — works as a stream provider for any title with an IMDb ID
-- **Optional catalogs** — the `catalog=au` install URL adds Australian home rows, search and title details from TMDB
+- **Optional catalogs** — the `c=au` install option adds Australian home rows, search and title details from TMDB
 - **Multi-source torrent search** — aggregates results from EZTV, TPB, YTS, Torrentio, Zilean, Torznab, and more
-- **Smart filtering** — automatic quality filtering and deduplication
+- **Smart filtering** — automatic quality filtering and deduplication, with an optional Full HD cap
 - **SQLite storage** — simple local storage via `DB_CONN_STRING`
 - **Admin API** — JSON endpoints to inspect and manage indexed torrents
 - **Docker ready** — single container image, no external services required
@@ -75,7 +75,7 @@ docker compose up -d
 | `SECRET_KEYS` | Comma-separated secret keys used in addon URLs and the admin API |
 | `DB_CONN_STRING` | SQLite database path in `sqlite:<path>` form |
 | `TORBOX_API_TOKEN` | TorBox API token for streaming. Get one at [torbox.app](https://torbox.app/) |
-| `TMDB_API_KEY` | TMDB v3 key or v4 token. Supplies the titles and years used for keyword torrent searches, and the catalogs, search and title details of the `catalog=au` install URL. Get one at [themoviedb.org](https://www.themoviedb.org/settings/api) |
+| `TMDB_API_KEY` | TMDB v3 key or v4 token. Supplies the titles and years used for keyword torrent searches, and the catalogs, search and title details of the `c=au` install option. Get one at [themoviedb.org](https://www.themoviedb.org/settings/api) |
 
 ### Optional
 
@@ -104,7 +104,14 @@ The SQLite file is created automatically. The Go backend can open a database fro
 
 For a remote server, replace `localhost:3001` with your server's address.
 
-Install `http://localhost:3001/YOUR_SECRET_KEY/catalog=au/manifest.json` instead to add catalogs, search and title details. Place the addon above Cinemeta so its title details are used. Titles TMDB does not know fall back to the next addon.
+Add install options as one path segment before `manifest.json`, joined with `&`:
+
+| Option | Effect |
+|---|---|
+| `c=au` | Adds catalogs, search and title details. Place the addon above Cinemeta so its title details are used. Titles TMDB does not know fall back to the next addon. |
+| `q=fhd` | Caps streams at 1080p. The default is `q=4k`, which caps streams at 2160p. |
+
+For example, `http://localhost:3001/YOUR_SECRET_KEY/c=au&q=fhd/manifest.json` adds catalogs and caps streams at 1080p. The older `catalog=au` segment is no longer accepted, so reinstall those addons with `c=au`.
 
 ## Test Streams
 

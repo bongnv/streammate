@@ -183,7 +183,7 @@ func TestCatalogManifestAndRoutes(t *testing.T) {
 			Name       string
 			IDPrefixes []string
 		}
-	}](t, request(t, handler, "GET", "/secret/catalog=au/manifest.json", "", "", 200))
+	}](t, request(t, handler, "GET", "/secret/c=au/manifest.json", "", "", 200))
 	if len(full.Catalogs) != 18 || len(full.Resources) != 3 || full.Resources[1].Name != "catalog" ||
 		full.Resources[2].Name != "meta" || !slices.Equal(full.Resources[2].IDPrefixes, []string{"tt"}) {
 		t.Fatalf("catalog manifest has %d catalogs and resources %v", len(full.Catalogs), full.Resources)
@@ -205,21 +205,33 @@ func TestCatalogManifestAndRoutes(t *testing.T) {
 		t.Errorf("series search catalog = %+v", search)
 	}
 	for _, path := range []string{
-		"/secret/catalog=us/manifest.json",
+		"/secret/c=us/manifest.json",
+		"/secret/catalog=au/manifest.json",
+		"/secret/q=8k/manifest.json",
+		"/secret/q=1080p/manifest.json",
+		"/secret/c=au&c=au/manifest.json",
+		"/secret/c=au&x=1/manifest.json",
+		"/secret/q=fhd/catalog/movie/streammate.popular.json",
+		"/secret/q=fhd/meta/movie/tt0113277.json",
 		"/secret/catalog/movie/streammate.popular.json",
-		"/secret/catalog=au/download/" + testHash + "/1:2",
-		"/secret/catalog=au/stream/unsupported/tt1.json",
-		"/secret/catalog=au/catalog/anime/streammate.popular.json",
-		"/secret/catalog=au/catalog/movie/streammate.unknown.json",
-		"/secret/catalog=au/catalog/movie/streammate.popular/genre=Kids.json",
-		"/secret/catalog=au/catalog/movie/streammate.popular/skip=-1.json",
-		"/secret/catalog=au/catalog/movie/streammate.search.json",
-		"/wrong/catalog=au/catalog/movie/streammate.unknown.json",
+		"/secret/c=au/download/" + testHash + "/1:2",
+		"/secret/c=au/stream/unsupported/tt1.json",
+		"/secret/c=au/catalog/anime/streammate.popular.json",
+		"/secret/c=au/catalog/movie/streammate.unknown.json",
+		"/secret/c=au/catalog/movie/streammate.popular/genre=Kids.json",
+		"/secret/c=au/catalog/movie/streammate.popular/skip=-1.json",
+		"/secret/c=au/catalog/movie/streammate.search.json",
+		"/wrong/c=au/catalog/movie/streammate.unknown.json",
 	} {
 		request(t, handler, "GET", path, "", "", 404)
 	}
-	request(t, handler, "GET", "/wrong/catalog=au/manifest.json", "", "", 403)
-	request(t, handler, "GET", "/wrong/catalog=au/catalog/movie/streammate.popular.json", "", "", 403)
+	combined := decode[struct{ Catalogs []any }](t, request(t, handler, "GET", "/secret/q=fhd&c=au/manifest.json", "", "", 200))
+	capped := decode[struct{ Catalogs []any }](t, request(t, handler, "GET", "/secret/q=fhd/manifest.json", "", "", 200))
+	if len(combined.Catalogs) != 18 || len(capped.Catalogs) != 0 {
+		t.Errorf("combined manifest has %d catalogs, capped manifest has %d", len(combined.Catalogs), len(capped.Catalogs))
+	}
+	request(t, handler, "GET", "/wrong/c=au/manifest.json", "", "", 403)
+	request(t, handler, "GET", "/wrong/c=au/catalog/movie/streammate.popular.json", "", "", 403)
 }
 
 func TestCatalogBrowse(t *testing.T) {
@@ -255,7 +267,7 @@ func TestCatalogBrowse(t *testing.T) {
 		"/movie/13": movieDetails("tt0000013", release("2025-03-01", 3), release("2025-05-01", 4)),
 		"/movie/14": func(*http.Request) (int, string) { return 500, "{}" },
 	})
-	path := "/secret/catalog=au/catalog/movie/streammate.popular/genre=Science%20Fiction&skip=20.json"
+	path := "/secret/c=au/catalog/movie/streammate.popular/genre=Science%20Fiction&skip=20.json"
 	popular := request(t, handler, "GET", path, "", "", 200)
 	if got := popular.Header().Get("Cache-Control"); got != "public, max-age=86400, stale-if-error=604800" {
 		t.Errorf("popular cache control = %q", got)
@@ -274,12 +286,12 @@ func TestCatalogBrowse(t *testing.T) {
 	}
 
 	// Streaming rows trust TMDB's release filter, so no date check is applied.
-	streaming := decode[catalogResponse](t, request(t, handler, "GET", "/secret/catalog=au/catalog/series/streammate.netflix.json", "", "", 200))
+	streaming := decode[catalogResponse](t, request(t, handler, "GET", "/secret/c=au/catalog/series/streammate.netflix.json", "", "", 200))
 	if len(streaming.Metas) != 1 || streaming.Metas[0].ID != "tt0000007" {
 		t.Errorf("streaming metas = %+v", streaming.Metas)
 	}
 
-	trending := request(t, handler, "GET", "/secret/catalog=au/catalog/movie/streammate.trending.json", "", "", 200)
+	trending := request(t, handler, "GET", "/secret/c=au/catalog/movie/streammate.trending.json", "", "", 200)
 	if got := trending.Header().Get("Cache-Control"); got != "" {
 		t.Errorf("incomplete trending cache control = %q", got)
 	}
@@ -291,7 +303,7 @@ func TestCatalogBrowse(t *testing.T) {
 		t.Errorf("trending ids = %v, calls = %v", ids, fake.calls)
 	}
 
-	empty := request(t, handler, "GET", "/secret/catalog=au/catalog/movie/streammate.popular/skip=10000.json", "", "", 200)
+	empty := request(t, handler, "GET", "/secret/c=au/catalog/movie/streammate.popular/skip=10000.json", "", "", 200)
 	if strings.TrimSpace(empty.Body.String()) != `{"metas":[]}` || empty.Header().Get("Cache-Control") != "" {
 		t.Errorf("past last page = %s %v", empty.Body, empty.Header())
 	}
@@ -331,7 +343,7 @@ func TestCatalogSearch(t *testing.T) {
 		"/movie/4": movieDetails("tt0000004"),
 		"/tv/9":    seriesDetails("tt0000009", "1999-10-20", "2025-03-02", "Returning Series"),
 	})
-	result := request(t, handler, "GET", "/secret/catalog=au/catalog/movie/streammate.search/search=tom+hanks.json", "", "", 200)
+	result := request(t, handler, "GET", "/secret/c=au/catalog/movie/streammate.search/search=tom+hanks.json", "", "", 200)
 	var ids []string
 	for _, meta := range decode[catalogResponse](t, result).Metas {
 		ids = append(ids, meta.ID)
@@ -342,8 +354,8 @@ func TestCatalogSearch(t *testing.T) {
 	if result.Header().Get("Cache-Control") == "" {
 		t.Error("search response was not cacheable")
 	}
-	request(t, handler, "GET", "/secret/catalog=au/catalog/movie/streammate.search/search=Face%2FOff%20%26%20more.json", "", "", 200)
-	found := decode[catalogResponse](t, request(t, handler, "GET", "/secret/catalog=au/catalog/series/streammate.search/search=TT0000009.json", "", "", 200))
+	request(t, handler, "GET", "/secret/c=au/catalog/movie/streammate.search/search=Face%2FOff%20%26%20more.json", "", "", 200)
+	found := decode[catalogResponse](t, request(t, handler, "GET", "/secret/c=au/catalog/series/streammate.search/search=TT0000009.json", "", "", 200))
 	if len(found.Metas) != 1 || found.Metas[0].ID != "tt0000009" || found.Metas[0].Type != series || found.Metas[0].ReleaseInfo != "1999–" {
 		t.Errorf("IMDb search = %+v", found.Metas)
 	}
@@ -413,7 +425,7 @@ func TestSeriesReleaseInfoRefresh(t *testing.T) {
 	var cacheControl string
 	search := func() string {
 		t.Helper()
-		result := request(t, handler, "GET", "/secret/catalog=au/catalog/series/streammate.search/search=long+show.json", "", "", 200)
+		result := request(t, handler, "GET", "/secret/c=au/catalog/series/streammate.search/search=long+show.json", "", "", 200)
 		cacheControl = result.Header().Get("Cache-Control")
 		metas := decode[catalogResponse](t, result).Metas
 		if len(metas) != 1 || metas[0].ID != "tt0000007" {

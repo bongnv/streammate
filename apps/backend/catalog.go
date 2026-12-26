@@ -13,8 +13,6 @@ import (
 )
 
 const (
-	// catalogConfig is the install URL segment that turns on catalogs and search.
-	catalogConfig   = "catalog=au"
 	catalogRegion   = "AU"
 	searchCatalogID = "streammate.search"
 	searchLimit     = 25
@@ -162,7 +160,7 @@ func (s *server) catalogRoute(run func(http.ResponseWriter, *http.Request, catal
 			notFound(w)
 			return nil
 		}
-		return s.addon(func(w http.ResponseWriter, r *http.Request) error {
+		return s.addon(true, func(w http.ResponseWriter, r *http.Request, _ addonConfig) error {
 			return run(w, r, request)
 		})(w, r)
 	}

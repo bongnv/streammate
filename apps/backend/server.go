@@ -59,13 +59,13 @@ func (s *server) routes() http.Handler {
 	})
 	router.Route("/{key}", func(addon chi.Router) {
 		addon.Use(addonCORS)
-		addon.Get("/manifest.json", send(s.addon(s.manifest)))
-		addon.Get("/stream/{kind}/{file}", send(s.addon(s.stream)))
-		addon.Get("/download/{hash}/{episode}", send(s.addon(s.download)))
-		// The optional config segment, like /{key}/catalog=au/manifest.json, adds catalogs, search and title details.
+		addon.Get("/manifest.json", send(s.addon(false, s.manifest)))
+		addon.Get("/stream/{kind}/{file}", send(s.addon(false, s.stream)))
+		addon.Get("/download/{hash}/{episode}", send(s.addon(false, s.download)))
+		// The optional config segment, like /{key}/c=au&q=fhd/manifest.json, sets the install options.
 		addon.Route("/{config}", func(config chi.Router) {
-			config.Get("/manifest.json", send(s.addon(s.manifest)))
-			config.Get("/stream/{kind}/{file}", send(s.addon(s.stream)))
+			config.Get("/manifest.json", send(s.addon(false, s.manifest)))
+			config.Get("/stream/{kind}/{file}", send(s.addon(false, s.stream)))
 			config.Get("/catalog/{kind}/{file}", send(s.catalogRoute(s.catalog)))
 			config.Get("/catalog/{kind}/{catalog}/{extra}", send(s.catalogRoute(s.catalog)))
 			config.Get("/meta/{kind}/{file}", send(s.metaRoute(s.meta)))
@@ -183,10 +183,13 @@ func (s *server) authenticate(r *http.Request) error {
 	return nil
 }
 
-func (s *server) addon(run handler) handler {
+// addon checks an addon request and passes its install options to run.
+// Catalog and meta resources set needsCatalog, so they need c=au.
+func (s *server) addon(needsCatalog bool, run addonHandler) handler {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		// Reject unregistered resources before authenticating the path.
-		if config := routeParam(r, "config"); config != "" && config != catalogConfig {
+		config, ok := parseAddonConfig(routeParam(r, "config"))
+		if !ok || (needsCatalog && !config.catalog) {
 			notFound(w)
 			return nil
 		}
@@ -206,16 +209,16 @@ func (s *server) addon(run handler) handler {
 		if !s.development && !s.keys[routeParam(r, "key")] {
 			return problem(403, "Invalid secret key")
 		}
-		return run(w, r)
+		return run(w, r, config)
 	}
 }
 
-func (s *server) manifest(w http.ResponseWriter, r *http.Request) error {
+func (s *server) manifest(w http.ResponseWriter, _ *http.Request, config addonConfig) error {
 	kinds := []string{movie, series}
 	prefixes := []string{"tt"}
 	catalogs := []map[string]any{}
 	resources := []map[string]any{{"name": "stream", "types": kinds, "idPrefixes": prefixes}}
-	if routeParam(r, "config") == catalogConfig {
+	if config.catalog {
 		catalogs = manifestCatalogs()
 		resources = append(resources,
 			map[string]any{"name": "catalog", "types": kinds},
@@ -231,7 +234,7 @@ func (s *server) manifest(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-func (s *server) stream(w http.ResponseWriter, r *http.Request) error {
+func (s *server) stream(w http.ResponseWriter, r *http.Request, config addonConfig) error {
 	ctx := r.Context()
 	target, err := parseMedia(routeParam(r, "kind"), strings.TrimSuffix(routeParam(r, "file"), ".json"))
 	if err != nil {
@@ -242,7 +245,7 @@ func (s *server) stream(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	baseURL := s.baseURL + "/" + url.PathEscape(routeParam(r, "key"))
-	streams, err := s.torbox.streams(ctx, baseURL, target, filterCandidates(candidates, target))
+	streams, err := s.torbox.streams(ctx, baseURL, target, config.maxResolution, filterCandidates(candidates, target))
 	if err != nil {
 		return err
 	}
@@ -257,7 +260,7 @@ func (s *server) stream(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-func (s *server) download(w http.ResponseWriter, r *http.Request) error {
+func (s *server) download(w http.ResponseWriter, r *http.Request, _ addonConfig) error {
 	if r.Method == http.MethodHead {
 		return problem(405, "Not Allowed")
 	}

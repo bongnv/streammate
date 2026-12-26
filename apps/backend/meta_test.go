@@ -68,7 +68,7 @@ func TestMetaMovie(t *testing.T) {
 			return 200, movieDetailsBody
 		},
 	})
-	rec := request(t, handler, "GET", "/secret/catalog=au/meta/movie/tt0113277.json", "", "", 200)
+	rec := request(t, handler, "GET", "/secret/c=au/meta/movie/tt0113277.json", "", "", 200)
 	if got := rec.Header().Get("Cache-Control"); got != "public, max-age=86400, stale-if-error=604800" {
 		t.Errorf("Cache-Control = %q", got)
 	}
@@ -98,7 +98,7 @@ func TestMetaMovie(t *testing.T) {
 	if got, _ := json.Marshal(meta); string(got) != string(must(json.Marshal(want))) {
 		t.Errorf("movie meta =\n%s\nwant\n%s", got, must(json.Marshal(want)))
 	}
-	raw := decode[map[string]map[string]any](t, request(t, handler, "GET", "/secret/catalog=au/meta/movie/tt0113277.json", "", "", 200))
+	raw := decode[map[string]map[string]any](t, request(t, handler, "GET", "/secret/c=au/meta/movie/tt0113277.json", "", "", 200))
 	if hints := raw["meta"]["behaviorHints"].(map[string]any); hints["hasScheduledVideos"] != false {
 		t.Errorf("movie behaviorHints = %v", hints)
 	}
@@ -173,7 +173,7 @@ func TestMetaSeries(t *testing.T) {
 			return 200, string(must(json.Marshal(fake)))
 		},
 	})
-	meta := decode[struct{ Meta metaDetail }](t, request(t, handler, "GET", "/secret/catalog=au/meta/series/tt0903747.json", "", "", 200)).Meta
+	meta := decode[struct{ Meta metaDetail }](t, request(t, handler, "GET", "/secret/c=au/meta/series/tt0903747.json", "", "", 200)).Meta
 	if fake.count("/tv/20") != 3 || len(batches) != 2 || len(batches[0])+len(batches[1]) != 22 {
 		t.Fatalf("series requests = %d, season batches = %v", fake.count("/tv/20"), batches)
 	}
@@ -215,7 +215,7 @@ func TestMetaSeries(t *testing.T) {
 	if last[0].ID != "tt0903747:20:1" || !last[0].Available || last[1].Available || last[2].Available || last[2].Released != "" {
 		t.Errorf("season 20 videos = %+v", last)
 	}
-	raw := decode[map[string]map[string]any](t, request(t, handler, "GET", "/secret/catalog=au/meta/series/tt0903747.json", "", "", 200))
+	raw := decode[map[string]map[string]any](t, request(t, handler, "GET", "/secret/c=au/meta/series/tt0903747.json", "", "", 200))
 	if video := raw["meta"]["videos"].([]any)[42].(map[string]any); video["available"] != false {
 		t.Errorf("unscheduled video JSON = %v", video)
 	}
@@ -229,21 +229,21 @@ func TestMetaRoutes(t *testing.T) {
 		"/movie/3":        func(*http.Request) (int, string) { return 500, "{}" },
 	})
 	// A movie ID asked for as a series has no TMDB match, so the client tries the next addon.
-	request(t, handler, "GET", "/secret/catalog=au/meta/series/tt0000001.json", "", "", 404)
-	request(t, handler, "GET", "/secret/catalog=au/meta/movie/tt0000002.json", "", "", 500)
-	request(t, handler, "GET", "/secret/catalog=au/meta/movie/tt0000003.json", "", "", 500)
+	request(t, handler, "GET", "/secret/c=au/meta/series/tt0000001.json", "", "", 404)
+	request(t, handler, "GET", "/secret/c=au/meta/movie/tt0000002.json", "", "", 500)
+	request(t, handler, "GET", "/secret/c=au/meta/movie/tt0000003.json", "", "", 500)
 	for _, path := range []string{
 		"/secret/meta/movie/tt0000001.json",
 		"/secret/catalog=us/meta/movie/tt0000001.json",
-		"/secret/catalog=au/meta/anime/tt0000001.json",
-		"/secret/catalog=au/meta/movie/tt0000001",
-		"/secret/catalog=au/meta/movie/tmdb:1.json",
-		"/secret/catalog=au/meta/movie/tt0000001:1:2.json",
-		"/wrong/catalog=au/meta/movie/tmdb:1.json",
+		"/secret/c=au/meta/anime/tt0000001.json",
+		"/secret/c=au/meta/movie/tt0000001",
+		"/secret/c=au/meta/movie/tmdb:1.json",
+		"/secret/c=au/meta/movie/tt0000001:1:2.json",
+		"/wrong/c=au/meta/movie/tmdb:1.json",
 	} {
 		request(t, handler, "GET", path, "", "", 404)
 	}
-	request(t, handler, "GET", "/wrong/catalog=au/meta/movie/tt0000001.json", "", "", 403)
+	request(t, handler, "GET", "/wrong/c=au/meta/movie/tt0000001.json", "", "", 403)
 	if fake.count("/find/tt0000001") != 1 {
 		t.Errorf("find calls = %d", fake.count("/find/tt0000001"))
 	}
