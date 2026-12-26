@@ -431,6 +431,15 @@ func (b *torBox) streams(ctx context.Context, baseURL string, target media, maxR
 			item.Source = max(item.Source, meta.Source)
 			item.Codec = max(item.Codec, meta.Codec)
 			item.Resolution = max(item.Resolution, meta.Resolution)
+			// Audio and group are not ranked, so the played file's values win
+			// and the torrent name's are the fallback. Atmos from either name
+			// counts unless the file names a different codec.
+			if meta.Audio != audioUnknown && meta.Audio != item.Audio {
+				item.Audio, item.Atmos = meta.Audio, meta.Atmos
+			} else {
+				item.Atmos = item.Atmos || meta.Atmos
+			}
+			item.Group = cmp.Or(meta.Group, item.Group)
 			// The file name can reveal a resolution the torrent name did not.
 			if item.Resolution > maxResolution {
 				continue
@@ -457,6 +466,12 @@ func (b *torBox) streams(ctx context.Context, baseURL string, target media, maxR
 		}
 		if quality := compareQuality(a.metadata, b.metadata, target.Kind); quality != 0 {
 			return quality
+		}
+		if namedA, namedB := a.Group != "", b.Group != ""; namedA != namedB {
+			if namedA {
+				return -1
+			}
+			return 1
 		}
 		return cmp.Compare(b.file.Size, a.file.Size)
 	})
@@ -495,14 +510,8 @@ func toStreamItem(baseURL string, target media, item streamCandidate) streamItem
 	if raw := []rune(title); len(raw) > 150 {
 		title = string(raw[:50]) + "..." + string(raw[len(raw)-97:])
 	}
-	title += "\n" + formatSize(item.file.Size)
-	if source := map[int]string{sourceHDTV: "HDTV", sourceDVD: "DVD", sourceWeb: "Web", sourceBluray: "Blu-ray"}[item.Source]; source != "" {
-		title += " | " + source
-	}
-	if item.Codec == 2 {
-		title += " | x264"
-	} else if item.Codec == 3 {
-		title += " | x265"
+	if details := streamDetails(item.metadata); details != "" {
+		title += "\n" + details
 	}
 	return streamItem{
 		URL:  fmt.Sprintf("%s/download/%s/%d:%d", baseURL, item.Hash, target.Season, target.Episode),
@@ -511,13 +520,41 @@ func toStreamItem(baseURL string, target media, item streamCandidate) streamItem
 	}
 }
 
-func formatSize(size float64) string {
-	switch {
-	case size < 1<<20:
-		return fmt.Sprintf("%.2fKB", size/(1<<10))
-	case size < 1<<30:
-		return fmt.Sprintf("%.2fMB", size/(1<<20))
-	default:
-		return fmt.Sprintf("%.2fGB", size/(1<<30))
+// streamDetails lists a stream's source, codec, audio and release group.
+func streamDetails(m metadata) string {
+	var details []string
+	if source := map[int]string{sourceHDTV: "HDTV", sourceDVD: "DVD", sourceWeb: "Web", sourceBluray: "Blu-ray"}[m.Source]; source != "" {
+		details = append(details, source)
 	}
+	if codec := map[int]string{2: "x264", 3: "x265"}[m.Codec]; codec != "" {
+		details = append(details, codec)
+	}
+	if audio := audioLabel(m.Audio, m.Atmos); audio != "" {
+		details = append(details, audio)
+	}
+	if m.Group != "" {
+		details = append(details, shortGroup(m.Group))
+	}
+	return strings.Join(details, " | ")
+}
+
+// shortGroup keeps the first 10 characters of a long group name and adds
+// "...". Names of up to 13 characters stay whole, since cutting them would
+// not make them shorter.
+func shortGroup(group string) string {
+	if raw := []rune(group); len(raw) > 13 {
+		return string(raw[:10]) + "..."
+	}
+	return group
+}
+
+func audioLabel(audio int, atmos bool) string {
+	label := map[int]string{
+		audioAAC: "AAC", audioOpus: "Opus", audioDD: "DD", audioDDPlus: "DD+", audioDTS: "DTS",
+		audioFLAC: "FLAC", audioDTSHD: "DTS-HD", audioTrueHD: "TrueHD", audioDTSX: "DTS-X",
+	}[audio]
+	if atmos {
+		label = strings.TrimSpace(label + " Atmos")
+	}
+	return label
 }

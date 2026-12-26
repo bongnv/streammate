@@ -216,6 +216,69 @@ func TestTorBoxCapsResolution(t *testing.T) {
 	}
 }
 
+func TestTorBoxPrefersReleaseGroupsAndDescribesStreams(t *testing.T) {
+	hash := func(i int) string { return fmt.Sprintf("%040x", i) }
+	files := map[string]string{
+		hash(1): `{"id":1,"name":"Example.2020.1080p.BluRay.x264.mkv","size":900000000}`,
+		hash(2): `{"id":1,"name":"Example.2020.1080p.BluRay.x264.TrueHD.Atmos-SPARKS.mkv","size":700000000}`,
+		hash(3): `{"id":1,"name":"01.mkv","size":800000000}`,
+		hash(4): `{"id":1,"name":"Example.2020.720p.WEB.x264.AAC-ReallyLongGroupName.mkv","size":600000000}`,
+		hash(5): `{"id":1,"name":"Example.2020.480p.Atmos.mkv","size":600000000}`,
+		hash(6): `{"id":1,"name":"Example.2020.480p.AC3.mkv","size":500000000}`,
+	}
+	client := testUpstream(func(r *http.Request) (int, string) {
+		switch r.URL.Path {
+		case "/v1/api/torrents/mylist":
+			return 200, `{"success":true,"data":[]}`
+		case "/v1/api/torrents/checkcached":
+			var items []string
+			for _, h := range r.URL.Query()["hash"] {
+				items = append(items, fmt.Sprintf(`{"hash":%q,"files":[%s]}`, h, files[h]))
+			}
+			return 200, `{"success":true,"data":[` + strings.Join(items, ",") + `]}`
+		default:
+			t.Errorf("unexpected TorBox call %s", r.URL.Path)
+			return 500, "{}"
+		}
+	})
+	box := &torBox{upstream: client, token: "token", lifecycle: t.Context()}
+	var items []candidate
+	for i, name := range []string{
+		"Example 2020 1080p BluRay x264",
+		"Example 2020 1080p BluRay x264",
+		"Example.2020.1080p.BluRay.x264.DTS-NTb",
+		"Example 2020 720p WEB x264",
+		"Example 2020 480p TrueHD",
+		"Example 2020 480p TrueHD Atmos",
+	} {
+		items = append(items, candidate{torrent: torrent{hash(i + 1), name, 1 << 30, 5}, metadata: parseMetadata(name)})
+	}
+	streams, err := box.streams(t.Context(), "", media{Kind: movie}, 2160, items)
+	if err != nil || len(streams) != 6 {
+		t.Fatalf("streams = %+v, %v", streams, err)
+	}
+	var details []string
+	for _, stream := range streams {
+		_, line, _ := strings.Cut(stream.Title, "\n")
+		details = append(details, line)
+	}
+	// Named releases beat the larger unnamed one at the same quality and are
+	// ordered by size among themselves. The torrent name supplies the group
+	// and audio when the file name has none. A file that names a different
+	// codec replaces the torrent's audio, Atmos included.
+	want := []string{
+		"Blu-ray | x264 | DTS | NTb",
+		"Blu-ray | x264 | TrueHD Atmos | SPARKS",
+		"Blu-ray | x264",
+		"Web | x264 | AAC | ReallyLong...",
+		"TrueHD Atmos",
+		"DD",
+	}
+	if !slices.Equal(details, want) {
+		t.Fatalf("details = %q, want %q", details, want)
+	}
+}
+
 func TestSelectFile(t *testing.T) {
 	for _, test := range []struct {
 		name            string

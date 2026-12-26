@@ -44,7 +44,7 @@ func TestParseReleaseMetadata(t *testing.T) {
 	}{
 		{
 			"Furiosa.A.Mad.Max.Saga.2024.MULTi.VF2.HDR.2160p.WEB.H265-FW",
-			metadata{Title: "Furiosa.A.Mad.Max.Saga", YearFrom: 2024, YearTo: 2024, Source: sourceWeb, Resolution: 2160, Codec: 3, Color: 1, IsRemux: true},
+			metadata{Title: "Furiosa.A.Mad.Max.Saga", YearFrom: 2024, YearTo: 2024, Source: sourceWeb, Resolution: 2160, Codec: 3, Color: 1, IsRemux: true, Group: "FW"},
 		},
 		{
 			"Marry You (Korean : 결혼해YOU) - 2024 S01-E07,08",
@@ -53,6 +53,30 @@ func TestParseReleaseMetadata(t *testing.T) {
 		{
 			"Show 2004–2012 S04-S08 1080р Blu-ray Remux x264",
 			metadata{Title: "Show", YearFrom: 2004, YearTo: 2012, SeasonFrom: 4, SeasonTo: 8, Source: sourceBluray, Resolution: 1080, Codec: 2, IsRemux: true},
+		},
+		{
+			"House of the Dragon S03E01 REPACK 1080p AMZN WEB-DL DDP5 1 Atmos H 264-FLUX",
+			metadata{Title: "House of the Dragon", SeasonFrom: 3, SeasonTo: 3, EpisodeFrom: 1, EpisodeTo: 1, Source: sourceWeb, Resolution: 1080, Codec: 2, IsRemux: true,
+				Audio: audioDDPlus, Atmos: true, Group: "FLUX"},
+		},
+		{
+			"House of the Dragon S03E01 REPACK 2160p HMAX WEB-DL DDP5 1 Atmos DV HDR H 265-FLUX [ UIndex org ]",
+			metadata{Title: "House of the Dragon", SeasonFrom: 3, SeasonTo: 3, EpisodeFrom: 1, EpisodeTo: 1, Source: sourceWeb, Resolution: 2160, Codec: 3, Color: 2, IsRemux: true,
+				Audio: audioDDPlus, Atmos: true, Group: "FLUX"},
+		},
+		{
+			"www.UIndex.org - House of the Dragon S03E02 Queens Landing REPACK 2160p HMAX WEB-DL DDP5 1 Atmos DV HDR H 265-FLUX",
+			metadata{Title: "House of the Dragon", SeasonFrom: 3, SeasonTo: 3, EpisodeFrom: 2, EpisodeTo: 2, Source: sourceWeb, Resolution: 2160, Codec: 3, Color: 2, IsRemux: true,
+				Audio: audioDDPlus, Atmos: true, Group: "FLUX"},
+		},
+		{
+			"House.of.the.Dragon.S03E04.MULTi.720p.AMZN.WEB-DL.H.264.DDP5.1.Atmos-K83.mkv",
+			metadata{Title: "House.of.the.Dragon", SeasonFrom: 3, SeasonTo: 3, EpisodeFrom: 4, EpisodeTo: 4, Source: sourceWeb, Resolution: 720, Codec: 2, IsRemux: true,
+				Audio: audioDDPlus, Atmos: true, Group: "K83"},
+		},
+		{
+			"House.of.the.Dragon.S03E01.1080p.HEVC.x265-MeGusta[EZTVx.to].mkv",
+			metadata{Title: "House.of.the.Dragon", SeasonFrom: 3, SeasonTo: 3, EpisodeFrom: 1, EpisodeTo: 1, Resolution: 1080, Codec: 3, Group: "MeGusta"},
 		},
 		{
 			"Agatha All Along S01 2160p DSNP WEB-DL DV HDR H 265",
@@ -64,6 +88,89 @@ func TestParseReleaseMetadata(t *testing.T) {
 				t.Fatalf("metadata = %+v, want %+v", got, test.want)
 			}
 		})
+	}
+}
+
+func TestParseReleaseGroup(t *testing.T) {
+	for _, test := range []struct{ name, want string }{
+		{"Movie.2020.1080p.BluRay.x264-SPARKS", "SPARKS"},
+		{"Movie.2020.1080p.BluRay.x264-SPARKS.mkv", "SPARKS"},
+		{"Folder/Movie.2020.2160p.WEB-DL.DDP5.1.Atmos.H.265-FLUX.mkv", "FLUX"},
+		{"Show.S01E01.720p.HDTV.x264-ETHEL[eztv].mkv", "ETHEL"},
+		{"Movie.2021.1080p.WEBRip.x264.AAC5.1-[YTS.MX].mp4", "YTS.MX"},
+		{"Example.2021.1080p.WEBRip.x264.2.0-YTS", "YTS"},
+		{"Spider-Man: No Way Home.2021.1080p.WEBRip.x264.5.1-YTS", "YTS"},
+		{"Movie.2020.x265-HEVC-PSA", "PSA"},
+		{"Movie (2021) [1080p] [WEBRip] [5.1] [YTS.MX]", ""},
+		{"Movie.2020.1080p.WEB-DL", ""},
+		{"Movie.2020.1080p.Blu-ray", ""},
+		{"Movie.2020.1080p.WEB-Rip", ""},
+		{"Movie.2020.1080p.BluRay.DTS-HD", ""},
+		{"Movie.2020.1080p.BluRay.DTS-X", ""},
+		{"Movie.2020.1080p.DL-Mux", ""},
+		{"Movie.2020.BluRay-1080p", ""},
+		{"Movie.2020.1080p-x265", ""},
+		{"Movie.2020.1080p.Part-2", ""},
+		{"Show.2020.S01.E01-02", ""},
+		{"Ant-Man.mkv", ""},
+		{"Movie 2020 1080p", ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := parseMetadata(test.name).Group; got != test.want {
+				t.Fatalf("group = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+func TestParseAudio(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		audio int
+		atmos bool
+	}{
+		{"Movie.2020.1080p.WEBRip.x264.AAC5.1-[YTS.MX]", audioAAC, false},
+		{"Movie.2020.1080p.WEB.Opus.x265", audioOpus, false},
+		{"Movie.2020.1080p.BluRay.AC3.x264", audioDD, false},
+		{"Movie.2020.1080p.WEB-DL.DD5.1.H.264", audioDD, false},
+		{"Movie.2020.2160p.WEB-DL.DDP5.1.Atmos.H.265", audioDDPlus, true},
+		{"Movie.2020.2160p.WEB-DL.DD+ 5.1", audioDDPlus, false},
+		{"Movie.2020.2160p.WEB-DL.DDPA5.1.H.265", audioDDPlus, true},
+		{"Movie.2020.1080p.BluRay.DTS.x264", audioDTS, false},
+		{"Movie.2020.1080p.BluRay.FLAC.2.0.x264", audioFLAC, false},
+		{"Movie.2020.1080p.BluRay.DTS-HD.MA.5.1.x264", audioDTSHD, false},
+		{"Movie.2020.2160p.BluRay.TrueHD.7.1.Atmos.x265", audioTrueHD, true},
+		{"Movie.2020.2160p.BluRay.DTS-X.7.1.x265", audioDTSX, false},
+		{"Movie.2020.2160p.BluRay.DTS.x265", audioDTS, false},
+		{"Movie.2020.1080p.BluRay.x264", audioUnknown, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := parseMetadata(test.name); got.Audio != test.audio || got.Atmos != test.atmos {
+				t.Fatalf("audio = %d, atmos = %v, want %d, %v", got.Audio, got.Atmos, test.audio, test.atmos)
+			}
+		})
+	}
+}
+
+func TestParseTitleWithoutSitePrefix(t *testing.T) {
+	for _, test := range []struct{ name, want string }{
+		{"www.UIndex.org - House of the Dragon S03E02 2160p", "House of the Dragon"},
+		{"[ www.Torrenting.com ] - Movie Name 2020 1080p", "Movie Name"},
+		{"[www.Site.com] - Movie Name 2020 1080p", "Movie Name"},
+		{"Movie - Part One 2020 1080p", "Movie - Part One"},
+		{"www.Site.com Movie 2020 1080p", "www.Site.com Movie"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := parseMetadata(test.name).Title; got != test.want {
+				t.Fatalf("title = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+func TestAudioDoesNotEndTitle(t *testing.T) {
+	if got := parseMetadata("Magnum Opus 2020 1080p").Title; got != "Magnum Opus" {
+		t.Fatalf("title = %q", got)
 	}
 }
 

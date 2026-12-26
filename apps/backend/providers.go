@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -59,7 +60,14 @@ func (a ytsAdapter) byIMDb(ctx context.Context, target media, _ searchScope) ([]
 	movie := rows.Data.Movie
 	out := make([]torrent, 0, len(movie.Torrents))
 	for _, row := range movie.Torrents {
-		name := fmt.Sprintf("%s (%d) [%s] [%s] [%s] [%s] [YTS.MX]", movie.Title, movie.Year, row.Quality, row.Type, row.Codec, row.Audio)
+		// Scene style, so the parser reads YTS as the release group.
+		year := ""
+		if movie.Year > 0 {
+			year = strconv.Itoa(movie.Year)
+		}
+		parts := []string{movie.Title, year, row.Quality,
+			map[string]string{"web": "WEBRip", "bluray": "BluRay"}[strings.ToLower(row.Type)], row.Codec, row.Audio}
+		name := strings.Join(slices.DeleteFunc(parts, func(part string) bool { return part == "" }), ".") + "-YTS"
 		out = append(out, torrent{row.Hash, name, row.Size, row.Seeds})
 	}
 	return out, err

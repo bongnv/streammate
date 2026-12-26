@@ -182,24 +182,40 @@ func TestZileanAcceptsNumericAndQuotedSizes(t *testing.T) {
 	}
 }
 
-func TestYTSIgnoresRepackFlag(t *testing.T) {
+func TestYTSBuildsSceneNames(t *testing.T) {
 	client := testUpstream(func(r *http.Request) (int, string) {
 		if got := r.URL.Query().Get("imdb_id"); got != "tt10838180" {
 			t.Errorf("YTS query IMDb ID = %q", got)
 		}
 		return 200, `{"data":{"movie":{"title":"Example","year":2021,"torrents":[
 			{"hash":"empty","quality":"720p","type":"web","video_codec":"x264","audio_channels":"2.0","is_repack":"","size_bytes":700000000,"seeds":14},
-			{"hash":"flagged","quality":"1080p","type":"web","video_codec":"x264","audio_channels":"2.0","is_repack":1,"size_bytes":800000000,"seeds":12}
+			{"hash":"flagged","quality":"1080p","type":"web","video_codec":"x264","audio_channels":"2.0","is_repack":1,"size_bytes":800000000,"seeds":12},
+			{"hash":"bluray","quality":"2160p","type":"bluray","video_codec":"x265","audio_channels":"5.1","size_bytes":900000000,"seeds":10},
+			{"hash":"other","quality":"3D","type":"other","video_codec":"x264","audio_channels":"","size_bytes":600000000,"seeds":3}
 		]}}}`
 	})
 	adapter := ytsAdapter{endpoint: "https://yts.lt/api/v2/movie_details.json", fetch: client.fetch}
 	rows, err := adapter.byIMDb(t.Context(), media{Kind: movie, ImdbCode: "tt10838180"}, movieSearch)
 	want := []torrent{
-		{"empty", "Example (2021) [720p] [web] [x264] [2.0] [YTS.MX]", 700000000, 14},
-		{"flagged", "Example (2021) [1080p] [web] [x264] [2.0] [YTS.MX]", 800000000, 12},
+		{"empty", "Example.2021.720p.WEBRip.x264.2.0-YTS", 700000000, 14},
+		{"flagged", "Example.2021.1080p.WEBRip.x264.2.0-YTS", 800000000, 12},
+		{"bluray", "Example.2021.2160p.BluRay.x265.5.1-YTS", 900000000, 10},
+		{"other", "Example.2021.3D.x264-YTS", 600000000, 3},
 	}
 	if err != nil || !slices.Equal(rows, want) {
 		t.Fatalf("YTS results = %+v, %v, want %+v", rows, err, want)
+	}
+}
+
+func TestYTSDropsMissingYear(t *testing.T) {
+	client := testUpstream(func(*http.Request) (int, string) {
+		return 200, `{"data":{"movie":{"title":"Example","torrents":[
+			{"hash":"a","quality":"1080p","type":"web","video_codec":"x264","audio_channels":"2.0","size_bytes":700000000,"seeds":14}]}}}`
+	})
+	adapter := ytsAdapter{endpoint: "https://yts.lt/api/v2/movie_details.json", fetch: client.fetch}
+	rows, err := adapter.byIMDb(t.Context(), media{Kind: movie, ImdbCode: "tt10838180"}, movieSearch)
+	if err != nil || len(rows) != 1 || rows[0].Name != "Example.1080p.WEBRip.x264.2.0-YTS" {
+		t.Fatalf("YTS results = %+v, %v", rows, err)
 	}
 }
 

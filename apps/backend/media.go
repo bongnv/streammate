@@ -45,7 +45,10 @@ type metadata struct {
 	SeasonFrom, SeasonTo             int
 	EpisodeFrom, EpisodeTo           int
 	Source, Resolution, Codec, Color int
-	Is3D, IsRemux                    bool
+	Audio                            int
+	Is3D, IsRemux, Atmos             bool
+	// Group is the release group, such as FLUX in "...x264-FLUX".
+	Group string
 }
 
 const (
@@ -57,6 +60,21 @@ const (
 	sourceDVD
 	sourceWeb
 	sourceBluray
+)
+
+// Audio codecs, in the order their rules apply. When a name lists several,
+// the last matching rule wins. The order is not a quality ranking.
+const (
+	audioUnknown = iota
+	audioAAC
+	audioOpus
+	audioDD
+	audioDDPlus
+	audioDTS
+	audioFLAC
+	audioDTSHD
+	audioTrueHD
+	audioDTSX
 )
 
 var (
@@ -133,28 +151,98 @@ var metadataRules = []metadataRule{
 	rule(`(?i)\bE(\d{2})[-,]E?(\d{2})\b`, func(m *metadata, a []string) { m.EpisodeFrom, m.EpisodeTo = integer(a[1]), integer(a[2]) }),
 }
 
-var titleBrackets = regexp.MustCompile(`[[(].*[\])]`)
+// channels matches an optional channel count after an audio codec, written
+// as "5.1", "5 1" or "51" depending on how the name was cleaned.
+const channels = `(?:\d[\s.]?\d)?`
+
+// audioRules run after metadataRules and do not end the title, so a title
+// word such as "Opus" stays in the title.
+var audioRules = []metadataRule{
+	rule(`(?i)\bAAC`+channels+`\b`, func(m *metadata, _ []string) { m.Audio = audioAAC }),
+	rule(`(?i)\bOpus`+channels+`\b`, func(m *metadata, _ []string) { m.Audio = audioOpus }),
+	rule(`(?i)\b(?:DD|AC-?3)`+channels+`\b`, func(m *metadata, _ []string) { m.Audio = audioDD }),
+	rule(`(?i)\b(?:DDPA?`+channels+`\b|DD\+|E-?AC-?3\b)`, func(m *metadata, _ []string) { m.Audio = audioDDPlus }),
+	rule(`(?i)\bDTS`+channels+`\b`, func(m *metadata, _ []string) { m.Audio = audioDTS }),
+	rule(`(?i)\bFLAC`+channels+`\b`, func(m *metadata, _ []string) { m.Audio = audioFLAC }),
+	rule(`(?i)\bDTS[\s.-]?HD(?:[\s.-]?MA)?\b`, func(m *metadata, _ []string) { m.Audio = audioDTSHD }),
+	rule(`(?i)\bTrue-?HD`+channels+`\b`, func(m *metadata, _ []string) { m.Audio = audioTrueHD }),
+	rule(`(?i)\bDTS[\s.:-]?X\b`, func(m *metadata, _ []string) { m.Audio = audioDTSX }),
+	rule(`(?i)\bAtmos\b|\bDDPA`+channels+`\b`, func(m *metadata, _ []string) { m.Atmos = true }),
+}
+
+var (
+	// sitePrefix matches a site name before the title, as in
+	// "www.UIndex.org - Title" or "[ www.Site.com ] - Title".
+	sitePrefix    = regexp.MustCompile(`(?i)^\s*(?:www\.\S+|\[\s*www\.[^\]]+\])\s+-\s+`)
+	titleBrackets = regexp.MustCompile(`[[(].*[\])]`)
+	videoFile     = regexp.MustCompile(`(?i)\.(?:mkv|mk3d|mp4|m4v|mov|avi)$`)
+	siteTag       = regexp.MustCompile(`\s*\[[^\[\]]*\]$`)
+	bracketGroup  = regexp.MustCompile(`([A-Za-z0-9+]*)-\[([^\[\]]+)\]$`)
+	dashGroup     = regexp.MustCompile(`([A-Za-z0-9+]*)-([A-Za-z0-9]+)$`)
+)
 
 func parseMetadata(name string) metadata {
 	name = strings.NewReplacer("р", "p", "–", "-").Replace(name)
+	name = sitePrefix.ReplaceAllString(name, "")
 	m := metadata{}
 	offset := len(name)
 	for _, r := range metadataRules {
-		match := r.pattern.FindStringSubmatchIndex(name)
-		if match == nil {
-			continue
+		if start, ok := r.applyTo(&m, name); ok {
+			offset = min(offset, start)
 		}
-		offset = min(offset, match[0])
-		values := make([]string, len(match)/2)
-		for i := range values {
-			if match[2*i] >= 0 {
-				values[i] = name[match[2*i]:match[2*i+1]]
-			}
-		}
-		r.apply(&m, values)
+	}
+	for _, r := range audioRules {
+		r.applyTo(&m, name)
 	}
 	m.Title = strings.Trim(strings.TrimSpace(titleBrackets.ReplaceAllString(name[:offset], "")), "-. ")
+	m.Group = releaseGroup(name, offset)
 	return m
+}
+
+// applyTo applies the rule's first match in name and reports where it starts.
+func (r metadataRule) applyTo(m *metadata, name string) (int, bool) {
+	match := r.pattern.FindStringSubmatchIndex(name)
+	if match == nil {
+		return 0, false
+	}
+	values := make([]string, len(match)/2)
+	for i := range values {
+		if match[2*i] >= 0 {
+			values[i] = name[match[2*i]:match[2*i+1]]
+		}
+	}
+	r.apply(m, values)
+	return match[0], true
+}
+
+// releaseGroup returns the group a name ends with, as in "...x264-FLUX" or
+// "...AAC5.1-[YTS.MX]". A trailing site tag such as "[eztv]" is ignored. The
+// group must come after the release details that start at offset, so a title
+// like "Ant-Man" is not a group. Format words such as "WEB-DL" or "DTS-HD"
+// that a metadata rule matches are not groups either.
+func releaseGroup(name string, offset int) string {
+	name = strings.TrimSpace(videoFile.ReplaceAllString(name, ""))
+	match := bracketGroup.FindStringSubmatchIndex(name)
+	if match == nil {
+		name = strings.TrimSpace(siteTag.ReplaceAllString(name, ""))
+		match = dashGroup.FindStringSubmatchIndex(name)
+	}
+	if match == nil || match[3] < offset {
+		return ""
+	}
+	previous, group := name[match[2]:match[3]], name[match[4]:match[5]]
+	if digits.MatchString(group) || strings.EqualFold(group, "mux") {
+		return ""
+	}
+	pair := previous + "-" + group
+	for _, r := range slices.Concat(metadataRules, audioRules) {
+		for _, found := range r.pattern.FindAllStringIndex(pair, -1) {
+			if found[1] > len(previous)+1 {
+				return ""
+			}
+		}
+	}
+	return group
 }
 
 func integer(value string) int {

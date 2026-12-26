@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.1.0
+
+### Added
+
+- Stream titles show the audio format, such as `TrueHD Atmos`, `DTS-X` or `DD+`, and the release group. Group names longer than 13 characters are cut to 10 characters and `...`.
+
+### Changed
+
+- Among cached streams of the same quality, releases with a group name, such as `-FLUX` or `-[YTS.MX]`, now come before larger files without one.
+- YTS releases found from now on are named in scene style, such as `Title.2021.1080p.WEBRip.x264.5.1-YTS`, so YTS counts as the release group. Releases stored earlier keep their names.
+- Stream titles no longer show the file size.
+
+### Fixed
+
+- Releases whose names start with a site prefix, such as `www.UIndex.org - Title ...`, are no longer dropped from title searches.
+
 ## 1.0.1
 
 ### Changed
