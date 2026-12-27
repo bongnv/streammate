@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0
+
+### Added
+
+- Movie and series details now include an explicit IMDb ID and the original language when known. Players can use the language to select the original audio track.
+- Series details now include individual season posters, including specials, when available.
+
 ## 1.2.1
 
 ### Changed

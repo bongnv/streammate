@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -23,7 +24,7 @@ func findReply(movies, series string) func(*http.Request) (int, string) {
 
 const movieDetailsBody = `{
 	"id": 10, "imdb_id": "tt0113277", "title": "Heat", "overview": "A heist.", "poster_path": "/p.jpg", "backdrop_path": "/b.jpg",
-	"release_date": "1995-12-15", "status": "Released", "runtime": 170, "vote_average": 7.94, "vote_count": 7000,
+	"original_language": "en", "release_date": "1995-12-15", "status": "Released", "runtime": 170, "vote_average": 7.94, "vote_count": 7000,
 	"genres": [{"name": "Crime"}, {"name": "Drama"}],
 	"production_countries": [{"name": "United States of America"}, {"name": "Canada"}],
 	"credits": {
@@ -75,7 +76,7 @@ func TestMetaMovie(t *testing.T) {
 	}
 	meta := decode[struct{ Meta metaDetail }](t, rec).Meta
 	want := metaDetail{
-		ID: "tt0113277", Type: movie, Name: "Heat",
+		ID: "tt0113277", ImdbID: "tt0113277", Type: movie, Name: "Heat", Language: "en",
 		Poster: tmdbImageURL + "w500/p.jpg", Background: tmdbImageURL + "w1280/b.jpg", Logo: tmdbImageURL + "w500/en-high.png",
 		Description: "A heist.", ReleaseInfo: "1995", Released: "1995-12-15T00:00:00Z", Status: "Released",
 		Runtime: "170 min", Genres: []string{"Crime", "Drama"}, ImdbRating: "7.9", Country: "United States of America, Canada",
@@ -100,6 +101,12 @@ func TestMetaMovie(t *testing.T) {
 		t.Errorf("movie meta =\n%s\nwant\n%s", got, must(json.Marshal(want)))
 	}
 	raw := decode[map[string]map[string]any](t, request(t, handler, "GET", "/secret/c=au/meta/movie/tt0113277.json", "", "", 200))
+	if raw["meta"]["language"] != "en" || raw["meta"]["imdb_id"] != "tt0113277" {
+		t.Errorf("movie language = %v, imdb_id = %v", raw["meta"]["language"], raw["meta"]["imdb_id"])
+	}
+	if _, present := raw["meta"]["app_extras"].(map[string]any)["seasonPosters"]; present {
+		t.Error("movie should not include season posters")
+	}
 	if hints := raw["meta"]["behaviorHints"].(map[string]any); hints["hasScheduledVideos"] != false {
 		t.Errorf("movie behaviorHints = %v", hints)
 	}
@@ -115,19 +122,48 @@ func must[T any](value T, err error) T {
 	return value
 }
 
+func TestMetaOptionalLanguage(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+	}{
+		{"missing", `{"id":10}`},
+		{"null", `{"id":10,"original_language":null}`},
+		{"wrong type", `{"id":10,"original_language":42}`},
+		{"unknown code", `{"id":10,"original_language":"zz"}`},
+		{"locale", `{"id":10,"original_language":"en-US"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			handler, _, _ := catalogServer(t, map[string]func(*http.Request) (int, string){
+				"/find/tt0113277": findReply(`{"id":10}`, ""),
+				"/movie/10":       reply(tc.body),
+			})
+			rec := request(t, handler, "GET", "/secret/c=au/meta/movie/tt0113277.json", "", "", 200)
+			meta := decode[map[string]map[string]any](t, rec)["meta"]
+			if _, present := meta["language"]; present || meta["imdb_id"] != "tt0113277" {
+				t.Errorf("expected requested IMDb ID and no language, got %v", meta)
+			}
+		})
+	}
+}
+
 func TestMetaSeries(t *testing.T) {
 	// Seasons 0 to 21 need two season requests. Season 21 is missing from TMDB's reply.
 	seasons := []string{}
 	for n := 0; n <= 21; n++ {
 		seasons = append(seasons, fmt.Sprintf(`{"season_number":%d}`, n))
 	}
+	seasons[0] = `{"season_number":0,"poster_path":"/specials.jpg"}`
+	seasons[1] = `{"season_number":1,"poster_path":null}`
+	seasons[2] = `{"season_number":2,"poster_path":42}`
+	seasons[3] = `{"season_number":3,"poster_path":"not a path"}`
+	seasons[20] = `{"season_number":20,"poster_path":"/season20.jpg"}`
 	cast := []string{}
 	for n := 1; n <= 25; n++ {
 		cast = append(cast, fmt.Sprintf(`{"id":%d,"name":"Actor %d","character":"Role %d"}`, 100+n, n, n))
 	}
 	details := fmt.Sprintf(`{
 		"id": 20, "external_ids": {"imdb_id":"tt0903747"}, "name": "Long Show", "first_air_date": "2008-01-20", "last_air_date": "2013-09-29", "status": "Ended", "next_episode_to_air": null,
-		"episode_run_time": [47, 60], "vote_count": 0, "vote_average": 0,
+		"original_language": "ko", "episode_run_time": [47, 60], "vote_count": 0, "vote_average": 0,
 		"created_by": [{"id": 9, "name": "Show Creator", "profile_path": "/c.jpg"}],
 		"seasons": [%s],
 		"credits": {"cast": [%s], "crew": [{"id": 9, "name": "Show Creator", "job": "Writer"}]},
@@ -182,6 +218,9 @@ func TestMetaSeries(t *testing.T) {
 	if fake.count("/tv/20") != 3 || len(batches) != 2 || len(batches[0])+len(batches[1]) != 22 {
 		t.Fatalf("series requests = %d, season batches = %v", fake.count("/tv/20"), batches)
 	}
+	if meta.ImdbID != "tt0903747" || meta.Language != "ko" {
+		t.Errorf("series imdb_id = %q, language = %q", meta.ImdbID, meta.Language)
+	}
 	if meta.ID != "tt0903747" || meta.Type != series || meta.Name != "Long Show" || meta.ReleaseInfo != "2008–2013" ||
 		meta.Released != "2008-01-20T00:00:00Z" || meta.Status != "Ended" || meta.Runtime != "47 min" || meta.ImdbRating != "" ||
 		meta.BehaviorHints != (metaBehaviorHints{HasScheduledVideos: true}) || meta.AppExtras.Certification != "MA15+" {
@@ -223,6 +262,11 @@ func TestMetaSeries(t *testing.T) {
 	raw := decode[map[string]map[string]any](t, request(t, handler, "GET", "/secret/c=au/meta/series/tt0903747.json", "", "", 200))
 	if fake.count("/find/tt0903747") != 1 || fake.count("/tv/20") != 6 {
 		t.Errorf("expected one ID lookup and two full series fetches, got %v", fake.calls)
+	}
+	posters, _ := raw["meta"]["app_extras"].(map[string]any)["seasonPosters"].(map[string]any)
+	wantPosters := map[string]any{"0": tmdbImageURL + "w342/specials.jpg", "20": tmdbImageURL + "w342/season20.jpg"}
+	if !maps.Equal(posters, wantPosters) {
+		t.Errorf("seasonPosters = %v, want %v", posters, wantPosters)
 	}
 	if video := raw["meta"]["videos"].([]any)[42].(map[string]any); video["available"] != false {
 		t.Errorf("unscheduled video JSON = %v", video)

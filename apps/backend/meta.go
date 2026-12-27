@@ -10,11 +10,14 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/text/language"
 )
 
 const (
@@ -63,8 +66,22 @@ type tmdbCredit struct {
 	ProfilePath string `json:"profile_path"`
 }
 
+type tmdbPosterPath string
+
+var posterPathPattern = regexp.MustCompile(`(?i)^/[a-z0-9_-]+\.(jpe?g|png|webp)$`)
+
+func (path *tmdbPosterPath) UnmarshalJSON(data []byte) error {
+	var value string
+	*path = ""
+	if json.Unmarshal(data, &value) == nil && posterPathPattern.MatchString(value) {
+		*path = tmdbPosterPath(value)
+	}
+	return nil
+}
+
 type tmdbSeason struct {
-	SeasonNumber int `json:"season_number"`
+	SeasonNumber int            `json:"season_number"`
+	PosterPath   tmdbPosterPath `json:"poster_path"`
 }
 
 type tmdbEpisode struct {
@@ -101,17 +118,32 @@ func (ids *tmdbExternalIDs) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+type languageCode string
+
+func (code *languageCode) UnmarshalJSON(data []byte) error {
+	*code = ""
+	var value string
+	if json.Unmarshal(data, &value) != nil || len(value) != 2 {
+		return nil
+	}
+	if base, err := language.ParseBase(value); err == nil {
+		*code = languageCode(base.String())
+	}
+	return nil
+}
+
 type tmdbDetails struct {
-	ImdbCode     tmdbImdbCode    `json:"imdb_id"`
-	ExternalIDs  tmdbExternalIDs `json:"external_ids"`
-	ID           int64           `json:"id"`
-	Title        string          `json:"title"`
-	Name         string          `json:"name"`
-	Overview     string          `json:"overview"`
-	PosterPath   string          `json:"poster_path"`
-	BackdropPath string          `json:"backdrop_path"`
-	ReleaseDate  tmdbDate        `json:"release_date"`
-	FirstAirDate tmdbDate        `json:"first_air_date"`
+	OriginalLanguage languageCode    `json:"original_language"`
+	ImdbCode         tmdbImdbCode    `json:"imdb_id"`
+	ExternalIDs      tmdbExternalIDs `json:"external_ids"`
+	ID               int64           `json:"id"`
+	Title            string          `json:"title"`
+	Name             string          `json:"name"`
+	Overview         string          `json:"overview"`
+	PosterPath       string          `json:"poster_path"`
+	BackdropPath     string          `json:"backdrop_path"`
+	ReleaseDate      tmdbDate        `json:"release_date"`
+	FirstAirDate     tmdbDate        `json:"first_air_date"`
 	tmdbAirSchedule
 	Status string `json:"status"`
 	tmdbRuntime
@@ -317,12 +349,13 @@ type metaPerson struct {
 }
 
 // metaExtras follows the app_extras shape that Nuvio reads for cast photos,
-// cast pages and the age rating badge.
+// cast pages, the age rating badge and season tabs.
 type metaExtras struct {
-	Cast          []metaPerson `json:"cast"`
-	Directors     []metaPerson `json:"directors"`
-	Writers       []metaPerson `json:"writers"`
-	Certification string       `json:"certification,omitempty"`
+	Cast          []metaPerson   `json:"cast"`
+	Directors     []metaPerson   `json:"directors"`
+	Writers       []metaPerson   `json:"writers"`
+	Certification string         `json:"certification,omitempty"`
+	SeasonPosters map[int]string `json:"seasonPosters,omitempty"`
 }
 
 type metaTrailer struct {
@@ -350,6 +383,8 @@ type metaBehaviorHints struct {
 
 type metaDetail struct {
 	ID            string            `json:"id"`
+	ImdbID        string            `json:"imdb_id"`
+	Language      languageCode      `json:"language,omitempty"`
 	Type          string            `json:"type"`
 	Name          string            `json:"name"`
 	Poster        string            `json:"poster,omitempty"`
@@ -377,6 +412,8 @@ func buildMeta(target media, d *tmdbDetails, episodes []tmdbEpisode, now time.Ti
 	date := cmp.Or(d.ReleaseDate, d.FirstAirDate)
 	meta := metaDetail{
 		ID:          target.ImdbCode,
+		ImdbID:      target.ImdbCode,
+		Language:    d.OriginalLanguage,
 		Type:        target.Kind,
 		Name:        cmp.Or(d.Title, d.Name),
 		Poster:      tmdbImage("w500", d.PosterPath),
@@ -428,6 +465,12 @@ func buildMeta(target media, d *tmdbDetails, episodes []tmdbEpisode, now time.Ti
 		return meta
 	}
 	meta.BehaviorHints.HasScheduledVideos = true
+	meta.AppExtras.SeasonPosters = make(map[int]string)
+	for _, season := range d.Seasons {
+		if season.SeasonNumber >= 0 && season.PosterPath != "" {
+			meta.AppExtras.SeasonPosters[season.SeasonNumber] = tmdbImage("w342", string(season.PosterPath))
+		}
+	}
 	for _, e := range episodes {
 		video := metaVideo{
 			ID:        fmt.Sprintf("%s:%d:%d", target.ImdbCode, e.SeasonNumber, e.EpisodeNumber),
