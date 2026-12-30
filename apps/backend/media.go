@@ -276,11 +276,8 @@ func filterCandidates(items []candidate, target media) []candidate {
 	return out
 }
 
-// compareFormat puts the highest resolution first, then HDR, then the best
-// codec.
-func compareFormat(a, b metadata) int {
+func compareHDRAndCodec(a, b metadata) int {
 	return cmp.Or(
-		cmp.Compare(b.Resolution, a.Resolution),
 		cmp.Compare(hdr(b.Color), hdr(a.Color)),
 		cmp.Compare(b.Codec, a.Codec),
 	)
@@ -334,7 +331,7 @@ func compareCandidate(a, b candidate, kind string) int {
 		}
 		return 1
 	}
-	if quality := cmp.Or(compareFormat(a.metadata, b.metadata), comparePack(a.metadata, b.metadata, kind)); quality != 0 {
+	if quality := cmp.Or(compareHDRAndCodec(a.metadata, b.metadata), comparePack(a.metadata, b.metadata, kind)); quality != 0 {
 		return quality
 	}
 	if a.LastCachedAt != b.LastCachedAt {

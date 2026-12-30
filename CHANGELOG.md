@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.1
+
+### Changed
+
+- Streams now appear in order of highest resolution first. At the same resolution, streams already in your TorBox account (⭐) still come before other cached streams (⚡).
+
 ## 1.3.0
 
 ### Added

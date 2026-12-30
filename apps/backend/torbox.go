@@ -458,13 +458,16 @@ func (b *torBox) streams(ctx context.Context, baseURL string, target media, maxR
 		}
 	}
 	slices.SortStableFunc(streams, func(a, b streamCandidate) int {
+		if a.Resolution != b.Resolution {
+			return cmp.Compare(b.Resolution, a.Resolution)
+		}
 		if a.downloaded != b.downloaded {
 			if a.downloaded {
 				return -1
 			}
 			return 1
 		}
-		if format := compareFormat(a.metadata, b.metadata); format != 0 {
+		if format := compareHDRAndCodec(a.metadata, b.metadata); format != 0 {
 			return format
 		}
 		// A known release group outranks a series pack that covers more

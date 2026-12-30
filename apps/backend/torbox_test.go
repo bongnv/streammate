@@ -109,7 +109,8 @@ func TestTorBoxChecksBestCandidatesAndKeepsAllHits(t *testing.T) {
 	client := testUpstream(func(r *http.Request) (int, string) {
 		switch r.URL.Path {
 		case "/v1/api/torrents/mylist":
-			return 200, `{"success":true,"data":[]}`
+			// The account has a 4K SDR stream and a 1080p stream.
+			return 200, fmt.Sprintf(`{"success":true,"data":[{"hash":"%040x"},{"hash":"%040x"}]}`, 35, 60)
 		case "/v1/api/torrents/checkcached":
 			hashes := r.URL.Query()["hash"]
 			batches = append(batches, hashes)
@@ -139,8 +140,17 @@ func TestTorBoxChecksBestCandidatesAndKeepsAllHits(t *testing.T) {
 	if err != nil || len(batches) != 1 || len(batches[0]) != 40 || len(streams) != 40 {
 		t.Fatalf("got %d streams in %v, err = %v", len(streams), batches, err)
 	}
-	if streams[0].Name != "[⚡] 4K HDR" || streams[25].Name != "[⚡] 4K" || streams[35].Name != "[⚡] 1080p" {
-		t.Errorf("unexpected stream order: %s, %s, %s", streams[0].Name, streams[25].Name, streams[35].Name)
+	// Resolution wins over account status, which wins over HDR.
+	for index, want := range map[int]string{
+		0:  "[⭐] 4K",
+		1:  "[⚡] 4K HDR",
+		26: "[⚡] 4K",
+		35: "[⭐] 1080p",
+		36: "[⚡] 1080p",
+	} {
+		if got := streams[index].Name; got != want {
+			t.Errorf("stream %d = %q, want %q", index, got, want)
+		}
 	}
 }
 
