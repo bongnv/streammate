@@ -9,10 +9,13 @@ func TestPackMovieYearSources(t *testing.T) {
 	for name, want := range map[string]movieKey{
 		"Dune (1984)/Dune.2021.1080p.mkv":          {"dune", 2021},
 		"Movies/Dune_(1984)/Dune.1080p.BluRay.mkv": {"dune", 1984},
+
 		"1984/Dune.mkv":             {"dune", 1984},
 		"Dune (1984-2021)/Dune.mkv": {"dune", 0},
 		"1917.mkv":                  {"1917", 0},
-		"01.mkv":                    {}, "Movie.mkv": {}, "Video.1080p.mkv": {},
+		"01.mkv":                    {},
+		"Movie.mkv":                 {},
+		"Video.1080p.mkv":           {},
 	} {
 		if got := movieFromPath(name); got != want {
 			t.Errorf("%s got %+v want %+v", name, got, want)
