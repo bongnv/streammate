@@ -1,3 +1,5 @@
+- Prefix each new migration marker with eight unused random lowercase hex characters followed by an underscore. Never rename or reuse existing markers.
+
 ## Data at boundaries
 
 - Validate and parse input where it enters the system, including HTTP requests, upstream responses, environment variables, files and database reads. Turn each value into a typed value at that point.
