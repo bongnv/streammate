@@ -87,8 +87,22 @@ func TestAdminReadsAndUpdatesLegacyDatabase(t *testing.T) {
 		t.Fatalf("sorted list = %+v", list)
 	}
 	archived := decode[torrentDTO](t, request(t, handler, "POST", hashPath+"/archive", auth, "", 200))
-	if !archived.Archived || archived.ImdbCode != "0" || archived.LastCachedAt != legacy.LastCachedAt {
+	if !archived.Archived || archived.ImdbCode != legacy.ImdbCode || archived.LastCachedAt != legacy.LastCachedAt {
 		t.Fatalf("archived row = %+v", archived)
+	}
+	list = decode[[]torrentDTO](t, request(t, handler, "GET", base+"?imdbCode=tt1234", auth, "", 200))
+	if len(list) != 2 || !list[1].Archived {
+		t.Fatalf("archived torrent missing from portal: %+v", list)
+	}
+	edited := decode[torrentDTO](t, request(t, handler, "PUT", hashPath, auth, input, 200))
+	if !edited.Archived {
+		t.Fatal("editing restored an archive")
+	}
+	request(t, handler, "POST", hashPath+"/restore", "", "", 401)
+	request(t, handler, "POST", hashPath+"/restore", auth, `{"imdbCode":"tt1111"}`, 400)
+	restored := decode[torrentDTO](t, request(t, handler, "POST", hashPath+"/restore", auth, "", 200))
+	if restored.Archived || restored.ImdbCode != legacy.ImdbCode || restored.LastCachedAt != legacy.LastCachedAt {
+		t.Fatalf("restored row = %+v", restored)
 	}
 	empty := request(t, handler, "GET", base+"?imdbCode=tt98765", auth, "", 200)
 	if strings.TrimSpace(empty.Body.String()) != "[]" {
@@ -245,4 +259,38 @@ func TestDevelopmentModeStillRequiresAdminBearer(t *testing.T) {
 		t.Fatalf("addon preflight headers = %v", preflight.Header())
 	}
 	request(t, handler, "GET", "/api/torrents?imdbCode=tt0001234", "", "", 401)
+}
+
+func TestRestoreLegacyArchive(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "archive.db")
+	old, err := sql.Open("sqlite", file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = old.Exec(`CREATE TABLE indexed_torrent(hash TEXT PRIMARY KEY, imdb_id INTEGER NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL, seeders INTEGER NOT NULL, updated_at INTEGER NOT NULL, last_cached_at INTEGER);
+ INSERT INTO indexed_torrent VALUES (?,0,'Legacy',300,8,0,1234);`, testHash)
+	old.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := testStore(t, file)
+	h := (&server{store: store, keys: configSet("secret", false), origins: configSet(testOrigin, true)}).routes()
+	const token = "Bearer secret"
+	const path = "/api/torrents/" + testHash
+	list := decode[[]torrentDTO](t, request(t, h, "GET", "/api/torrents?imdbCode=0", token, "", 200))
+	if len(list) != 1 || !list[0].Archived || list[0].ImdbCode != "0" {
+		t.Fatalf("legacy list: %+v", list)
+	}
+	for _, body := range []string{"", `{}`, `{"imdbCode":"0"}`, `{"imdbCode":"tt0"}`, `{"imdbCode":"bad"}`, `null`} {
+		request(t, h, "POST", path+"/restore", token, body, 400)
+	}
+	restored := decode[torrentDTO](t, request(t, h, "POST", path+"/restore", token, `{"imdbCode":"tt9876543"}`, 200))
+	if restored.Archived || restored.ImdbCode != "tt9876543" || restored.LastCachedAt != list[0].LastCachedAt {
+		t.Fatalf("restored = %+v", restored)
+	}
+	reopened := testStore(t, file)
+	got, err := reopened.findTorrent(t.Context(), testHash)
+	if err != nil || got.ImdbID != 9876543 || toDTO(got).Archived {
+		t.Fatalf("reopened: %+v, %v", got, err)
+	}
 }

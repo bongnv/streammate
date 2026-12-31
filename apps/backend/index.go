@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"slices"
 	"sync"
 	"time"
 )
@@ -226,7 +227,15 @@ func (ix *indexer) refresh(job *indexJob) ([]candidate, error) {
 	if err := ix.store.index(ctx, job.key, target.ImdbID, torrents, time.Now()); err != nil {
 		log.Printf("persist index %s: %v", job.key, err)
 	}
-	return items, nil
+	hashes := make([]string, len(items))
+	for i, item := range items {
+		hashes[i] = item.Hash
+	}
+	archived, err := ix.store.archivedHashes(ctx, hashes)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(items, func(item candidate) bool { return archived[item.Hash] }), nil
 }
 
 type searchTask struct {

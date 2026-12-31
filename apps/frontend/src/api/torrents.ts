@@ -9,8 +9,8 @@ export type TorrentDto = {
   seeders: number;
   imdbCode: string;
   archived?: boolean;
-  updatedAt?: string;
-  lastCachedAt?: string;
+  updatedAt?: Date;
+  lastCachedAt?: Date;
 };
 
 export type CreateTorrentInput = {
@@ -81,6 +81,19 @@ export function archiveTorrent(hash: string): Promise<TorrentDto> {
   ).then(normalizeTorrent);
 }
 
+export function restoreTorrent(
+  hash: string,
+  imdbCode?: string,
+): Promise<TorrentDto> {
+  return apiRequest<unknown>(
+    `/api/torrents/${encodeURIComponent(hash)}/restore`,
+    {
+      method: "POST",
+      body: imdbCode ? { imdbCode } : undefined,
+    },
+  ).then(normalizeTorrent);
+}
+
 export function cacheTorrent(hash: string): Promise<CacheTorrentResult> {
   return apiRequest<unknown>(
     `/api/torrents/${encodeURIComponent(hash)}/cache`,
@@ -113,10 +126,18 @@ function normalizeTorrent(response: unknown): TorrentDto {
   const seeders = getNumberProperty(response, "seeders", "seeds");
   const imdbCode = getImdbCode(response);
   const archived = getBooleanProperty(response, "archived") ?? imdbCode === "0";
-  const updatedAt = getStringProperty(response, "updatedAt");
-  const lastCachedAt = getStringProperty(response, "lastCachedAt");
+  const updatedAt = getDateProperty(response, "updatedAt");
+  const lastCachedAt = getDateProperty(response, "lastCachedAt");
 
-  if (!hash || !name || size === null || seeders === null || !imdbCode) {
+  if (
+    !hash ||
+    !name ||
+    size === null ||
+    !Number.isFinite(size) ||
+    size < 0 ||
+    seeders === null ||
+    !imdbCode
+  ) {
     throw new ApiError(500, "Torrent response was missing fields", response);
   }
 
@@ -191,6 +212,17 @@ function getStringProperty(
   }
 
   return undefined;
+}
+
+function getDateProperty(
+  value: Record<string, unknown>,
+  key: string,
+): Date | undefined {
+  const text = getStringProperty(value, key);
+  if (!text) return undefined;
+
+  const date = new Date(text);
+  return Number.isNaN(date.getTime()) ? undefined : date;
 }
 
 function getNumberProperty(

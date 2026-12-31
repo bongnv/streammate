@@ -125,6 +125,14 @@ http://localhost:3001/YOUR_SECRET_KEY/stream/movie/tt0133093.json
 http://localhost:3001/YOUR_SECRET_KEY/stream/series/tt0959621:1:1.json
 ```
 
+## Admin portal
+
+Search by IMDb code to see all matching torrents. Filter by name or archive status and sort by size, seeders or last cached. The portal applies these controls to all results before pagination.
+
+Select a name or search by hash to open a torrent. You can copy the hash, request caching, edit, archive or restore from the detail page or the row menu. If a hash is not indexed, you can still request caching or create a record.
+
+Archived torrents stay in the portal but are excluded from new addon stream results. Archiving does not revoke links already issued to clients. Earlier releases discarded the IMDb code when archiving. To find those records, search for `0` or the hash. Restore prompts for the missing IMDb code.
+
 ## Admin API
 
 Manage indexed torrents via the JSON admin API. Requests require a `SECRET_KEYS` value as a bearer token:
@@ -139,11 +147,12 @@ Available endpoints:
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/api/torrents?imdbCode=tt1234567` | List torrents for an IMDb ID |
+| `GET` | `/api/torrents?imdbCode=tt1234567` | List active and archived torrents for an IMDb ID |
 | `GET` | `/api/torrents/:hash` | Get a single torrent by hash |
 | `POST` | `/api/torrents` | Create a torrent record |
 | `PUT` | `/api/torrents/:hash` | Update a torrent record |
-| `POST` | `/api/torrents/:hash/archive` | Archive a torrent |
+| `POST` | `/api/torrents/:hash/archive` | Archive a torrent without removing its IMDb code |
+| `POST` | `/api/torrents/:hash/restore` | Restore without a request body. Only for records missing an IMDb code, send `{"imdbCode":"tt1234567"}`. |
 | `POST` | `/api/torrents/:hash/cache` | Request TorBox to cache a torrent |
 
 ## CI and Publishing

@@ -5,6 +5,7 @@ const fontFamily =
 
 export const theme = createTheme({
   primaryColor: "teal",
+  primaryShade: 8,
   defaultRadius: "sm",
   fontFamily,
   headings: {

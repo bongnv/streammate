@@ -3,6 +3,7 @@ import { ApiError } from "./errors";
 import { setSecretKey } from "../auth/session-key";
 import {
   archiveTorrent,
+  restoreTorrent,
   cacheTorrent,
   createTorrent,
   getTorrentByHash,
@@ -87,10 +88,29 @@ describe("torrent API client", () => {
         size: Math.floor(1.4 * (1 << 30)),
         seeders: 24,
         imdbCode: "tt1234567",
-        updatedAt: "not-a-date",
-        lastCachedAt: "2026-06-08T00:00:00.000Z",
+        lastCachedAt: new Date(TORRENT.lastCachedAt),
       },
     ]);
+  });
+
+  test("rejects invalid sizes before rendering a torrent", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ ...TORRENT, size: -1 }));
+    await expect(getTorrentByHash(HASH)).rejects.toBeInstanceOf(ApiError);
+  });
+
+  test("treats malformed cache times as absent", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({
+        ...TORRENT,
+        lastCachedAt: "not-a-date",
+        updatedAt: "2026-06-09T00:00:00.000Z",
+      }),
+    );
+
+    const result = await getTorrentByHash(HASH);
+
+    expect(result.lastCachedAt).toBeUndefined();
+    expect(result.updatedAt).toEqual(new Date("2026-06-09T00:00:00.000Z"));
   });
 
   test("rejects unexpected list response shapes", async () => {
@@ -128,9 +148,7 @@ describe("torrent API client", () => {
   });
 
   test("archives a torrent", async () => {
-    fetchMock.mockResolvedValue(
-      jsonResponse({ ...TORRENT, imdbCode: "0", archived: true }),
-    );
+    fetchMock.mockResolvedValue(jsonResponse({ ...TORRENT, archived: true }));
 
     const result = await archiveTorrent(HASH);
 
@@ -138,8 +156,28 @@ describe("torrent API client", () => {
       `/api/torrents/${HASH}/archive`,
       expect.objectContaining({ method: "POST" }),
     );
-    expect(result).toEqual({ ...TORRENT, imdbCode: "0", archived: true });
+    expect(result).toEqual({
+      ...TORRENT,
+      lastCachedAt: new Date(TORRENT.lastCachedAt),
+      archived: true,
+    });
   });
+
+  test.each([undefined, "tt1234567"])(
+    "restores with replacement code %s",
+    async (imdbCode) => {
+      fetchMock.mockResolvedValue(jsonResponse(TORRENT));
+      const result = await restoreTorrent(HASH, imdbCode);
+      expect(fetchMock).toHaveBeenCalledWith(
+        `/api/torrents/${HASH}/restore`,
+        expect.objectContaining({
+          method: "POST",
+          body: imdbCode ? JSON.stringify({ imdbCode }) : undefined,
+        }),
+      );
+      expect(result.archived).toBeFalsy();
+    },
+  );
 
   test("caches a torrent in TorBox", async () => {
     fetchMock.mockResolvedValue(jsonResponse(CACHE_RESULT));

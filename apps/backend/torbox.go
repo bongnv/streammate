@@ -416,6 +416,17 @@ func (b *torBox) streams(ctx context.Context, baseURL string, target media, maxR
 		for i, item := range batch {
 			hashes[i] = item.Hash
 		}
+		// Archiving can happen while a provider or an earlier batch is in flight.
+		if b.store != nil {
+			archived, err := b.store.archivedHashes(ctx, hashes)
+			if err != nil {
+				return nil, err
+			}
+			hashes = slices.DeleteFunc(hashes, func(hash string) bool { return archived[hash] })
+			if len(hashes) == 0 {
+				continue
+			}
+		}
 		cached, err := b.cachedFiles(ctx, hashes)
 		if err != nil {
 			log.Printf("check TorBox cache: %v", err)
@@ -484,9 +495,22 @@ func (b *torBox) streams(ctx context.Context, baseURL string, target media, maxR
 			cmp.Compare(b.file.Size, a.file.Size),
 		)
 	})
+	// Do not publish a result archived during a TorBox request.
+	var archived map[string]bool
+	if b.store != nil && len(streams) > 0 {
+		hashes := make([]string, len(streams))
+		for i, item := range streams {
+			hashes[i] = item.Hash
+		}
+		var err error
+		archived, err = b.store.archivedHashes(ctx, hashes)
+		if err != nil {
+			return nil, err
+		}
+	}
 	out := make([]streamItem, 0, len(streams))
 	for _, item := range streams {
-		if metadataMatches(item.metadata, target) {
+		if !archived[item.Hash] && metadataMatches(item.metadata, target) {
 			out = append(out, toStreamItem(baseURL, target, item))
 		}
 	}

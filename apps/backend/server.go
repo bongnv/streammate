@@ -55,6 +55,7 @@ func (s *server) routes() http.Handler {
 		api.Get("/torrents/{hash}", send(s.adminHash(s.get)))
 		api.Put("/torrents/{hash}", send(s.adminHash(s.update)))
 		api.Post("/torrents/{hash}/archive", send(s.adminHash(s.archive)))
+		api.Post("/torrents/{hash}/restore", send(s.adminHash(s.restore)))
 		api.Post("/torrents/{hash}/cache", send(s.adminHash(s.cache)))
 	})
 	router.Route("/{key}", func(addon chi.Router) {
@@ -295,10 +296,10 @@ func toDTO(t indexedTorrent) torrentDTO {
 	const isoMillis = "2006-01-02T15:04:05.000Z"
 	dto := torrentDTO{
 		Hash: t.Hash, Name: t.Name, Size: t.Size, Seeders: t.Seeds,
-		ImdbCode: fmt.Sprintf("tt%07d", t.ImdbID), Archived: t.ImdbID == 0,
+		ImdbCode: fmt.Sprintf("tt%07d", t.ImdbID), Archived: t.Archived,
 		UpdatedAt: time.UnixMilli(t.UpdatedAt).UTC().Format(isoMillis),
 	}
-	if dto.Archived {
+	if t.ImdbID == 0 {
 		dto.ImdbCode = "0"
 	}
 	if t.LastCachedAt.Valid {
@@ -462,6 +463,30 @@ func (s *server) update(w http.ResponseWriter, r *http.Request, hash string) err
 
 func (s *server) archive(w http.ResponseWriter, r *http.Request, hash string) error {
 	t, err := s.store.archiveTorrent(r.Context(), hash)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, 200, toDTO(t))
+	return nil
+}
+
+func (s *server) restore(w http.ResponseWriter, r *http.Request, hash string) error {
+	var id int64
+	if r.ContentLength != 0 {
+		payload, err := readPayload(w, r)
+		if err != nil {
+			return err
+		}
+		input, ok := payload.(map[string]any)
+		if !ok || len(input) != 1 {
+			return problem(400, "Expected an IMDb code")
+		}
+		id, err = adminImdb(input["imdbCode"])
+		if err != nil || id == 0 {
+			return problem(400, "Invalid IMDb code")
+		}
+	}
+	t, err := s.store.restoreTorrent(r.Context(), hash, id)
 	if err != nil {
 		return err
 	}

@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.4.0
+
+### Added
+
+- Search the portal by IMDb code or torrent hash. Open a torrent by name, share a link to its details, or manage it from the results menu. Mobile results now use cards.
+- Filter all IMDb results by name and status or sort by size, seeders and last cached without repeating the search.
+- Restore archived torrents from the portal or admin API. For older archives, search for `0` and supply the missing IMDb code when restoring.
+
+### Changed
+
+- Archiving now keeps the IMDb code and leaves the torrent visible in the portal. The addon excludes archived hashes even when providers return them again.
+
+### Fixed
+
+- Editing a torrent without changing its size preserves the original byte count.
+
 ## 1.3.1
 
 ### Changed

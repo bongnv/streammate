@@ -9,9 +9,13 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { ApiAuthenticationError, ApiError } from "./api/errors";
 import { App } from "./App";
 import {
   archiveTorrent,
+  getTorrentByHash,
+  restoreTorrent,
+  updateTorrent,
   cacheTorrent,
   createTorrent,
   listTorrentsByImdbCode,
@@ -31,6 +35,7 @@ vi.mock("./api/torrents", async () => {
     listTorrentsByImdbCode: vi.fn(),
     updateTorrent: vi.fn(),
     archiveTorrent: vi.fn(),
+    restoreTorrent: vi.fn(),
     cacheTorrent: vi.fn(),
   };
 });
@@ -41,8 +46,8 @@ const torrent: TorrentDto = {
   size: 1500,
   seeders: 24,
   imdbCode: "tt1234567",
-  updatedAt: "2026-06-09T00:00:00.000Z",
-  lastCachedAt: "2026-06-08T00:00:00.000Z",
+  updatedAt: new Date("2026-06-09T00:00:00.000Z"),
+  lastCachedAt: new Date("2026-06-08T00:00:00.000Z"),
 };
 
 describe("App", () => {
@@ -54,7 +59,11 @@ describe("App", () => {
   });
 
   beforeEach(() => {
+    window.history.replaceState(null, "", "/");
     window.sessionStorage.clear();
+    vi.mocked(getTorrentByHash).mockReset();
+    vi.mocked(restoreTorrent).mockReset();
+    vi.mocked(updateTorrent).mockReset();
     vi.mocked(archiveTorrent).mockReset();
     vi.mocked(cacheTorrent).mockReset();
     vi.mocked(createTorrent).mockReset();
@@ -82,7 +91,7 @@ describe("App", () => {
 
     renderApp();
 
-    const imdbSearch = screen.getByRole("group", { name: "Search by IMDb" });
+    const imdbSearch = screen.getByRole("search");
     await userEvent.type(
       within(imdbSearch).getByLabelText(/imdb code/i),
       "tt1234567",
@@ -109,7 +118,7 @@ describe("App", () => {
 
     renderApp();
 
-    const imdbSearch = screen.getByRole("group", { name: "Search by IMDb" });
+    const imdbSearch = screen.getByRole("search");
     await userEvent.type(
       within(imdbSearch).getByLabelText(/imdb code/i),
       "tt1234567",
@@ -129,20 +138,68 @@ describe("App", () => {
     expect(screen.queryByText("Torrent 1")).toBeNull();
   });
 
+  test("filters and sorts all IMDb results before pagination without another request", async () => {
+    setSecretKey("secret");
+    const torrents = Array.from({ length: 26 }, (_, i) => mockTorrent(i + 1));
+    torrents[0].lastCachedAt = undefined;
+    torrents[25].lastCachedAt = new Date("2026-06-09T00:00:00Z");
+    vi.mocked(listTorrentsByImdbCode).mockResolvedValue(torrents);
+    renderApp();
+    const search = within(screen.getByRole("search"));
+    await userEvent.type(search.getByLabelText(/imdb code/i), "tt1234567");
+    const submit = search.getByRole("button", { name: "Search" });
+    await userEvent.click(submit);
+
+    const filter = await screen.findByRole("searchbox", {
+      name: "Filter by name",
+    });
+    const sort = screen.getByRole("button", { name: "Last cached" });
+    const names = () =>
+      screen.getAllByText(/^Torrent \d+$/).map((el) => el.textContent);
+    expect(names()[0]).toBe("Torrent 1");
+    await userEvent.click(screen.getByRole("button", { name: "2" }));
+    await userEvent.click(sort);
+    expect(names()[0]).toBe("Torrent 26");
+    expect(screen.getByText("1-25 of 26")).toBeTruthy();
+    expect(sort.closest("th")?.getAttribute("aria-sort")).toBe("descending");
+
+    await userEvent.type(filter, "ENT 2");
+    expect(names().slice(0, 3)).toEqual([
+      "Torrent 26",
+      "Torrent 2",
+      "Torrent 20",
+    ]);
+    expect(screen.queryByRole("button", { name: "2" })).toBeNull();
+    await userEvent.click(sort);
+    expect(names().at(-1)).toBe("Torrent 26");
+    expect(sort.closest("th")?.getAttribute("aria-sort")).toBe("ascending");
+    await userEvent.type(filter, "x");
+    expect(screen.getByText("No matching torrents.")).toBeTruthy();
+    await userEvent.clear(filter);
+    expect(names()[0]).toBe("Torrent 2");
+    await userEvent.click(screen.getByRole("button", { name: "2" }));
+    expect(names()).toEqual(["Torrent 1"]);
+    await userEvent.type(filter, "26");
+    expect(names()).toEqual(["Torrent 26"]);
+    expect(listTorrentsByImdbCode).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(submit);
+    expect(names()[0]).toBe("Torrent 1");
+  });
+
   test("keeps search results visible when optional display fields are invalid", async () => {
     setSecretKey("secret");
     vi.mocked(listTorrentsByImdbCode).mockResolvedValue([
       {
         ...torrent,
-        size: Number.NaN,
-        updatedAt: "not-a-date",
-        lastCachedAt: "not-a-date",
+        updatedAt: undefined,
+        lastCachedAt: undefined,
       },
     ]);
 
     renderApp();
 
-    const imdbSearch = screen.getByRole("group", { name: "Search by IMDb" });
+    const imdbSearch = screen.getByRole("search");
     await userEvent.type(
       within(imdbSearch).getByLabelText(/imdb code/i),
       "tt1234567",
@@ -160,8 +217,10 @@ describe("App", () => {
 
     renderApp();
 
-    await userEvent.click(screen.getByRole("tab", { name: "Create" }));
-    const createTorrentForm = screen.getByRole("group", {
+    await userEvent.click(
+      screen.getByRole("button", { name: "Create torrent" }),
+    );
+    const createTorrentForm = await screen.findByRole("dialog", {
       name: "Create torrent",
     });
     await userEvent.type(
@@ -198,41 +257,73 @@ describe("App", () => {
     });
   });
 
-  test("archives torrents from search results", async () => {
-    setSecretKey("secret");
-    vi.mocked(listTorrentsByImdbCode).mockResolvedValue([torrent]);
-    vi.mocked(archiveTorrent).mockResolvedValue({
-      ...torrent,
-      imdbCode: "0",
-      archived: true,
-    });
-
-    renderApp();
-
-    const imdbSearch = screen.getByRole("group", { name: "Search by IMDb" });
-    await userEvent.type(
-      within(imdbSearch).getByLabelText(/imdb code/i),
-      "tt1234567",
-    );
-    await userEvent.click(
-      within(imdbSearch).getByRole("button", { name: "Search" }),
-    );
-
-    const row = (await screen.findByText(torrent.name)).closest("tr");
-    if (!row) {
-      throw new Error("Torrent row was not rendered");
-    }
-    await userEvent.click(within(row).getByRole("button", { name: "Archive" }));
-
-    const dialog = await screen.findByRole("dialog", {
-      name: "Archive torrent",
-    });
-    await userEvent.click(
-      within(dialog).getByRole("button", { name: "Archive" }),
-    );
-
+  test("archive keeps the title association and Restore updates the current list", async () => {
+    await searchRows([torrent]);
+    vi.mocked(archiveTorrent).mockResolvedValue({ ...torrent, archived: true });
+    vi.mocked(restoreTorrent).mockResolvedValue(torrent);
+    await rowAction("Archive");
+    await confirm("Archive");
     expect(archiveTorrent).toHaveBeenCalledWith(torrent.hash);
-    await waitFor(() => expect(screen.queryByText(torrent.name)).toBeNull());
+    await userEvent.click(screen.getByText("Active"));
+    expect(await screen.findByText("No matching torrents.")).toBeTruthy();
+    await userEvent.click(screen.getByText("Clear filters"));
+    await rowAction("Restore");
+    await confirm("Restore");
+    expect(restoreTorrent).toHaveBeenCalledWith(torrent.hash, undefined);
+    expect(await screen.findByText(torrent.name)).toBeTruthy();
+    expect(listTorrentsByImdbCode).toHaveBeenCalledTimes(1);
+  });
+  test("legacy archives require a real IMDb code to restore", async () => {
+    await searchRows([{ ...torrent, imdbCode: "0", archived: true }], "0");
+    vi.mocked(restoreTorrent).mockResolvedValue(torrent);
+    await rowAction("Restore");
+    await confirm("Restore");
+    expect(restoreTorrent).not.toHaveBeenCalled();
+    const modal = within(screen.getByRole("dialog"));
+    await userEvent.type(modal.getByLabelText(/IMDb code/i), torrent.imdbCode);
+    await confirm("Restore");
+    expect(restoreTorrent).toHaveBeenCalledWith(torrent.hash, torrent.imdbCode);
+    expect(await screen.findByText("No torrents found.")).toBeTruthy();
+  });
+  test("details reuse list data and editing without changing the rounded size preserves bytes", async () => {
+    const original = { ...torrent, size: 2000000000 };
+    await searchRows([original]);
+    await userEvent.type(screen.getByLabelText("Filter by name"), "movie");
+    await userEvent.click(screen.getByRole("link", { name: torrent.name }));
+    await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    vi.mocked(updateTorrent).mockResolvedValue({
+      ...original,
+      name: "Movie renamed",
+    });
+    const name = within(await screen.findByRole("dialog")).getByLabelText(
+      /name/i,
+    );
+    await userEvent.clear(name);
+    await userEvent.type(name, "Movie renamed");
+    await confirm("Save");
+    expect(updateTorrent).toHaveBeenCalledWith(
+      torrent.hash,
+      expect.objectContaining({ size: original.size }),
+    );
+    await userEvent.click(
+      await screen.findByRole("link", { name: "Back to results" }),
+    );
+    expect(await screen.findByText("Movie renamed")).toBeTruthy();
+    expect(screen.getByDisplayValue("movie")).toBeTruthy();
+    expect(getTorrentByHash).not.toHaveBeenCalled();
+  });
+  test("a direct link can retry a failure and invalid credentials return to login", async () => {
+    setSecretKey("secret");
+    window.history.replaceState(null, "", `/#/torrents/${torrent.hash}`);
+    vi.mocked(getTorrentByHash)
+      .mockRejectedValueOnce(new ApiError(500, "Temporarily unavailable"))
+      .mockRejectedValueOnce(new ApiAuthenticationError(401, "Key expired"));
+    renderApp();
+    await userEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    expect(
+      await screen.findByRole("group", { name: "Admin access" }),
+    ).toBeTruthy();
+    expect(getTorrentByHash).toHaveBeenCalledWith(torrent.hash);
   });
 
   test("caches a typed hash in TorBox", async () => {
@@ -250,15 +341,18 @@ describe("App", () => {
 
     renderApp();
 
-    const hashSearch = screen.getByRole("group", { name: "Search by hash" });
+    vi.mocked(getTorrentByHash).mockRejectedValue(
+      new ApiError(404, "Torrent not found"),
+    );
     await userEvent.type(
-      within(hashSearch).getByLabelText(/torrent hash/i),
-      torrent.hash,
+      screen.getByLabelText(/torrent hash/i),
+      torrent.hash + "{enter}",
     );
+    await userEvent.click(await screen.findByRole("button", { name: "Cache" }));
     await userEvent.click(
-      within(hashSearch).getByRole("button", { name: "Cache" }),
+      screen.getByRole("button", { name: "Create torrent" }),
     );
-
+    expect(await screen.findByDisplayValue(torrent.hash)).toBeTruthy();
     await waitFor(() =>
       expect(cacheTorrent).toHaveBeenCalledWith(torrent.hash),
     );
@@ -280,7 +374,7 @@ describe("App", () => {
 
     renderApp();
 
-    const imdbSearch = screen.getByRole("group", { name: "Search by IMDb" });
+    const imdbSearch = screen.getByRole("search");
     await userEvent.type(
       within(imdbSearch).getByLabelText(/imdb code/i),
       "tt1234567",
@@ -293,7 +387,7 @@ describe("App", () => {
     if (!row) {
       throw new Error("Torrent row was not rendered");
     }
-    await userEvent.click(within(row).getByRole("button", { name: "Cache" }));
+    await rowAction("Cache");
 
     await waitFor(() =>
       expect(cacheTorrent).toHaveBeenCalledWith(torrent.hash),
@@ -303,7 +397,7 @@ describe("App", () => {
 
 function renderApp() {
   return render(
-    <MantineProvider theme={theme} defaultColorScheme="light">
+    <MantineProvider env="test" theme={theme} defaultColorScheme="light">
       <Notifications />
       <App />
     </MantineProvider>,
@@ -317,4 +411,24 @@ function mockTorrent(index: number): TorrentDto {
     name: `Torrent ${index}`,
     seeders: 100 - index,
   };
+}
+
+async function searchRows(rows: TorrentDto[], code = torrent.imdbCode) {
+  setSecretKey("secret");
+  vi.mocked(listTorrentsByImdbCode).mockResolvedValue(rows);
+  renderApp();
+  await userEvent.type(
+    screen.getByLabelText(/torrent hash/i),
+    code + "{enter}",
+  );
+  await screen.findByRole("table");
+}
+async function rowAction(name: string) {
+  await userEvent.click(screen.getByRole("button", { name: /Actions for/ }));
+  await userEvent.click(await screen.findByRole("menuitem", { name }));
+}
+async function confirm(name: string) {
+  await userEvent.click(
+    within(await screen.findByRole("dialog")).getByRole("button", { name }),
+  );
 }

@@ -515,3 +515,31 @@ func TestEZTVReturnsFirstPageWhenNextPageFails(t *testing.T) {
 		t.Fatalf("EZTV rows = %d, pages = %v, err = %v", len(got), requests, err)
 	}
 }
+
+func TestArchivedHashesExcludedFromFirstAndFreshSearch(t *testing.T) {
+	ctx := t.Context()
+	store := testStore(t, ":memory:")
+	target := media{Kind: movie, ImdbID: 1234, ImdbCode: "tt0001234"}
+	active := strings.Repeat("d", 40)
+	rows := []torrent{{active, "active", minFileSize, 10}}
+	for i, id := range []int64{0, 1234, 5678} {
+		hash := strings.Repeat(string(rune('a'+i)), 40)
+		row := torrent{hash, "archived", minFileSize, 1}
+		if _, err := store.createTorrent(ctx, indexedTorrent{torrent: row, ImdbID: id}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.archiveTorrent(ctx, hash); err != nil {
+			t.Fatal(err)
+		}
+		rows = append(rows, torrent{strings.ToUpper(hash), "rediscovered", minFileSize, 500})
+	}
+	source := provider{"test", func(context.Context, media, searchScope) ([]torrent, error) { return rows, nil }}
+	idx := newIndexer(ctx, store, imdbProviders{movieSearch: {source}})
+	defer idx.close()
+	for _, wantFresh := range []bool{false, true} {
+		got, fresh, err := idx.candidates(ctx, target)
+		if err != nil || fresh != wantFresh || len(got) != 1 || got[0].Hash != active {
+			t.Fatalf("fresh %v candidates: %+v, %v", fresh, got, err)
+		}
+	}
+}
