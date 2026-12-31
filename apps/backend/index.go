@@ -146,7 +146,7 @@ func enrichIndexed(rows []indexedTorrent, target media) []candidate {
 		if t.HasFiles && !metadataMatches(m, target) {
 			m.SeasonFrom, m.SeasonTo, m.EpisodeFrom, m.EpisodeTo = 0, 0, 0, 0
 		}
-		out = append(out, candidate{t.torrent, m, t.LastCachedAt.Int64, t.LastCheckedAt.Int64})
+		out = append(out, candidate{t.torrent, m, t.LastCachedAt.Int64})
 	}
 	return out
 }

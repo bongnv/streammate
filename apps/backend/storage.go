@@ -220,7 +220,14 @@ func (s *storage) restoreTorrent(ctx context.Context, hash string, imdbID int64)
 	return t, problem(400, "This torrent already has an IMDb code")
 }
 
-const partialCacheRecheck = 30 * 24 * time.Hour
+// A nil check time means no cooldown. Keep the last cache hit and inventory.
+// Cache requests also work for hashes that are not indexed yet.
+func (s *storage) resetCooldown(ctx context.Context, hash string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE indexed_torrent SET last_checked_at=NULL WHERE hash=?`, hash)
+	return err
+}
+
+const cacheRecheckInterval = 30 * 24 * time.Hour
 
 type probePriority int
 
@@ -230,37 +237,43 @@ const (
 	probeSkip
 )
 
-// Uninspected torrents for the original title and exact file matches are
-// normal probes. Only the original title can recheck a missing assignment.
+// A TorBox miss and a missing assignment share one cooldown and priority.
+// Use the stored check times even for fresh provider results without history.
 func (s *storage) probePriorities(ctx context.Context, target media, hashes []string, now time.Time) (map[string]probePriority, error) {
 	season, episode := target.episodePair()
+	cutoff := now.Add(-cacheRecheckInterval).UnixMilli()
 	priorities := make(map[string]probePriority)
 	for batch := range slices.Chunk(hashes, 900) {
-		args := []any{target.ImdbID, season, episode, now.Add(-partialCacheRecheck).UnixMilli()}
+		args := []any{target.ImdbID, season, episode}
 		for _, hash := range batch {
 			args = append(args, hash)
 		}
 		rows, err := s.db.QueryContext(ctx, `
-			SELECT hash, t.archived=0 AND t.imdb_id=?1 AND t.last_checked_at IS NOT NULL AND t.last_checked_at<=?4
-			FROM indexed_torrent t
-			WHERE (t.archived = 1 OR NOT (
-				(t.imdb_id = ?1 AND NOT EXISTS (SELECT 1 FROM torrent_file WHERE hash = t.hash))
-				OR EXISTS (SELECT 1 FROM torrent_file f WHERE f.hash = t.hash
+			SELECT hash, archived, imdb_id = ?1, coalesce(last_checked_at, 0), coalesce(last_cached_at, 0),
+				EXISTS (SELECT 1 FROM torrent_file WHERE hash = t.hash),
+				EXISTS (SELECT 1 FROM torrent_file f WHERE f.hash = t.hash
 					AND f.imdb_id = ?1 AND f.season IS ?2 AND f.episode IS ?3)
-			)) AND hash IN (?`+strings.Repeat(",?", len(batch)-1)+")", args...)
+			FROM indexed_torrent t WHERE hash IN (?`+strings.Repeat(",?", len(batch)-1)+")", args...)
 		if err != nil {
 			return nil, err
 		}
 		for rows.Next() {
 			var hash string
-			var due bool
-			if err := rows.Scan(&hash, &due); err != nil {
+			var archived, owner, hasFiles, matches bool
+			var checked, cached int64
+			if err := rows.Scan(&hash, &archived, &owner, &checked, &cached, &hasFiles, &matches); err != nil {
 				rows.Close()
 				return nil, err
 			}
-			priorities[hash] = probeSkip
-			if due {
-				priorities[hash] = probeRecheck
+			switch {
+			case archived || (!owner && !matches):
+				priorities[hash] = probeSkip
+			case checked > cached || (hasFiles && !matches):
+				if checked <= cutoff {
+					priorities[hash] = probeRecheck
+				} else {
+					priorities[hash] = probeSkip
+				}
 			}
 		}
 		if err := rows.Err(); err != nil {

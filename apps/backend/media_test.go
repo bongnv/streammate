@@ -219,39 +219,38 @@ func TestMergeCandidatesKeepsBestKnownFields(t *testing.T) {
 }
 
 func TestCompareCandidateOrdersCacheChecks(t *testing.T) {
-	item := func(name string, cachedAt, checkedAt, seeds int64) candidate {
-		return candidate{torrent: torrent{Name: name, Seeds: seeds}, metadata: parseMetadata(name), LastCachedAt: cachedAt, LastCheckedAt: checkedAt}
+	item := func(name string, cachedAt, seeds int64) candidate {
+		return candidate{torrent: torrent{Name: name, Seeds: seeds}, metadata: parseMetadata(name), LastCachedAt: cachedAt}
 	}
 	items := []candidate{
-		item("Example 1080p", 300, 300, 50),
-		item("Example 2160p", 0, 0, 90),
-		item("Example 2160p", 100, 100, 10),
-		item("Example 2160p HDR", 0, 200, 1),
-		item("Example 2160p", 100, 100, 40),
-		item("Example 2160p HDR", 50, 50, 1),
-		item("Example 2160p", 150, 150, 1),
-		item("Example 2160p HDR", 0, 0, 99),
-		item("Example 1080p", 300, 500, 99),
+		item("Example 1080p", 300, 50),
+		item("Example 2160p", 0, 90),
+		item("Example 2160p", 100, 10),
+		item("Example 2160p HDR", 0, 1),
+		item("Example 2160p", 100, 40),
+		item("Example 2160p HDR", 50, 1),
+		item("Example 2160p", 150, 1),
+		item("Example 2160p HDR", 0, 99),
+		item("Example 1080p", 300, 99),
 	}
 	slices.SortStableFunc(items, func(a, b candidate) int { return compareCandidate(a, b, movie) })
 	var got []string
 	for _, c := range items {
-		got = append(got, fmt.Sprintf("%s/%d/%d/%d", c.Name, c.LastCachedAt, c.LastCheckedAt, c.Seeds))
+		got = append(got, fmt.Sprintf("%s/%d/%d", c.Name, c.LastCachedAt, c.Seeds))
 	}
 	want := []string{
 		// Seen cached: best quality, then most recently cached, then most seeds.
-		"Example 2160p HDR/50/50/1",
-		"Example 2160p/150/150/1",
-		"Example 2160p/100/100/40",
-		"Example 2160p/100/100/10",
+		"Example 2160p HDR/50/1",
+		"Example 2160p/150/1",
+		"Example 2160p/100/40",
+		"Example 2160p/100/10",
 		// Never checked at the same resolution.
-		"Example 2160p HDR/0/0/99",
-		"Example 2160p/0/0/90",
-		// Lower resolution comes after every 4K torrent that is not a known miss.
-		"Example 1080p/300/300/50",
-		// Known misses come last.
-		"Example 2160p HDR/0/200/1",
-		"Example 1080p/300/500/99",
+		"Example 2160p HDR/0/99",
+		"Example 2160p HDR/0/1",
+		"Example 2160p/0/90",
+		// Lower resolution comes after every 4K torrent in the same tier.
+		"Example 1080p/300/99",
+		"Example 1080p/300/50",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("order = %v, want %v", got, want)

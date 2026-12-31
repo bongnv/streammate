@@ -12,6 +12,7 @@ const paths = {
     "M6 17a5 5 0 0 1-1-9 7 7 0 0 1 13 0A4.5 4.5 0 0 1 18 17M12 21V10m-4 4 4-4 4 4",
   edit: "M4 16 17 3a2 2 0 0 1 3 3L7 19l-4 1zM14 6l3 3M12 20h9",
   archive: "M3 4h18v4H3zM5 8v12h14V8M10 12h4",
+  cooldown: "M4 10a8 8 0 1 1 1 7M4 4v6h6M12 8v5l3 2",
   restore: "M4 10a8 8 0 1 1 1 7M4 4v6h6",
   back: "M20 12H4m7-7-7 7 7 7",
   check: "M4 12l5 5L20 6",

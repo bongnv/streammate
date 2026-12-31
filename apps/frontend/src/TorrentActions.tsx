@@ -42,7 +42,8 @@ export function TorrentActions({
   const { hash, archived } = torrent;
   const archive = () => actions.open({ type: "archive", torrent });
   const edit = () => actions.open({ type: "edit", torrent });
-  const cache = () => actions.cache(hash);
+  const cache = () => actions.runCacheAction(hash, "cache");
+  const reset = () => actions.runCacheAction(hash, "reset");
   const label = archived ? "Restore" : "Archive";
   const statusIcon = <Icon name={archived ? "restore" : "archive"} />;
   if (inline)
@@ -50,10 +51,20 @@ export function TorrentActions({
       <Group gap="xs">
         <Button
           leftSection={<Icon name="cache" />}
-          loading={actions.busy}
+          loading={actions.busy === "cache"}
+          disabled={actions.busy !== null}
           onClick={cache}
         >
           Cache
+        </Button>
+        <Button
+          variant="default"
+          leftSection={<Icon name="cooldown" />}
+          loading={actions.busy === "reset"}
+          disabled={actions.busy !== null}
+          onClick={reset}
+        >
+          Reset cooldown
         </Button>
         <Button
           variant="default"
@@ -108,11 +119,18 @@ export function TorrentActions({
           Copy hash
         </Menu.Item>
         <Menu.Item
-          disabled={actions.busy}
+          disabled={actions.busy !== null}
           onClick={cache}
           leftSection={<Icon name="cache" />}
         >
           Cache
+        </Menu.Item>
+        <Menu.Item
+          disabled={actions.busy !== null}
+          onClick={reset}
+          leftSection={<Icon name="cooldown" />}
+        >
+          Reset cooldown
         </Menu.Item>
         <Menu.Item onClick={edit} leftSection={<Icon name="edit" />}>
           Edit

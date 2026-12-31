@@ -76,8 +76,9 @@ export function TorrentDetails({
             <Code className={styles.identifier}>{hash}</Code>
             <Group>
               <Button
-                loading={actions.busy}
-                onClick={() => actions.cache(hash)}
+                loading={actions.busy === "cache"}
+                disabled={actions.busy !== null}
+                onClick={() => actions.runCacheAction(hash, "cache")}
               >
                 Cache
               </Button>

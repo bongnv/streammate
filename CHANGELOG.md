@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.3.0
+
+### Added
+
+- Choose **Reset cooldown** from a torrent’s row menu or detail page to let Streammate check it again on a future stream request. This does not request a download or contact TorBox.
+
+### Changed
+
+- **Cache** also clears the cooldown when TorBox accepts the request, even if the download is still in progress.
+- Streammate waits 30 days before checking an uncached torrent again. These retries share the same priority as checks for missing files and run after normal checks.
+
 ## 3.2.0
 
 ### Added

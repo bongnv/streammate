@@ -392,7 +392,7 @@ const (
 )
 
 // Recheck assignments after each network call. Use spare probe capacity for
-// stale partial inventories only after all normal candidates have had a turn.
+// misses and partial inventories only after all normal candidates have had a turn.
 func (s *storage) nextProbeBatch(ctx context.Context, target media, remaining []candidate) ([]candidate, []candidate, error) {
 	now := time.Now()
 	batch := make([]candidate, 0, cacheBatchSize)
@@ -422,7 +422,11 @@ func (s *storage) nextProbeBatch(ctx context.Context, target media, remaining []
 	}
 	n := min(cacheBatchSize-len(batch), len(rechecks))
 	batch = append(batch, rechecks[:n]...)
-	return batch, append(remaining, rechecks[n:]...), nil
+	// Deferred candidates ranked ahead of the unscanned tail.
+	if n < len(rechecks) {
+		remaining = append(rechecks[n:], remaining...)
+	}
+	return batch, remaining, nil
 }
 
 // streams checks the best candidates at or below maxResolution against the

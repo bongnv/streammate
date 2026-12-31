@@ -95,6 +95,13 @@ export function restoreTorrent(
   ).then(normalizeTorrent);
 }
 
+export function resetCooldown(hash: string): Promise<TorrentDto> {
+  return apiRequest<unknown>(
+    `/api/torrents/${encodeURIComponent(hash)}/reset-cooldown`,
+    { method: "POST" },
+  ).then(normalizeTorrent);
+}
+
 export function cacheTorrent(hash: string): Promise<CacheTorrentResult> {
   return apiRequest<unknown>(
     `/api/torrents/${encodeURIComponent(hash)}/cache`,

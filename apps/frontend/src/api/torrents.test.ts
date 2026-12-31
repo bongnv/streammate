@@ -5,6 +5,7 @@ import {
   archiveTorrent,
   restoreTorrent,
   cacheTorrent,
+  resetCooldown,
   createTorrent,
   getTorrentByHash,
   listTorrentsByImdbCode,
@@ -145,6 +146,16 @@ describe("torrent API client", () => {
       `/api/torrents/${HASH}`,
       expect.objectContaining({ method: "PUT" }),
     );
+  });
+
+  test("resets only the selected torrent's cooldown", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(TORRENT));
+    const result = await resetCooldown(HASH);
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/torrents/${HASH}/reset-cooldown`,
+      expect.objectContaining({ method: "POST", body: undefined }),
+    );
+    expect(result.lastCachedAt).toEqual(new Date(TORRENT.lastCachedAt));
   });
 
   test("archives a torrent", async () => {

@@ -58,6 +58,7 @@ func (s *server) routes() http.Handler {
 		api.Put("/torrents/{hash}", send(s.adminHash(s.update)))
 		api.Post("/torrents/{hash}/archive", send(s.adminHash(s.archive)))
 		api.Post("/torrents/{hash}/restore", send(s.adminHash(s.restore)))
+		api.Post("/torrents/{hash}/reset-cooldown", send(s.adminHash(s.resetCooldown)))
 		api.Post("/torrents/{hash}/cache", send(s.adminHash(s.cache)))
 	})
 	router.Route("/{key}", func(addon chi.Router) {
@@ -517,9 +518,19 @@ func (s *server) restore(w http.ResponseWriter, r *http.Request, hash string) er
 	return s.writeTorrent(w, r, 200, t)
 }
 
+func (s *server) resetCooldown(w http.ResponseWriter, r *http.Request, hash string) error {
+	if err := s.store.resetCooldown(r.Context(), hash); err != nil {
+		return err
+	}
+	return s.get(w, r, hash)
+}
+
 func (s *server) cache(w http.ResponseWriter, r *http.Request, hash string) error {
 	t, exists, err := s.torbox.ensureTorrent(r.Context(), hash)
 	if err != nil {
+		return err
+	}
+	if err := s.store.resetCooldown(r.Context(), hash); err != nil {
 		return err
 	}
 	writeJSON(w, 200, struct {

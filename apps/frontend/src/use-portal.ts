@@ -3,6 +3,7 @@ import { notifications } from "@mantine/notifications";
 import { ApiError } from "./api/errors";
 import {
   cacheTorrent,
+  resetCooldown,
   type CacheTorrentResult,
   getTorrentByHash,
   listTorrentsByImdbCode,
@@ -20,9 +21,10 @@ type Dialog =
   | { type: "archive" | "edit"; torrent: TorrentDto };
 type Results = { imdbCode: string; rows: TorrentDto[] };
 type Lookup = { hash: string; row?: TorrentDto; error?: string };
+type CacheAction = "cache" | "reset";
 export type Actions = {
-  cache: (hash: string) => void;
-  busy: boolean;
+  runCacheAction: (hash: string, action: CacheAction) => void;
+  busy: CacheAction | null;
   open: (dialog: Dialog) => void;
 };
 export const listUrl = "#/torrents";
@@ -57,7 +59,7 @@ export function usePortal(onError: (error: unknown) => string) {
   const [options, setOptions] = useState(defaults);
   const [searchError, setSearchError] = useState("");
   const [searching, setSearching] = useState(false);
-  const [caching, setCaching] = useState(false);
+  const [busy, setBusy] = useState<CacheAction | null>(null);
   const [dialog, open] = useState<Dialog | null>(null);
   const [lookup, setLookup] = useState<Lookup | null>(null);
   const listed = hash
@@ -114,18 +116,27 @@ export function usePortal(onError: (error: unknown) => string) {
       setSearching(false);
     }
   }
-  async function cache(hash: string) {
-    setCaching(true);
+  async function runCacheAction(hash: string, action: CacheAction) {
+    setBusy(action);
     try {
-      const result = await cacheTorrent(hash);
-      notifications.show({
-        color: "teal",
-        message: getCacheSuccessMessage(result),
-      });
+      if (action === "reset") {
+        await resetCooldown(hash);
+        notifications.show({
+          color: "teal",
+          message:
+            "Cooldown reset. Streammate can check this torrent on the next stream request.",
+        });
+      } else {
+        const result = await cacheTorrent(hash);
+        notifications.show({
+          color: "teal",
+          message: getCacheSuccessMessage(result),
+        });
+      }
     } catch (e) {
       notifications.show({ color: "red", message: onError(e) });
     } finally {
-      setCaching(false);
+      setBusy(null);
     }
   }
   function onSaved(saved: TorrentDto) {
@@ -146,7 +157,7 @@ export function usePortal(onError: (error: unknown) => string) {
     detail,
     retry: () => setLookup(null),
     dialog,
-    actions: { open, cache, busy: caching },
+    actions: { open, runCacheAction, busy },
     saveProps: { onSaved, onClose: () => open(null), onError },
   };
 }

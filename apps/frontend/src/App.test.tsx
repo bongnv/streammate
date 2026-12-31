@@ -20,6 +20,7 @@ import {
   restoreTorrent,
   updateTorrent,
   cacheTorrent,
+  resetCooldown,
   createTorrent,
   listTorrentsByImdbCode,
   TorrentDto,
@@ -42,6 +43,7 @@ vi.mock("./api/torrents", async () => {
     archiveTorrent: vi.fn(),
     restoreTorrent: vi.fn(),
     cacheTorrent: vi.fn(),
+    resetCooldown: vi.fn(),
   };
 });
 
@@ -73,6 +75,7 @@ describe("App", () => {
     vi.mocked(updateTorrent).mockReset();
     vi.mocked(archiveTorrent).mockReset();
     vi.mocked(cacheTorrent).mockReset();
+    vi.mocked(resetCooldown).mockReset();
     vi.mocked(createTorrent).mockReset();
     vi.mocked(listTorrentsByImdbCode).mockReset();
   });
@@ -577,6 +580,20 @@ describe("App", () => {
       ids: [7],
       applyParent: true,
     });
+  });
+
+  test("resets cooldown from the row and detail without requesting a download", async () => {
+    vi.mocked(resetCooldown).mockResolvedValue(torrent);
+    await searchRows([torrent]);
+    await rowAction("Reset cooldown");
+    await screen.findByText(/Cooldown reset/);
+    expect(resetCooldown).toHaveBeenCalledWith(torrent.hash);
+    await userEvent.click(screen.getByRole("link", { name: torrent.name }));
+    const reset = await screen.findByRole("button", { name: "Reset cooldown" });
+    await userEvent.click(reset);
+    await waitFor(() => expect(resetCooldown).toHaveBeenCalledTimes(2));
+    expect(resetCooldown).toHaveBeenLastCalledWith(torrent.hash);
+    expect(cacheTorrent).not.toHaveBeenCalled();
   });
 
   test("caches torrents from search result rows", async () => {

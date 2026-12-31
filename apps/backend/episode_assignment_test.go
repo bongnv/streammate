@@ -69,6 +69,14 @@ func TestKnownEpisodeFilteringBeforeProbeBudget(t *testing.T) {
 	}
 	wanted := items[count-1].Hash
 	store := seedStreamStore(t, items)
+	// These files came from recent cache hits, not manually reset cooldowns.
+	hashes := make([]string, len(items))
+	for i, item := range items {
+		hashes[i] = item.Hash
+	}
+	if err := store.markChecked(ctx, hashes, hashes, nil); err != nil {
+		t.Fatal(err)
+	}
 	// Only the last torrent was corrected to episode two. All names still say episode one.
 	_, err := store.db.Exec(`INSERT INTO torrent_file (hash,path,size,imdb_id,season,episode)
  SELECT hash,'Show.S01E01.mkv',size,imdb_id,1,CASE WHEN hash=? THEN 2 ELSE 1 END FROM indexed_torrent`, wanted)

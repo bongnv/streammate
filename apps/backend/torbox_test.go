@@ -411,15 +411,14 @@ func TestTorBoxRecordsCacheChecks(t *testing.T) {
 		}
 		rows = append(rows, row)
 	}
-	got := enrichIndexed(rows, media{Kind: movie})
-	if got[0].LastCheckedAt == 0 || got[0].LastCachedAt != got[0].LastCheckedAt || got[0].knownMiss() {
-		t.Errorf("hit = %+v", got[0])
+	if !rows[0].LastCheckedAt.Valid || rows[0].LastCachedAt != rows[0].LastCheckedAt {
+		t.Errorf("hit = %+v", rows[0])
 	}
-	if got[1].LastCheckedAt == 0 || got[1].LastCachedAt != 0 || !got[1].knownMiss() {
-		t.Errorf("miss = %+v", got[1])
+	if !rows[1].LastCheckedAt.Valid || rows[1].LastCachedAt.Valid {
+		t.Errorf("miss = %+v", rows[1])
 	}
-	if got[2].LastCheckedAt != 0 || got[2].knownMiss() {
-		t.Errorf("unchecked = %+v", got[2])
+	if rows[2].LastCheckedAt.Valid || rows[2].LastCachedAt.Valid {
+		t.Errorf("unchecked = %+v", rows[2])
 	}
 }
 
