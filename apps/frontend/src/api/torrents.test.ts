@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { ApiError } from "./errors";
-import { setSecretKey } from "../auth/session-key";
+import { setSecretKey } from "../auth/secret-key";
 import {
   archiveTorrent,
   restoreTorrent,
@@ -35,7 +35,7 @@ describe("torrent API client", () => {
   const fetchMock = vi.fn();
 
   beforeEach(() => {
-    window.sessionStorage.clear();
+    window.localStorage.clear();
     setSecretKey("secret");
     fetchMock.mockReset();
     vi.stubGlobal("fetch", fetchMock);

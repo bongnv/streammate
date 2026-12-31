@@ -1,18 +1,20 @@
 import { beforeEach, describe, expect, test } from "vitest";
-import { clearSecretKey, getSecretKey, setSecretKey } from "./session-key";
+import { clearSecretKey, getSecretKey, setSecretKey } from "./secret-key";
 
-describe("session key helpers", () => {
+describe("secret key helpers", () => {
   beforeEach(() => {
-    window.sessionStorage.clear();
+    window.localStorage.clear();
   });
 
   test("returns null when no key is stored", () => {
     expect(getSecretKey()).toBeNull();
   });
 
-  test("stores a trimmed secret key in sessionStorage", () => {
+  test("stores a trimmed secret key in localStorage", () => {
     setSecretKey("  secret  ");
 
+    expect(window.localStorage.getItem("streammate.secretKey")).toBe("secret");
+    expect(window.sessionStorage.getItem("streammate.secretKey")).toBeNull();
     expect(getSecretKey()).toBe("secret");
   });
 

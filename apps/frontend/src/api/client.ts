@@ -1,4 +1,4 @@
-import { clearSecretKey, getSecretKey } from "../auth/session-key";
+import { clearSecretKey, getSecretKey } from "../auth/secret-key";
 import { getApiUrl } from "../config";
 import {
   ApiAuthenticationError,
@@ -27,7 +27,10 @@ export async function apiRequest<T>(
   });
 
   if (!response.ok) {
-    if (isApiAuthenticationStatus(response.status)) {
+    if (
+      isApiAuthenticationStatus(response.status) &&
+      getSecretKey() === secretKey
+    ) {
       clearSecretKey();
     }
 

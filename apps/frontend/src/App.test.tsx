@@ -21,7 +21,7 @@ import {
   listTorrentsByImdbCode,
   TorrentDto,
 } from "./api/torrents";
-import { setSecretKey } from "./auth/session-key";
+import { clearSecretKey, setSecretKey } from "./auth/secret-key";
 import { theme } from "./theme";
 
 vi.mock("./api/torrents", async () => {
@@ -60,7 +60,7 @@ describe("App", () => {
 
   beforeEach(() => {
     window.history.replaceState(null, "", "/");
-    window.sessionStorage.clear();
+    window.localStorage.clear();
     vi.mocked(getTorrentByHash).mockReset();
     vi.mocked(restoreTorrent).mockReset();
     vi.mocked(updateTorrent).mockReset();
@@ -70,7 +70,7 @@ describe("App", () => {
     vi.mocked(listTorrentsByImdbCode).mockReset();
   });
 
-  test("requires a session secret key before showing torrent management", async () => {
+  test("requires a saved secret key before showing torrent management", async () => {
     renderApp();
 
     expect(screen.getByRole("group", { name: "Admin access" })).toBeTruthy();
@@ -80,9 +80,28 @@ describe("App", () => {
     await userEvent.click(screen.getByRole("button", { name: "Continue" }));
 
     expect(screen.getByRole("heading", { name: "Torrents" })).toBeTruthy();
-    expect(window.sessionStorage.getItem("streammate.secretKey")).toBe(
-      "secret",
-    );
+    expect(window.localStorage.getItem("streammate.secretKey")).toBe("secret");
+    await userEvent.click(screen.getByRole("button", { name: "Clear key" }));
+    expect(window.localStorage.getItem("streammate.secretKey")).toBeNull();
+    expect(screen.getByRole("group", { name: "Admin access" })).toBeTruthy();
+  });
+
+  test("notifies the user when the browser blocks saving the key", async () => {
+    renderApp();
+    const write = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementationOnce(() => {
+        throw new DOMException("Storage disabled", "SecurityError");
+      });
+    try {
+      await userEvent.type(screen.getByLabelText(/secret key/i), "secret");
+      await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+      expect(
+        screen.getByText("Allow browser storage to save your key."),
+      ).toBeTruthy();
+    } finally {
+      write.mockRestore();
+    }
   });
 
   test("searches by IMDb code and renders torrent rows", async () => {
@@ -317,7 +336,10 @@ describe("App", () => {
     window.history.replaceState(null, "", `/#/torrents/${torrent.hash}`);
     vi.mocked(getTorrentByHash)
       .mockRejectedValueOnce(new ApiError(500, "Temporarily unavailable"))
-      .mockRejectedValueOnce(new ApiAuthenticationError(401, "Key expired"));
+      .mockImplementationOnce(async () => {
+        clearSecretKey();
+        throw new ApiAuthenticationError(401, "Key expired");
+      });
     renderApp();
     await userEvent.click(await screen.findByRole("button", { name: "Retry" }));
     expect(

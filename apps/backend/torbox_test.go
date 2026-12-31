@@ -427,35 +427,45 @@ func TestTorBoxRecordsCacheChecks(t *testing.T) {
 	}
 }
 
-func TestArchiveDuringCacheCheck(t *testing.T) {
-	ctx := t.Context()
-	store := testStore(t, ":memory:")
-	items := make([]candidate, cacheBatchSize+1)
-	for i := range items {
-		items[i] = candidate{torrent: torrent{Hash: fmt.Sprintf("%040x", i+1), Seeds: 100 - int64(i)}}
-	}
-	first, last := items[0].Hash, items[len(items)-1].Hash
-	for _, hash := range []string{first, last} {
-		if _, err := store.createTorrent(ctx, indexedTorrent{torrent: torrent{Hash: hash}, ImdbID: 1234}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var probes []string
-	client := testUpstream(func(r *http.Request) (int, string) {
-		if strings.HasSuffix(r.URL.Path, "/mylist") {
-			return 200, `{"success":true,"data":[]}`
-		}
-		probes = append(probes, r.URL.Query()["hash"]...)
-		for _, hash := range []string{first, last} {
-			if _, err := store.archiveTorrent(ctx, hash); err != nil {
-				t.Error(err)
+func TestTorrentChangesDuringCacheCheck(t *testing.T) {
+	for _, change := range []string{"archive", "reassign"} {
+		t.Run(change, func(t *testing.T) {
+			ctx := t.Context()
+			store := testStore(t, ":memory:")
+			items := make([]candidate, cacheBatchSize+1)
+			for i := range items {
+				items[i] = candidate{torrent: torrent{Hash: fmt.Sprintf("%040x", i+1), Seeds: 100 - int64(i)}}
 			}
-		}
-		return 200, fmt.Sprintf(`{"success":true,"data":[{"hash":%q,"files":[{"id":1,"name":"Example.mkv","size":700000000}]}]}`, first)
-	})
-	box := &torBox{store: store, upstream: client, token: "token", lifecycle: ctx}
-	streams, err := box.streams(ctx, "", media{Kind: movie}, 2160, items)
-	if err != nil || len(probes) != cacheBatchSize || slices.Contains(probes, last) || len(streams) != 0 {
-		t.Fatalf("checked %d hashes, returned %d streams, err=%v", len(probes), len(streams), err)
+			first, last := items[0].Hash, items[len(items)-1].Hash
+			for _, hash := range []string{first, last} {
+				if _, err := store.createTorrent(ctx, indexedTorrent{torrent: torrent{Hash: hash}, ImdbID: 1234}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var probes []string
+			client := testUpstream(func(r *http.Request) (int, string) {
+				if strings.HasSuffix(r.URL.Path, "/mylist") {
+					return 200, `{"success":true,"data":[]}`
+				}
+				probes = append(probes, r.URL.Query()["hash"]...)
+				for _, hash := range []string{first, last} {
+					var err error
+					if change == "archive" {
+						_, err = store.archiveTorrent(ctx, hash)
+					} else {
+						_, err = store.updateTorrent(ctx, indexedTorrent{torrent: torrent{Hash: hash}, ImdbID: 5678})
+					}
+					if err != nil {
+						t.Error(err)
+					}
+				}
+				return 200, fmt.Sprintf(`{"success":true,"data":[{"hash":%q,"files":[{"id":1,"name":"Example.mkv","size":700000000}]}]}`, first)
+			})
+			box := &torBox{store: store, upstream: client, token: "token", lifecycle: ctx}
+			streams, err := box.streams(ctx, "", media{Kind: movie, ImdbID: 1234}, 2160, items)
+			if err != nil || len(probes) != cacheBatchSize || slices.Contains(probes, last) || len(streams) != 0 {
+				t.Fatalf("checked %d hashes, returned %d streams, err=%v", len(probes), len(streams), err)
+			}
+		})
 	}
 }

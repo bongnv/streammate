@@ -13,9 +13,14 @@ import {
 } from "@mantine/core";
 import { useForm } from "@mantine/form";
 import { notifications } from "@mantine/notifications";
-import { useCallback, useState } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 import { ApiAuthenticationError, ApiError } from "./api/errors";
-import { clearSecretKey, getSecretKey, setSecretKey } from "./auth/session-key";
+import {
+  clearSecretKey,
+  getSecretKey,
+  setSecretKey,
+  subscribeToSecretKey,
+} from "./auth/secret-key";
 import { ArchiveDialog } from "./ArchiveDialog";
 import { TorrentEditor } from "./TorrentEditor";
 import { TorrentList } from "./TorrentList";
@@ -24,7 +29,9 @@ import { Icon } from "./Icon";
 import { usePortal } from "./use-portal";
 
 export function App() {
-  const [authorized, setAuthorized] = useState(() => Boolean(getSecretKey()));
+  const authorized = useSyncExternalStore(subscribeToSecretKey, () =>
+    Boolean(getSecretKey()),
+  );
   const login = useForm({
     initialValues: { secretKey: "" },
     validate: {
@@ -33,8 +40,6 @@ export function App() {
   });
   const handleError = useCallback((error: unknown) => {
     if (error instanceof ApiAuthenticationError) {
-      clearSecretKey();
-      setAuthorized(false);
       notifications.show({
         color: "red",
         message: "Secret key is invalid or expired",
@@ -64,7 +69,6 @@ export function App() {
               px="xs"
               onClick={() => {
                 clearSecretKey();
-                setAuthorized(false);
                 notifications.show({ message: "Secret key cleared" });
               }}
             >
@@ -83,14 +87,21 @@ export function App() {
             <Fieldset legend="Admin access">
               <form
                 onSubmit={login.onSubmit(({ secretKey }) => {
-                  setSecretKey(secretKey);
-                  login.reset();
-                  setAuthorized(true);
+                  try {
+                    setSecretKey(secretKey);
+                    login.reset();
+                  } catch {
+                    login.setFieldError(
+                      "secretKey",
+                      "Allow browser storage to save your key.",
+                    );
+                  }
                 })}
               >
                 <Stack>
                   <PasswordInput
                     label="Secret key"
+                    description="This browser remembers your key until you clear it. Use a trusted device."
                     withAsterisk
                     {...login.getInputProps("secretKey")}
                   />

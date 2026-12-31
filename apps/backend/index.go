@@ -231,11 +231,11 @@ func (ix *indexer) refresh(job *indexJob) ([]candidate, error) {
 	for i, item := range items {
 		hashes[i] = item.Hash
 	}
-	archived, err := ix.store.archivedHashes(ctx, hashes)
+	excluded, err := ix.store.excludedHashes(ctx, target.ImdbID, hashes)
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(items, func(item candidate) bool { return archived[item.Hash] }), nil
+	return slices.DeleteFunc(items, func(item candidate) bool { return excluded[item.Hash] }), nil
 }
 
 type searchTask struct {

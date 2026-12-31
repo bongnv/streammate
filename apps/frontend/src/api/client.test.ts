@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { setSecretKey, getSecretKey } from "../auth/session-key";
+import { setSecretKey, getSecretKey } from "../auth/secret-key";
 import { apiRequest } from "./client";
 import { ApiAuthenticationError, ApiError } from "./errors";
 
@@ -7,7 +7,7 @@ describe("apiRequest", () => {
   const fetchMock = vi.fn();
 
   beforeEach(() => {
-    window.sessionStorage.clear();
+    window.localStorage.clear();
     fetchMock.mockReset();
     vi.stubGlobal("fetch", fetchMock);
   });
@@ -50,6 +50,15 @@ describe("apiRequest", () => {
       status: 400,
       message: "Bad input",
     });
+  });
+
+  test("a delayed rejection does not remove a replacement key", async () => {
+    setSecretKey("old");
+    fetchMock.mockResolvedValue(jsonResponse({}, 401));
+    const request = apiRequest("/api/torrents");
+    setSecretKey("replacement");
+    await expect(request).rejects.toBeInstanceOf(ApiAuthenticationError);
+    expect(getSecretKey()).toBe("replacement");
   });
 
   test("clears stored secret key on authentication failures", async () => {

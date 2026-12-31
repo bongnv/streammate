@@ -516,12 +516,16 @@ func TestEZTVReturnsFirstPageWhenNextPageFails(t *testing.T) {
 	}
 }
 
-func TestArchivedHashesExcludedFromFirstAndFreshSearch(t *testing.T) {
+func TestArchivedAndOtherTitleHashesExcludedFromFirstAndFreshSearch(t *testing.T) {
 	ctx := t.Context()
 	store := testStore(t, ":memory:")
 	target := media{Kind: movie, ImdbID: 1234, ImdbCode: "tt0001234"}
 	active := strings.Repeat("d", 40)
-	rows := []torrent{{active, "active", minFileSize, 10}}
+	other := torrent{strings.Repeat("e", 40), "other title", minFileSize, 100}
+	if _, err := store.createTorrent(ctx, indexedTorrent{torrent: other, ImdbID: 5678}); err != nil {
+		t.Fatal(err)
+	}
+	rows := []torrent{{active, "active", minFileSize, 10}, other}
 	for i, id := range []int64{0, 1234, 5678} {
 		hash := strings.Repeat(string(rune('a'+i)), 40)
 		row := torrent{hash, "archived", minFileSize, 1}

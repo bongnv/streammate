@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.1
+
+### Changed
+
+- The admin portal remembers your key across tabs and browser restarts. Enter it once after upgrading. Use **Clear key** to remove it from this browser.
+
+### Fixed
+
+- The first search for a title now skips torrents assigned to another IMDb ID before checking the TorBox cache.
+
 ## 1.4.0
 
 ### Added

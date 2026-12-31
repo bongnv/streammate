@@ -127,6 +127,8 @@ http://localhost:3001/YOUR_SECRET_KEY/stream/series/tt0959621:1:1.json
 
 ## Admin portal
 
+The portal stores your admin key in `localStorage` on this browser. Tabs on the same origin share the key, and it persists after the browser closes. Use a trusted browser profile. Select **Clear key** to remove it. The portal also removes the key if the API rejects it with a 401 or 403.
+
 Search by IMDb code to see all matching torrents. Filter by name or archive status and sort by size, seeders or last cached. The portal applies these controls to all results before pagination.
 
 Select a name or search by hash to open a torrent. You can copy the hash, request caching, edit, archive or restore from the detail page or the row menu. If a hash is not indexed, you can still request caching or create a record.

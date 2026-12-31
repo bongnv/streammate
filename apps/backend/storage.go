@@ -225,16 +225,19 @@ func (s *storage) restoreTorrent(ctx context.Context, hash string, imdbID int64)
 	return t, problem(400, "This torrent already has an IMDb code")
 }
 
-// A provider may rediscover a hash under any title, including one that has
-// never been indexed. Check the hashes themselves, not just the current ID.
-func (s *storage) archivedHashes(ctx context.Context, hashes []string) (map[string]bool, error) {
+// Providers can rediscover archived hashes or return hashes assigned to another
+// title. Unknown hashes remain eligible if saving the index failed.
+func (s *storage) excludedHashes(ctx context.Context, imdbID int64, hashes []string) (map[string]bool, error) {
 	blocked := make(map[string]bool)
 	for batch := range slices.Chunk(hashes, 900) {
-		args := make([]any, len(batch))
+		args := make([]any, len(batch)+1)
+		args[0] = imdbID
 		for i, hash := range batch {
-			args[i] = hash
+			args[i+1] = hash
 		}
-		rows, err := s.db.QueryContext(ctx, `SELECT hash FROM indexed_torrent WHERE archived = 1 AND hash IN (?`+strings.Repeat(",?", len(args)-1)+")", args...)
+		rows, err := s.db.QueryContext(ctx, `
+			SELECT hash FROM indexed_torrent
+			WHERE (archived = 1 OR imdb_id != ?) AND hash IN (?`+strings.Repeat(",?", len(batch)-1)+")", args...)
 		if err != nil {
 			return nil, err
 		}
