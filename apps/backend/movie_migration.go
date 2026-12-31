@@ -68,3 +68,20 @@ func episodeLikeMovieFile(f torrentFile) bool {
 	_, episodeLike := movieCandidate(f.Path)
 	return episodeLike
 }
+
+const clearUnconfirmedMovieAssignmentsMarker = "b62696cc_clear_unconfirmed_movie_assignments"
+
+func (s *storage) clearUnconfirmedMovieAssignments(ctx context.Context) error {
+	return s.migrateOnce(ctx, clearUnconfirmedMovieAssignmentsMarker, func(ctx context.Context, tx *sql.Tx) (int, error) {
+		var cleared int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM torrent_file WHERE lookup_state=2 AND imdb_id IS NOT NULL`).Scan(&cleared); err != nil {
+			return 0, err
+		}
+		// The previous CHECK required an IMDb ID for rows flagged for review.
+		if err := rebuildTorrentFiles(tx, `SELECT id,hash,path,size,CASE WHEN lookup_state!=2 THEN imdb_id END,
+			lookup_state,season,episode FROM old_torrent_file`); err != nil {
+			return 0, err
+		}
+		return cleared, indexTorrentFiles(tx)
+	})
+}

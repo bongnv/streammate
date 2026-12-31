@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+
 	"net/http"
 	"testing"
 	"testing/synctest"
@@ -188,7 +190,7 @@ func TestRetryAndArchiveDuringLookup(t *testing.T) {
 	}
 }
 
-func TestUnmatchedMoviesUseCurrentParentAfterLookup(t *testing.T) {
+func TestUnmatchedMoviesNeedReviewWithoutUsingParent(t *testing.T) {
 	ctx := t.Context()
 	store := seedStreamStore(t, []candidate{{torrent: torrent{Hash: testHash}}})
 	parent := media{Kind: movie, ImdbID: 1234}
@@ -216,13 +218,13 @@ func TestUnmatchedMoviesUseCurrentParentAfterLookup(t *testing.T) {
 		t.Fatal("expected retry for transient error")
 	}
 	files, err = readFiles(ctx, store.db, testHash)
-	if err != nil || len(files) != 4 || files[0].ImdbID != 5678 || files[0].pending() ||
+	if err != nil || len(files) != 4 || files[0].ImdbID != 0 || files[0].Lookup != lookupReview ||
 		files[1].ImdbID != 0 || files[1].pending() || files[2].ImdbID != 0 || !files[2].pending() ||
 		files[3].ImdbID != 0 || files[3].pending() {
 		t.Fatal(files, err)
 	}
 	parent.ImdbID = 5678
-	if _, err := store.playbackFile(ctx, testHash, files[0].ID, parent); err != nil {
-		t.Fatal(err)
+	if _, err := store.playbackFile(ctx, testHash, files[0].ID, parent); !errors.Is(err, errNoAssignment) {
+		t.Fatalf("unmatched file is playable as the parent: %v", err)
 	}
 }

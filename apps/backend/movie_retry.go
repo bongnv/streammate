@@ -19,7 +19,7 @@ func retryableMovieFiles(ctx context.Context, q interface {
 		if f.Season != nil {
 			return nil, nil
 		}
-		if f.ImdbID == 0 && !f.pending() {
+		if f.ImdbID == 0 && f.Lookup == lookupNone {
 			unassigned = true
 		}
 	}
@@ -39,7 +39,7 @@ func retryableMovieFiles(ctx context.Context, q interface {
 	classifyFiles(candidates, media{Kind: movie}, movieKey{})
 	eligible := make(map[int64]lookupState)
 	for i, f := range files {
-		if f.ImdbID == 0 && !f.pending() && candidates[i].Lookup != lookupNone {
+		if f.ImdbID == 0 && f.Lookup == lookupNone && candidates[i].Lookup != lookupNone {
 			eligible[f.ID] = candidates[i].Lookup
 		}
 	}
@@ -48,7 +48,7 @@ func retryableMovieFiles(ctx context.Context, q interface {
 
 func startMovieLookup(ctx context.Context, tx *sql.Tx, hash string, id int64, state lookupState) error {
 	result, err := tx.ExecContext(ctx, `UPDATE torrent_file AS f
-		SET lookup_state=?1, imdb_id=CASE WHEN ?1=2 THEN t.imdb_id END
+		SET lookup_state=?1
 		FROM indexed_torrent AS t
 		WHERE f.hash=t.hash AND t.archived=0 AND t.imdb_id>0
 		AND f.hash=? AND f.id=? AND f.imdb_id IS NULL AND f.lookup_state=0`, state, hash, id)

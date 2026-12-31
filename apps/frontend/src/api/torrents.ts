@@ -369,7 +369,6 @@ export type TorrentFile = {
   canRetry?: boolean;
 };
 export type FileEdit =
-  | { ids: [number]; confirmFallback: true }
   | { ids: number[]; retryMatching: true }
   | { ids: number[]; applyParent: true }
   | {
@@ -419,7 +418,7 @@ function normalizeFile(raw: unknown): TorrentFile {
         season,
         episode,
         lookupPending,
-        fallback: raw.fallback === true && imdbCode !== null && season === null,
+        fallback: raw.fallback === true && !lookupPending && season === null,
         unsupported,
         canRetry:
           raw.canRetry === true &&

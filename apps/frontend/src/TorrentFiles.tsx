@@ -204,22 +204,9 @@ export function TorrentFiles({
                         {assignment(file)}
                       </Badge>
                       {file.fallback && (
-                        <>
-                          <Badge color="orange" variant="light" tt="none">
-                            Fallback
-                          </Badge>
-                          <Button
-                            size="compact-sm"
-                            variant="light"
-                            disabled={saving}
-                            aria-label={`Confirm assignment for ${file.path}`}
-                            onClick={() =>
-                              submit({ ids: [file.id], confirmFallback: true })
-                            }
-                          >
-                            Confirm assignment
-                          </Button>
-                        </>
+                        <Badge color="orange" variant="light" tt="none">
+                          Needs review
+                        </Badge>
                       )}
                       {!file.unsupported && (
                         <Button

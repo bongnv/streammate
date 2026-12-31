@@ -219,7 +219,7 @@ func classifyFiles(files []torrentFile, target media, parent movieKey) {
 	for key, group := range groups {
 		for _, i := range group {
 			if key.title == "" {
-				files[i].ImdbID, files[i].Lookup = target.ImdbID, lookupFallback
+				files[i].Lookup = lookupReview
 			} else if len(groups) > 1 {
 				files[i].Lookup = lookupPending
 			}

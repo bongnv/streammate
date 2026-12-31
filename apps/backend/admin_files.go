@@ -15,7 +15,7 @@ type fileDTO struct {
 	Season      *int    `json:"season"`
 	Episode     *int    `json:"episode"`
 	Pending     bool    `json:"lookupPending"`
-	Fallback    bool    `json:"fallback"`
+	Fallback    bool    `json:"fallback"` // Legacy field name for the review flag.
 	Unsupported bool    `json:"unsupported"`
 	CanRetry    bool    `json:"canRetry"`
 }
@@ -24,7 +24,7 @@ func relatedDTO(t indexedTorrent, files []torrentFile) torrentDTO {
 	dto := toDTO(t)
 	seen := map[int64]bool{}
 	for _, f := range files {
-		if f.Lookup == lookupFallback {
+		if f.Lookup == lookupReview {
 			dto.FallbackCount++
 		}
 		if f.ImdbID > 0 && !seen[f.ImdbID] {
@@ -61,7 +61,7 @@ func (s *server) files(w http.ResponseWriter, r *http.Request, hash string) erro
 	for _, f := range files {
 		dto := fileDTO{
 			ID: f.ID, Path: f.Path, Size: f.Size, Season: f.Season, Episode: f.Episode,
-			Pending: f.pending(), Fallback: f.Lookup == lookupFallback,
+			Pending: f.pending(), Fallback: f.Lookup == lookupReview,
 			Unsupported: multipleEpisodes(f.Path), CanRetry: eligible[f.ID] == lookupPending,
 		}
 		if f.ImdbID > 0 {
@@ -184,10 +184,8 @@ func (s *storage) editFiles(ctx context.Context, hash string, edit fileEdit) err
 		}
 		switch {
 		case edit.confirm:
-			if f.Lookup != lookupFallback {
-				return problem(409, "Assignment changed. Refresh files and try again.")
-			}
-			_, err = tx.ExecContext(ctx, `UPDATE torrent_file SET lookup_state=0 WHERE hash=? AND id=? AND lookup_state=2`, hash, id)
+			// Older portal clients may still have the former proposed assignment open.
+			return problem(409, "Assignment changed. Refresh files and assign an IMDb code explicitly.")
 		case edit.retry:
 			if eligible[id] != lookupPending {
 				return problem(409, "Select only unassigned movie pack files eligible for retry. Refresh files and try again.")

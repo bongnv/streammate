@@ -121,7 +121,7 @@ func TestLocalFileDecisions(t *testing.T) {
 				switch {
 				case f.pending():
 					got += "p"
-				case f.Lookup == lookupFallback && f.ImdbID == 1234:
+				case f.Lookup == lookupReview && f.ImdbID == 0:
 					got += "f"
 				case f.ImdbID == 1234:
 					got += "m"
@@ -136,13 +136,13 @@ func TestLocalFileDecisions(t *testing.T) {
 	}
 }
 
-func TestEpisodeLikeMovieFilesFallBackIndividually(t *testing.T) {
+func TestEpisodeLikeMovieFilesNeedReviewIndividually(t *testing.T) {
 	for _, name := range []string{"Movie.S01E02.mkv", "Movie.1x02.mkv", "Movie.E02.mkv", "Movie.1-02.mkv", "Movie.2024.01.mkv"} {
 		t.Run(name, func(t *testing.T) {
 			parent := media{Kind: movie, ImdbID: 1234}
 			files := []torrentFile{{Path: "One.2001.mkv", Size: minFileSize}, {Path: name, Size: minFileSize}, {Path: "Two.2002.mkv", Size: minFileSize}}
 			classifyFiles(files, parent, movieKey{})
-			if !files[0].pending() || !files[2].pending() || files[1].Lookup != lookupFallback || !files[1].matches(parent) {
+			if !files[0].pending() || !files[2].pending() || files[1].Lookup != lookupReview || files[1].matches(parent) || files[1].ImdbID != 0 {
 				t.Fatal(files)
 			}
 		})

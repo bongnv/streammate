@@ -53,6 +53,9 @@ func run() error {
 	defer store.db.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if err := store.clearUnconfirmedMovieAssignments(ctx); err != nil {
+		return fmt.Errorf("clear unconfirmed movie assignments: %w", err)
+	}
 	if err := store.detectNumberedEpisodes(ctx); err != nil {
 		return fmt.Errorf("detect numbered episodes: %w", err)
 	}

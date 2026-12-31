@@ -8,6 +8,7 @@ import {
   resetCooldown,
   createTorrent,
   getTorrentByHash,
+  getFiles,
   lookupImdb,
   listTorrentsForReview,
   updateTorrent,
@@ -42,6 +43,30 @@ describe("torrent API client", () => {
     fetchMock.mockReset();
     vi.stubGlobal("fetch", fetchMock);
     fetchMock.mockResolvedValue(jsonResponse(TORRENT));
+  });
+
+  test("keeps the review flag on unassigned files", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({
+        torrent: { ...TORRENT, fallbackCount: 1 },
+        files: [
+          {
+            id: 1,
+            path: "Unknown.mkv",
+            size: 200000000,
+            imdbCode: null,
+            season: null,
+            episode: null,
+            lookupPending: false,
+            fallback: true,
+            unsupported: false,
+          },
+        ],
+      }),
+    );
+    const result = await getFiles(HASH);
+    expect(result.files[0]).toMatchObject({ imdbCode: null, fallback: true });
+    expect(result.torrent.fallbackCount).toBe(1);
   });
 
   test("gets a torrent by hash", async () => {

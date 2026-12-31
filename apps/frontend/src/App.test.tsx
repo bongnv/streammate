@@ -459,14 +459,14 @@ describe("App", () => {
     );
   });
 
-  test("reviews fallbacks globally and confirms only in details", async () => {
+  test("reviews unassigned files and applies the torrent IMDb code from details", async () => {
     setSecretKey("secret");
     const row = { ...torrent, fallbackCount: 1 };
     const file = {
       id: 7,
       path: "Video.mkv",
       size: 800000000,
-      imdbCode: torrent.imdbCode,
+      imdbCode: null,
       season: null,
       episode: null,
       lookupPending: false,
@@ -477,25 +477,29 @@ describe("App", () => {
     vi.mocked(getFiles).mockResolvedValue({ torrent: row, files: [file] });
     vi.mocked(updateFiles).mockResolvedValue({
       torrent,
-      files: [{ ...file, fallback: false }],
+      files: [{ ...file, imdbCode: torrent.imdbCode, fallback: false }],
     });
     renderApp();
     await userEvent.click(screen.getByRole("link", { name: "Review" }));
     await screen.findByText("1 file needs review");
     expect(lookupImdb).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("link", { name: torrent.name }));
+    await screen.findByText("Needs review");
+    expect(screen.getByText("Unassigned")).toBeTruthy();
     expect(
       screen.queryByRole("button", { name: /Confirm assignment/ }),
     ).toBeNull();
-    await userEvent.click(screen.getByRole("link", { name: torrent.name }));
-    await screen.findByText("Fallback");
     await userEvent.click(
-      screen.getByRole("button", { name: "Confirm assignment for Video.mkv" }),
+      screen.getByRole("checkbox", { name: "Select Video.mkv" }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: `Apply ${torrent.imdbCode} to 1` }),
     );
     expect(updateFiles).toHaveBeenCalledWith(torrent.hash, {
       ids: [7],
-      confirmFallback: true,
+      applyParent: true,
     });
-    await waitFor(() => expect(screen.queryByText("Fallback")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("Needs review")).toBeNull());
     await userEvent.click(
       screen.getByRole("link", { name: "Back to results" }),
     );

@@ -14,9 +14,9 @@ import (
 type lookupState uint8
 
 const (
-	lookupNone     lookupState = 0
-	lookupPending  lookupState = 1
-	lookupFallback lookupState = 2
+	lookupNone    lookupState = 0
+	lookupPending lookupState = 1
+	lookupReview  lookupState = 2
 )
 
 func (f torrentFile) pending() bool { return f.Lookup == lookupPending }

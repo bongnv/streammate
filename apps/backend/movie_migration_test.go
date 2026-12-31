@@ -141,7 +141,7 @@ func TestUpgradeLegacyMoviePacks(t *testing.T) {
 	files, err := readFiles(ctx, store.db, "pack")
 	if err != nil || len(files) != 5 || files[0].ID != 10 || files[0].Lookup != lookupNone || files[0].ImdbID != 1234 ||
 		!files[1].pending() || !files[2].pending() || !files[3].pending() ||
-		files[4].Lookup != lookupFallback || files[4].ImdbID != 1234 {
+		files[4].Lookup != lookupReview || files[4].ImdbID != 0 {
 		t.Fatal(files, err)
 	}
 	episodes, err := readFiles(ctx, store.db, "show")
@@ -160,7 +160,7 @@ func TestUpgradeLegacyMoviePacks(t *testing.T) {
 		t.Fatal(id, err)
 	}
 	if _, err = store.db.Exec(`UPDATE torrent_file SET lookup_state=2 WHERE id=15`); err == nil {
-		t.Error("allowed a series fallback")
+		t.Error("allowed an assigned episode to be flagged for review")
 	}
 }
 
@@ -187,9 +187,9 @@ func TestEpisodeLikeMoviePackUpgrade(t *testing.T) {
 	if err = store.retryMoviePacks(ctx); err != nil {
 		t.Fatal(err)
 	}
-	for hash, owner := range map[string]int64{"mixed": 1234, "suspect": 2345} {
+	for _, hash := range []string{"mixed", "suspect"} {
 		files, err := readFiles(ctx, store.db, hash)
-		if err != nil || len(files) < 3 || !files[0].pending() || !files[1].pending() || files[2].Lookup != lookupFallback || files[2].ImdbID != owner {
+		if err != nil || len(files) < 3 || !files[0].pending() || !files[1].pending() || files[2].Lookup != lookupReview || files[2].ImdbID != 0 {
 			t.Fatalf("%s: %+v %v", hash, files, err)
 		}
 		if hash == "mixed" && (len(files) != 5 || files[3].ImdbID != 9999 || files[3].Lookup != lookupNone || !files[4].pending()) {
@@ -210,5 +210,81 @@ func TestEpisodeLikeMoviePackUpgrade(t *testing.T) {
 	files, err := readFiles(ctx, store.db, "mixed")
 	if err != nil || files[2].Lookup != lookupNone || files[2].ImdbID != 0 {
 		t.Fatal("migration repeated", files, err)
+	}
+}
+
+func TestClearUnconfirmedMovieAssignmentsOnce(t *testing.T) {
+	ctx := t.Context()
+	dbPath := filepath.Join(t.TempDir(), "existing.db")
+	store := testStore(t, dbPath)
+	// Use the old CHECK so this test exercises an actual schema upgrade.
+	_, err := store.db.Exec(`
+		DROP TABLE torrent_file;
+		CREATE TABLE torrent_file (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			hash TEXT NOT NULL REFERENCES indexed_torrent(hash) ON DELETE CASCADE,
+			path TEXT NOT NULL, size INTEGER NOT NULL, imdb_id INTEGER,
+			lookup_state INTEGER NOT NULL DEFAULT 0, season INTEGER, episode INTEGER,
+			CHECK (lookup_state != 2 OR (imdb_id IS NOT NULL AND season IS NULL)),
+			UNIQUE(hash,path,size)
+		);
+		INSERT INTO streammate_migration VALUES ('retry_movie_packs_episode_markers');
+		INSERT INTO indexed_torrent(hash,imdb_id,name,size,seeders,updated_at,archived,last_cached_at,last_checked_at) VALUES
+			('pack',1234,'Pack',1000000000,1,1,0,9,10), ('archive',9876,'Archive',1000000000,1,1,1,9,10);
+		INSERT INTO torrent_file(id,hash,path,size,imdb_id,lookup_state,season,episode) VALUES
+			(7,'pack','Unconfirmed.mkv',200000000,1234,2,NULL,NULL),
+			(8,'pack','Confirmed.mkv',200000000,1234,0,NULL,NULL),
+			(9,'pack','Matched.mkv',200000000,4321,0,NULL,NULL),
+			(10,'pack','Pending.mkv',200000000,NULL,1,NULL,NULL),
+			(11,'pack','Episode.mkv',200000000,2468,0,2,3),
+			(12,'archive','Unconfirmed.mkv',200000000,9876,2,NULL,NULL);
+		UPDATE sqlite_sequence SET seq=100 WHERE name='torrent_file';
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.clearUnconfirmedMovieAssignments(ctx); err != nil {
+		t.Fatal(err)
+	}
+	files, err := readFiles(ctx, store.db, "pack")
+	if err != nil || len(files) != 5 || files[0].ID != 7 || files[0].Lookup != lookupReview || files[0].ImdbID != 0 ||
+		files[1].ImdbID != 1234 || files[2].ImdbID != 4321 || !files[3].pending() ||
+		!files[4].matches(media{Kind: series, ImdbID: 2468, Season: 2, Episode: 3}) {
+		t.Fatal(files, err)
+	}
+	archived, err := readFiles(ctx, store.db, "archive")
+	if err != nil || len(archived) != 1 || archived[0].ImdbID != 0 || archived[0].Lookup != lookupReview {
+		t.Fatal(archived, err)
+	}
+	row, err := store.findTorrent(ctx, "pack")
+	if err != nil || row.ImdbID != 1234 || row.LastCachedAt.Int64 != 9 || row.LastCheckedAt.Int64 != 10 {
+		t.Fatal(row, err)
+	}
+	if err := store.editFiles(ctx, "pack", fileEdit{ids: []int64{7}, parent: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store = testStore(t, dbPath)
+	// If this ran again, attempting to rebuild with the conflicting table would fail.
+	if _, err := store.db.Exec(`CREATE TABLE old_torrent_file (unused INTEGER)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.clearUnconfirmedMovieAssignments(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.playbackFile(ctx, "pack", 7, media{Kind: movie, ImdbID: 1234}); err != nil {
+		t.Fatal(err)
+	}
+	added, err := store.db.Exec(`INSERT INTO torrent_file(hash,path,size,lookup_state) VALUES ('pack','New.mkv',200000000,2)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id, err := added.LastInsertId(); err != nil || id != 101 {
+		t.Fatal(id, err)
+	}
+	if _, err := store.db.Exec(`UPDATE torrent_file SET imdb_id=1234 WHERE id=101`); err == nil {
+		t.Fatal("allowed a review file to have an IMDb assignment")
 	}
 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.6.1
+
+### Fixed
+
+- Leave unmatched movie pack files unassigned and flag them for review instead of offering them as the torrent’s movie. A one-time startup migration removes inherited IMDb IDs from existing files still flagged for review without changing confirmed assignments.
+
 ## 3.6.0
 
 ### Added

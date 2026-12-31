@@ -29,7 +29,7 @@ func TestMoviePackOptionalYear(t *testing.T) {
 	files, err := store.inventory(ctx, testHash, media{Kind: movie, ImdbID: 1234}, []cachedFile{
 		{1, "Dune.1080p.mkv", minFileSize}, {2, "Alien (1979)/Alien.mkv", minFileSize}, {3, "01.mkv", minFileSize},
 	})
-	if err != nil || len(files) != 3 || !files[0].pending() || !files[1].pending() || files[2].ImdbID != 1234 {
+	if err != nil || len(files) != 3 || !files[0].pending() || !files[1].pending() || files[2].ImdbID != 0 || files[2].Lookup != lookupReview {
 		t.Fatal(files, err)
 	}
 	calls := 0
@@ -52,12 +52,12 @@ func TestMoviePackOptionalYear(t *testing.T) {
 		t.Fatal(err)
 	}
 	files, err = readFiles(ctx, store.db, testHash)
-	if err != nil || calls != 3 || len(files) != 3 || files[0].ImdbID != 5678 || files[0].Lookup != lookupNone || files[1].ImdbID != 1234 || files[1].Lookup != lookupFallback || files[2].Lookup != lookupFallback {
+	if err != nil || calls != 3 || len(files) != 3 || files[0].ImdbID != 5678 || files[0].Lookup != lookupNone || files[1].ImdbID != 0 || files[1].Lookup != lookupReview || files[2].Lookup != lookupReview || files[2].ImdbID != 0 {
 		t.Fatal(files, err, calls)
 	}
 }
 
-func TestReviewFallbackAssignments(t *testing.T) {
+func TestReviewUnassignedMovieFiles(t *testing.T) {
 	ctx := t.Context()
 	store := seedStreamStore(t, []candidate{{torrent: torrent{Hash: testHash}}, {torrent: torrent{Hash: "other"}}})
 	files, err := store.inventory(ctx, testHash, media{Kind: movie, ImdbID: 1234}, []cachedFile{
@@ -87,11 +87,13 @@ func TestReviewFallbackAssignments(t *testing.T) {
 		Torrent torrentDTO
 	}
 	before := decode[response](t, request(t, h, "GET", url, auth, "", 200))
-	if len(before.Files) != 3 || !before.Files[0].Fallback || !before.Files[1].Fallback || before.Files[2].Fallback {
+	if len(before.Files) != 3 || !before.Files[0].Fallback || !before.Files[1].Fallback || before.Files[0].ImdbCode != nil || before.Files[1].ImdbCode != nil || before.Files[1].CanRetry || before.Files[2].Fallback {
 		t.Fatal(before)
 	}
 	const confirm = `{"ids":[1],"confirmFallback":true}`
-	after := decode[response](t, request(t, h, "PUT", url, auth, confirm, 200))
+	request(t, h, "PUT", url, auth, confirm, 409)
+	request(t, h, "PUT", url, auth, `{"ids":[2],"retryMatching":true}`, 409)
+	after := decode[response](t, request(t, h, "PUT", url, auth, `{"ids":[1],"applyParent":true}`, 200))
 	if after.Files[0].Fallback || *after.Files[0].ImdbCode != "tt0001234" || after.Torrent.FallbackCount != 1 {
 		t.Fatal(after)
 	}

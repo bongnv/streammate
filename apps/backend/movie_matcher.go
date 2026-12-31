@@ -125,11 +125,10 @@ func (s *storage) finishLookup(ctx context.Context, ids []int64, imdbID int64) e
 		return err
 	}
 	defer tx.Rollback()
-	// A completed lookup without a match uses the current parent. Resolve it
-	// in the same write so a portal edit or archive during the lookup wins.
+	// A portal edit or archive during the lookup wins. Leave misses unassigned.
 	for _, id := range ids {
 		_, err := tx.ExecContext(ctx, `UPDATE torrent_file AS f
-			SET imdb_id=coalesce(nullif(?1,0),t.imdb_id), lookup_state=CASE WHEN ?1=0 THEN 2 ELSE 0 END
+			SET imdb_id=nullif(?1,0), lookup_state=CASE WHEN ?1=0 THEN 2 ELSE 0 END
 			FROM indexed_torrent AS t
 			WHERE f.id=? AND f.lookup_state=1 AND f.imdb_id IS NULL
 			AND t.hash=f.hash AND t.archived=0 AND t.imdb_id>0`, imdbID, id)
