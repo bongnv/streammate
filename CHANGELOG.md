@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.1.0
+
+### Added
+
+- Select unassigned movie pack files in the portal and choose **Retry TMDB matching**. Use **Refresh files** to see the results.
+
+### Changed
+
+- Movie packs now use the first TMDB result when its release year matches and it has an IMDb ID. Numbered filenames and multiple search results no longer prevent a match. Existing assignments stay unchanged.
+- On the first startup after upgrading, Stream Mate retries eligible unassigned movie pack files in active torrents. This includes eligible files previously cleared in the portal.
+
 ## 3.0.0
 
 ### Removed

@@ -306,8 +306,10 @@ export type TorrentFile = {
   episode: number | null;
   lookupPending: boolean;
   unsupported: boolean;
+  canRetry?: boolean;
 };
 export type FileEdit =
+  | { ids: number[]; retryMatching: true }
   | { ids: number[]; applyParent: true }
   | {
       ids: [number];
@@ -357,6 +359,11 @@ function normalizeFile(raw: unknown): TorrentFile {
         episode,
         lookupPending,
         unsupported,
+        canRetry:
+          raw.canRetry === true &&
+          !lookupPending &&
+          !unsupported &&
+          imdbCode === null,
       };
     }
   }

@@ -76,14 +76,23 @@ export function TorrentFiles({
     setRevision((v) => v + 1);
   }
   function submit(input: FileEdit) {
-    void save(async () => {
-      const result = await updateFiles(torrent.hash, input);
-      setFiles(result.files);
-      setSelected([]);
-      setEditing(undefined);
-      return result.torrent;
-    }, "File assignments saved");
+    void save(
+      async () => {
+        const result = await updateFiles(torrent.hash, input);
+        setFiles(result.files);
+        setSelected([]);
+        setEditing(undefined);
+        return result.torrent;
+      },
+      "retryMatching" in input
+        ? "TMDB matching queued"
+        : "File assignments saved",
+    );
   }
+  const retryable = new Set(
+    files?.filter((file) => file.canRetry).map((file) => file.id),
+  );
+  const canRetry = !torrent.archived && retryable.size > 0;
   return (
     <Paper withBorder p="lg" radius="md">
       <Stack>
@@ -114,6 +123,8 @@ export function TorrentFiles({
             <Text size="sm" c="gray.7">
               Changing the torrent’s IMDb ID does not change file assignments.
               Select files to copy its IMDb ID without changing episode numbers.
+              {canRetry &&
+                " Select unassigned movie files to retry TMDB matching."}
             </Text>
             {selected.length > 0 && (
               <Group>
@@ -124,6 +135,17 @@ export function TorrentFiles({
                 >
                   Apply {torrent.imdbCode} to {selected.length}
                 </Button>
+                {canRetry && selected.every((id) => retryable.has(id)) && (
+                  <Button
+                    variant="light"
+                    disabled={saving}
+                    onClick={() =>
+                      submit({ ids: selected, retryMatching: true })
+                    }
+                  >
+                    Retry TMDB matching
+                  </Button>
+                )}
                 <Button
                   variant="subtle"
                   disabled={saving}

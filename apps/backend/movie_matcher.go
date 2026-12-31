@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log"
 	"net/url"
@@ -137,54 +136,29 @@ func (s *storage) finishLookup(ctx context.Context, ids []int64, imdbID int64) e
 	return tx.Commit()
 }
 
-type optionalTitle string
-
-func (title *optionalTitle) UnmarshalJSON(raw []byte) error {
-	var value string
-	if json.Unmarshal(raw, &value) == nil {
-		*title = optionalTitle(value)
-	}
-	return nil
-}
-
 func (t *tmdbClient) matchMovie(ctx context.Context, key movieKey) (int64, error) {
 	if key.year == 0 {
 		return 0, nil
 	}
+	// Keep only TMDB's first result. A filename can include a pack number not in the title.
 	var response struct {
-		Pages   int `json:"total_pages"`
-		Total   int `json:"total_results"`
-		Results []struct {
-			ID       int64         `json:"id"`
-			Title    optionalTitle `json:"title"`
-			Original optionalTitle `json:"original_title"`
-			Date     tmdbDate      `json:"release_date"`
+		Results [1]struct {
+			ID   int64    `json:"id"`
+			Date tmdbDate `json:"release_date"`
 		} `json:"results"`
 	}
 	if err := t.list(ctx, "/search/movie", url.Values{"query": {key.title}, "primary_release_year": {strconv.Itoa(key.year)}}, &response); err != nil {
 		return 0, err
 	}
-	if response.Pages != 1 || response.Total != len(response.Results) {
+	first := response.Results[0]
+	if first.ID <= 0 || int(first.Date.year().Int64) != key.year {
 		return 0, nil
 	}
-	var id int64
-	for _, result := range response.Results {
-		if int(result.Date.year().Int64) != key.year || (cleanMovieTitle(string(result.Title)) != key.title && cleanMovieTitle(string(result.Original)) != key.title) {
-			continue
-		}
-		if result.ID <= 0 || id != 0 && id != result.ID {
-			return 0, nil
-		}
-		id = result.ID
-	}
-	if id == 0 {
-		return 0, nil
-	}
-	title, err := t.lookup(ctx, movie, id, false)
+	title, err := t.lookup(ctx, movie, first.ID, false)
 	if err != nil {
 		return 0, err
 	}
-	if title.TmdbID != id {
+	if title.TmdbID != first.ID {
 		return 0, nil
 	}
 	imdbID, _ := adminImdb(title.ImdbCode)

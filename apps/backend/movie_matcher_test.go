@@ -21,6 +21,9 @@ func TestMatcherResumesAndRespectsPortal(t *testing.T) {
 		if r.URL.Path == "/3/movie/10" {
 			return 200, `{"id":10,"title":"One","imdb_id":"tt0001234","release_date":"2001-01-01"}`
 		}
+		if r.URL.Path == "/3/movie/11" {
+			return 200, `{"id":11,"title":"Two","imdb_id":"tt0005678","release_date":"2002-02-01"}`
+		}
 		if r.URL.Path != "/3/search/movie" {
 			t.Errorf("unexpected request %s", r.URL.Path)
 		}
@@ -50,14 +53,44 @@ func TestMatcherResumesAndRespectsPortal(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	files, err := readFiles(ctx, store.db, testHash)
-	if err != nil || files[0].ImdbID != 1234 || files[1].ImdbID != 0 || files[2].ImdbID != 0 {
+	if err != nil || files[0].ImdbID != 1234 || files[1].ImdbID != 0 || files[2].ImdbID != 5678 {
 		t.Fatal(files, err)
 	}
 	if err := (&movieMatcher{client: *client}).sweep(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if calls != 3 {
-		t.Fatalf("expected 2 searches and 1 detail, got %d", calls)
+	if calls != 4 {
+		t.Fatalf("expected 2 searches and 2 details, got %d", calls)
+	}
+}
+
+func TestMatchMovieUsesFirstResult(t *testing.T) {
+	key := movieFromPath("The Hobbit (Extended Edition)/1. The Hobbit An Unexpected Journey (2012).mkv")
+	for _, tc := range []struct {
+		name, results string
+		want          int64
+	}{
+		{"numbered title", `{"total_pages":1,"total_results":1,"results":[{"id":49051,"title":"The Hobbit: An Unexpected Journey","release_date":"2012-12-12"}]}`, 903624},
+		{"first of many", `{"total_pages":2,"total_results":21,"results":[{"id":49051,"release_date":"2012-12-12"},{"id":99,"release_date":"2012-01-01"}]}`, 903624},
+		{"empty", `{"results":[]}`, 0},
+		{"wrong year", `{"results":[{"id":49051,"release_date":"2013-12-12"}]}`, 0},
+		{"missing id", `{"results":[{"release_date":"2012-12-12"}]}`, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := newTMDBClient(testUpstream(func(r *http.Request) (int, string) {
+				if r.URL.Path == "/3/search/movie" {
+					return 200, tc.results
+				}
+				if tc.want == 0 || r.URL.Path != "/3/movie/49051" {
+					t.Errorf("unexpected lookup: %s", r.URL.Path)
+				}
+				return 200, `{"id":49051,"imdb_id":"tt0903624","release_date":"2012-12-12"}`
+			}), testStore(t, ":memory:"), "test")
+			got, err := client.matchMovie(t.Context(), key)
+			if err != nil || got != tc.want {
+				t.Fatalf("got %d, %v; want %d", got, err, tc.want)
+			}
+		})
 	}
 }
 

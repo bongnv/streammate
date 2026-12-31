@@ -135,9 +135,11 @@ Search by IMDb code to see all matching torrents, including matches on individua
 
 Select a name or search by hash to open a torrent. You can copy the hash, request caching, edit, archive or restore from the detail page or the row menu. If a hash is not indexed, you can still request caching or create a record.
 
-**Files** shows the videos from the first complete TorBox cache check. Each playable file has its own IMDb ID. For series, Streammate assigns the torrent’s IMDb ID to each detected episode without comparing titles. Editing the torrent does not change those IDs. Select files to copy the torrent ID, or use **Edit file** to assign a movie, set one season and episode, or clear the assignment. A manual change cancels pending matching for that file. Files containing multiple episodes are read only. **Refresh files** reads the stored assignments without contacting TorBox.
+**Files** shows the videos from the first complete TorBox cache check. Each playable file has its own IMDb ID. For series, Streammate assigns the torrent’s IMDb ID to each detected episode without comparing titles. Editing the torrent does not change those IDs. Select files to copy the torrent ID, or use **Edit file** to assign a movie, set one season and episode, or clear the assignment. A manual change cancels pending matching for that file. Files containing multiple episodes are read only. Select eligible unassigned movie files in an active pack and choose **Retry TMDB matching** to queue another lookup. **Refresh files** reloads the saved assignments without contacting TMDB or TorBox.
 
-Stream Mate checks torrents up to 200 GiB and plays individual files from 100 MiB to 20 GiB. It uses the TorBox total for the torrent and the selected file size for the stream. If filenames suggest different films with release years, a background worker checks up to 20 distinct title and year pairs per hash. Only exact, unique TMDB matches with an IMDb ID are assigned. The first request returns other verified streams without waiting. Search again to see new matches. Series do not trigger these lookups.
+Stream Mate checks torrents up to 200 GiB and plays individual files from 100 MiB to 20 GiB. It uses the TorBox total for the torrent and the selected file size for the stream. If filenames suggest different films with release years, a background worker checks up to 20 distinct title and year pairs per hash. Stream Mate uses the first TMDB result if its release year matches and it has an IMDb ID. You can correct a wrong match in the portal. The first request returns other verified streams without waiting. Search again to see new matches. Series do not trigger these lookups.
+
+**Movie pack retry in 3.1.0:** On startup, Stream Mate queues eligible unassigned files in active movie packs for another TMDB lookup once per database. This includes files cleared in the portal because they look the same as failed matches. Existing assignments are preserved. The retry uses stored filenames and sizes, so it does not need another TorBox cache check.
 
 Each server paces TMDB traffic at 20 requests per second, including up to two per second for matching. A TMDB 429 pauses both until `Retry-After` or for 60 seconds if the value is missing or invalid. Servers sharing a token also share its quota.
 
@@ -160,7 +162,7 @@ Available endpoints:
 | `GET` | `/api/torrents?imdbCode=tt1234567` | List active and archived torrents for an IMDb ID |
 | `GET` | `/api/torrents/:hash` | Get a single torrent by hash |
 | `GET` | `/api/torrents/:hash/files` | Read the torrent and its stored video files |
-| `PUT` | `/api/torrents/:hash/files` | Assign `{"ids":[7],"imdbCode":"tt0133093"}`, add both `season` and `episode` for a series, clear with `{"ids":[7],"imdbCode":null}`, or copy the torrent ID with `{"ids":[7,8],"applyParent":true}` |
+| `PUT` | `/api/torrents/:hash/files` | Assign `{"ids":[7],"imdbCode":"tt0133093"}`, add both `season` and `episode` for a series, clear with `{"ids":[7],"imdbCode":null}`, copy the torrent ID with `{"ids":[7,8],"applyParent":true}`, or queue eligible files (`canRetry`) with `{"ids":[7,8],"retryMatching":true}` |
 | `POST` | `/api/torrents` | Create a torrent record |
 | `PUT` | `/api/torrents/:hash` | Update a torrent record |
 | `POST` | `/api/torrents/:hash/archive` | Archive a torrent without removing its IMDb code |

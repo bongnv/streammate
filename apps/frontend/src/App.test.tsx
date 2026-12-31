@@ -450,6 +450,59 @@ describe("App", () => {
     ).toBeTruthy();
   });
 
+  test("queues only selected eligible movie files and refreshes their matches", async () => {
+    const file = {
+      id: 7,
+      path: "1. Film (2012).mkv",
+      size: 800000000,
+      imdbCode: null,
+      season: null,
+      episode: null,
+      lookupPending: false,
+      unsupported: false,
+      canRetry: true,
+    };
+    const other = { ...file, id: 8, path: "2. Sequel (2013).mkv" };
+    const extra = { ...file, id: 9, path: "Extras/Clip.mkv", canRetry: false };
+    vi.mocked(getFiles)
+      .mockResolvedValueOnce({ torrent, files: [file, other, extra] })
+      .mockResolvedValue({
+        torrent,
+        files: [
+          { ...file, canRetry: false, imdbCode: "tt0903624" },
+          other,
+          extra,
+        ],
+      });
+    vi.mocked(updateFiles).mockResolvedValue({
+      torrent,
+      files: [{ ...file, lookupPending: true, canRetry: false }, other, extra],
+    });
+    await searchRows([torrent]);
+    await userEvent.click(screen.getByRole("link", { name: torrent.name }));
+    await userEvent.click(await screen.findByLabelText(`Select ${file.path}`));
+    const retry = () =>
+      screen.queryByRole("button", { name: "Retry TMDB matching" });
+    expect(retry()).not.toBeNull();
+    await userEvent.click(screen.getByLabelText(`Select ${extra.path}`));
+    expect(retry()).toBeNull();
+    await userEvent.click(screen.getByLabelText(`Select ${extra.path}`));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Retry TMDB matching" }),
+    );
+    expect(updateFiles).toHaveBeenCalledWith(torrent.hash, {
+      ids: [7],
+      retryMatching: true,
+    });
+    await screen.findByText("Matching movie");
+    expect(retry()).toBeNull();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Refresh files" }),
+    );
+    await screen.findByText("tt0903624");
+    expect(updateFiles).toHaveBeenCalledTimes(1);
+  });
+
   test("copies the torrent ID only to selected files", async () => {
     const movie = {
       id: 7,

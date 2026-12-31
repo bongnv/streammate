@@ -16,6 +16,7 @@ type fileDTO struct {
 	Episode     *int    `json:"episode"`
 	Pending     bool    `json:"lookupPending"`
 	Unsupported bool    `json:"unsupported"`
+	CanRetry    bool    `json:"canRetry"`
 }
 
 func relatedDTO(t indexedTorrent, files []torrentFile) torrentDTO {
@@ -48,9 +49,16 @@ func (s *server) files(w http.ResponseWriter, r *http.Request, hash string) erro
 	if err != nil {
 		return err
 	}
+	eligible, err := retryableMovieFiles(r.Context(), s.store.db, hash, files)
+	if err != nil {
+		return err
+	}
 	out := make([]fileDTO, 0, len(files))
 	for _, f := range files {
-		dto := fileDTO{ID: f.ID, Path: f.Path, Size: f.Size, Season: f.Season, Episode: f.Episode, Pending: f.Pending, Unsupported: multipleEpisodes(f.Path)}
+		dto := fileDTO{
+			ID: f.ID, Path: f.Path, Size: f.Size, Season: f.Season, Episode: f.Episode,
+			Pending: f.Pending, Unsupported: multipleEpisodes(f.Path), CanRetry: eligible[f.ID],
+		}
 		if f.ImdbID > 0 {
 			code := fmt.Sprintf("tt%07d", f.ImdbID)
 			dto.ImdbCode = &code
@@ -64,13 +72,14 @@ func (s *server) files(w http.ResponseWriter, r *http.Request, hash string) erro
 type fileEdit struct {
 	ids             []int64
 	parent          bool
+	retry           bool
 	imdbID          int64
 	season, episode *int64
 }
 
 func parseFileEdit(payload any) (fileEdit, error) {
 	var edit fileEdit
-	invalid := problem(400, "Expected file IDs and an IMDb code or null, with at most one season and episode pair")
+	invalid := problem(400, "Expected file IDs and one action: assign, clear, apply parent or retry matching")
 	input, ok := payload.(map[string]any)
 	if !ok {
 		return edit, invalid
@@ -88,6 +97,10 @@ func parseFileEdit(payload any) (fileEdit, error) {
 		}
 		seen[id] = true
 		edit.ids = append(edit.ids, id)
+	}
+	if input["retryMatching"] == true && len(input) == 2 {
+		edit.retry = true
+		return edit, nil
 	}
 	if input["applyParent"] == true && len(input) == 2 {
 		edit.parent = true
@@ -136,6 +149,13 @@ func (s *storage) editFiles(ctx context.Context, hash string, edit fileEdit) err
 	for _, file := range files {
 		available[file.ID] = file
 	}
+	var eligible map[int64]bool
+	if edit.retry {
+		eligible, err = retryableMovieFiles(ctx, tx, hash, files)
+		if err != nil {
+			return err
+		}
+	}
 	if edit.parent {
 		if err = tx.QueryRowContext(ctx, "SELECT imdb_id FROM indexed_torrent WHERE hash=?", hash).Scan(&edit.imdbID); err != nil {
 			return err
@@ -152,9 +172,15 @@ func (s *storage) editFiles(ctx context.Context, hash string, edit fileEdit) err
 		if multipleEpisodes(f.Path) {
 			return problem(400, "Files containing multiple episodes cannot be assigned")
 		}
-		if edit.parent {
+		switch {
+		case edit.retry:
+			if !eligible[id] {
+				return problem(409, "Select only unassigned movie pack files eligible for retry. Refresh files and try again.")
+			}
+			err = queueMovieRetry(ctx, tx, hash, id)
+		case edit.parent:
 			_, err = tx.ExecContext(ctx, `UPDATE torrent_file SET imdb_id=?,lookup_pending=0 WHERE hash=? AND id=?`, edit.imdbID, hash, id)
-		} else {
+		default:
 			_, err = tx.ExecContext(ctx, `UPDATE torrent_file SET imdb_id=nullif(?,0),season=?,episode=?,lookup_pending=0 WHERE hash=? AND id=?`, edit.imdbID, edit.season, edit.episode, hash, id)
 		}
 		if err != nil {
@@ -178,6 +204,9 @@ func (s *server) editFiles(w http.ResponseWriter, r *http.Request, hash string) 
 	}
 	if err = s.store.editFiles(r.Context(), hash, edit); err != nil {
 		return err
+	}
+	if edit.retry && s.torbox != nil {
+		s.torbox.matcher.wake()
 	}
 	return s.files(w, r, hash)
 }

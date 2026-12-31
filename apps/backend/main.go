@@ -53,6 +53,9 @@ func run() error {
 	defer store.db.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if err := store.retryMoviePacks(ctx); err != nil {
+		return fmt.Errorf("queue movie pack retries: %w", err)
+	}
 	client := &upstream{http: &http.Client{}}
 	torbox := &torBox{upstream: client, store: store, token: os.Getenv("TORBOX_API_TOKEN"), lifecycle: ctx}
 	tmdb := newTMDBClient(client, store, tmdbKey)

@@ -84,7 +84,7 @@ func episodeNumbers(name string) (season, episode int, found bool) {
 	return 0, 0, false
 }
 
-// classifyFiles runs only for a new inventory. Keep unassigned videos visible to admins.
+// Classify the complete inventory so a single movie and a pack are distinguished.
 func classifyFiles(files []torrentFile, target media, parent movieKey) {
 	tagged := false
 	var main []int
