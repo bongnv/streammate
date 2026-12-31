@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.0.0
+
+### Removed
+
+- SQLite startup no longer upgrades older schemas. Use a fresh database or one with the 2.0.0 schema or later.
+- The backend no longer clears archived torrents and their file assignments on startup. Databases that skip the 2.0.0 cleanup keep their archives. Restore a torrent in the portal to make it eligible for cache checks again.
+
 ## 2.0.0
 
 ### Changed

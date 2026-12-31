@@ -60,6 +60,7 @@ func openStorage(connection string) (*storage, error) {
 	_, err = db.Exec(`
 		PRAGMA foreign_keys = ON;
 		PRAGMA journal_mode = WAL;
+		CREATE TABLE IF NOT EXISTS streammate_migration (name TEXT PRIMARY KEY);
 		CREATE TABLE IF NOT EXISTS indexed_torrent (
 			hash TEXT PRIMARY KEY,
 			imdb_id INTEGER NOT NULL,
@@ -67,7 +68,9 @@ func openStorage(connection string) (*storage, error) {
 			size INTEGER NOT NULL,
 			seeders INTEGER NOT NULL,
 			updated_at INTEGER NOT NULL,
-			last_cached_at INTEGER
+			last_cached_at INTEGER,
+			last_checked_at INTEGER,
+			archived INTEGER NOT NULL DEFAULT 0
 		);
 		CREATE INDEX IF NOT EXISTS idx_torrent_imdb_id ON indexed_torrent (imdb_id);
 		CREATE TABLE IF NOT EXISTS torrent_file (
@@ -98,56 +101,21 @@ func openStorage(connection string) (*storage, error) {
 			first_release_at INTEGER,
 			home_release_at INTEGER,
 			checked_at INTEGER NOT NULL,
+			title TEXT NOT NULL DEFAULT '',
+			status TEXT NOT NULL DEFAULT '',
+			first_year INTEGER,
+			last_year INTEGER,
+			has_next_episode INTEGER,
+			runtime_minutes INTEGER,
 			PRIMARY KEY (kind, tmdb_id)
 		);
 		CREATE INDEX IF NOT EXISTS idx_tmdb_title_imdb ON tmdb_title (kind, imdb_code);
 	`)
-	if err == nil {
-		err = addColumn(db, "tmdb_title", "title", "TEXT NOT NULL DEFAULT ''")
-	}
-	if err == nil {
-		err = addColumn(db, "tmdb_title", "status", "TEXT NOT NULL DEFAULT ''")
-	}
-	if err == nil {
-		err = addColumn(db, "tmdb_title", "first_year", "INTEGER")
-	}
-	if err == nil {
-		err = addColumn(db, "tmdb_title", "last_year", "INTEGER")
-	}
-	if err == nil {
-		err = addColumn(db, "tmdb_title", "has_next_episode", "INTEGER")
-	}
-	if err == nil {
-		err = addColumn(db, "tmdb_title", "runtime_minutes", "INTEGER")
-	}
-	if err == nil {
-		err = addColumn(db, "indexed_torrent", "last_checked_at", "INTEGER")
-	}
-	if err == nil {
-		err = addColumn(db, "indexed_torrent", "archived", "INTEGER NOT NULL DEFAULT 0")
-	}
-	if err == nil {
-		// Older versions discarded the IMDb association when archiving a torrent.
-		_, err = db.Exec(`UPDATE indexed_torrent SET archived = 1 WHERE imdb_id = 0 AND archived = 0`)
-	}
 	if err != nil {
 		db.Close()
 		return nil, fmt.Errorf("initialize SQLite: %w", err)
 	}
 	return &storage{db}, nil
-}
-
-// addColumn adds a column that databases created before it was introduced lack.
-func addColumn(db *sql.DB, table, column, definition string) error {
-	var count int
-	if err := db.QueryRow("SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?", table, column).Scan(&count); err != nil {
-		return err
-	}
-	if count > 0 {
-		return nil
-	}
-	_, err := db.Exec("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition)
-	return err
 }
 
 const torrentColumns = "hash, imdb_id, name, size, seeders, updated_at, last_cached_at, last_checked_at, archived"

@@ -551,31 +551,21 @@ func TestSeriesReleaseInfoRefresh(t *testing.T) {
 	}
 }
 
-func TestStorageAddsTitleColumns(t *testing.T) {
+func TestStorageTitleDefaultsAndRestart(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "titles.db")
-	old, err := sql.Open("sqlite", file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = old.Exec(`
-		CREATE TABLE tmdb_title (
-			kind TEXT NOT NULL, tmdb_id INTEGER NOT NULL, imdb_code TEXT NOT NULL, has_release_data INTEGER NOT NULL,
-			first_release_at INTEGER, home_release_at INTEGER, checked_at INTEGER NOT NULL, PRIMARY KEY (kind, tmdb_id)
-		);
-		INSERT INTO tmdb_title VALUES ('series', 7, 'tt0000007', 0, NULL, NULL, 1700000000000);
-	`)
-	old.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
 	store := testStore(t, file)
+	_, err := store.db.Exec(`INSERT INTO tmdb_title (kind, tmdb_id, imdb_code, has_release_data, checked_at)
+		VALUES ('series', 7, 'tt0000007', 0, 1700000000000)`)
+	if err != nil {
+		t.Fatal(err)
+	}
 	title, found, err := store.findTmdbTitle(t.Context(), series, 7)
 	if !found || err != nil || title.ImdbCode != "tt0000007" || title.Title != "" || title.Status != "" ||
 		title.FirstYear.Valid || title.LastYear.Valid || title.HasNextEpisode.Valid || title.RuntimeMinutes != 0 {
-		t.Fatalf("old row = %+v, %v, %v", title, found, err)
+		t.Fatalf("default row = %+v, %v, %v", title, found, err)
 	}
 	if byImdb, found, err := store.findTmdbTitleByImdb(t.Context(), series, "tt0000007"); !found || err != nil || byImdb != title {
-		t.Fatalf("old row by IMDb = %+v, %v, %v", byImdb, found, err)
+		t.Fatalf("default row by IMDb = %+v, %v, %v", byImdb, found, err)
 	}
 	title.RuntimeMinutes = 47
 	title.Title = "Long Show"

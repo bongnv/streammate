@@ -1,7 +1,6 @@
 package main
 
 import (
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -17,29 +16,19 @@ const (
 	testOrigin = "https://admin.example"
 )
 
-func TestAdminReadsAndUpdatesLegacyDatabase(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "legacy.db")
-	old, err := sql.Open("sqlite", file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = old.Exec(`
-		CREATE TABLE indexed_torrent (
-			hash TEXT PRIMARY KEY, imdb_id INTEGER NOT NULL, name TEXT NOT NULL,
-			size INTEGER NOT NULL, seeders INTEGER NOT NULL, updated_at INTEGER NOT NULL, last_cached_at INTEGER
-		);
-		CREATE TABLE indexed_imdb (index_key TEXT PRIMARY KEY, last_indexed_at INTEGER NOT NULL);
-		INSERT INTO indexed_torrent VALUES (?, 1234, 'Legacy release', 123.5, 5, 1700000000000, 1700000001000);
+func TestAdminReadsAndUpdatesTorrents(t *testing.T) {
+	store := testStore(t, ":memory:")
+	_, err := store.db.Exec(`
+		INSERT INTO indexed_torrent (hash, imdb_id, name, size, seeders, updated_at, last_cached_at)
+		VALUES (?, 1234, 'Original release', 123.5, 5, 1700000000000, 1700000001000);
 		INSERT INTO indexed_imdb VALUES ('1234', 1700000000000);
 	`, testHash)
-	old.Close()
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := testStore(t, file)
 	stamp, err := store.lastIndexed(t.Context(), "1234")
 	if err != nil || stamp.UnixMilli() != 1700000000000 {
-		t.Fatalf("legacy index marker = %v, %v", stamp, err)
+		t.Fatalf("original index marker = %v, %v", stamp, err)
 	}
 	app := &server{store: store, keys: configSet("secret, second", false), origins: configSet(testOrigin+"/", true)}
 	handler := app.routes()
@@ -67,16 +56,16 @@ func TestAdminReadsAndUpdatesLegacyDatabase(t *testing.T) {
 	if encoded.Header().Get("Access-Control-Allow-Origin") != testOrigin {
 		t.Fatalf("encoded API path used incorrect CORS: %v", encoded.Header())
 	}
-	legacy := decode[torrentDTO](t, request(t, handler, "GET", hashPath, auth, "", 200))
-	if legacy.Hash != testHash || legacy.ImdbCode != "tt0001234" || legacy.Size != 123.5 ||
-		legacy.UpdatedAt != "2023-11-14T22:13:20.000Z" || legacy.LastCachedAt != "2023-11-14T22:13:21.000Z" {
-		t.Fatalf("legacy row = %+v", legacy)
+	original := decode[torrentDTO](t, request(t, handler, "GET", hashPath, auth, "", 200))
+	if original.Hash != testHash || original.ImdbCode != "tt0001234" || original.Size != 123.5 ||
+		original.UpdatedAt != "2023-11-14T22:13:20.000Z" || original.LastCachedAt != "2023-11-14T22:13:21.000Z" {
+		t.Fatalf("original row = %+v", original)
 	}
 	input := `{"name":" New release ","size":234.5,"seeders":9,"imdbCode":"tt1234"}`
 	request(t, handler, "POST", base, auth, "null", 400)
 	request(t, handler, "PUT", hashPath, auth, `{"hash":null}`, 400)
 	updated := decode[torrentDTO](t, request(t, handler, "PUT", hashPath, auth, input, 200))
-	if updated.Name != "New release" || updated.Seeders != 9 || updated.LastCachedAt != legacy.LastCachedAt {
+	if updated.Name != "New release" || updated.Seeders != 9 || updated.LastCachedAt != original.LastCachedAt {
 		t.Fatalf("updated row = %+v", updated)
 	}
 	second := strings.Repeat("b", 40)
@@ -87,7 +76,7 @@ func TestAdminReadsAndUpdatesLegacyDatabase(t *testing.T) {
 		t.Fatalf("sorted list = %+v", list)
 	}
 	archived := decode[torrentDTO](t, request(t, handler, "POST", hashPath+"/archive", auth, "", 200))
-	if !archived.Archived || archived.ImdbCode != legacy.ImdbCode || archived.LastCachedAt != legacy.LastCachedAt {
+	if !archived.Archived || archived.ImdbCode != original.ImdbCode || archived.LastCachedAt != original.LastCachedAt {
 		t.Fatalf("archived row = %+v", archived)
 	}
 	list = decode[[]torrentDTO](t, request(t, handler, "GET", base+"?imdbCode=tt1234", auth, "", 200))
@@ -101,7 +90,7 @@ func TestAdminReadsAndUpdatesLegacyDatabase(t *testing.T) {
 	request(t, handler, "POST", hashPath+"/restore", "", "", 401)
 	request(t, handler, "POST", hashPath+"/restore", auth, `{"imdbCode":"tt1111"}`, 400)
 	restored := decode[torrentDTO](t, request(t, handler, "POST", hashPath+"/restore", auth, "", 200))
-	if restored.Archived || restored.ImdbCode != legacy.ImdbCode || restored.LastCachedAt != legacy.LastCachedAt {
+	if restored.Archived || restored.ImdbCode != original.ImdbCode || restored.LastCachedAt != original.LastCachedAt {
 		t.Fatalf("restored row = %+v", restored)
 	}
 	empty := request(t, handler, "GET", base+"?imdbCode=tt98765", auth, "", 200)
@@ -263,17 +252,12 @@ func TestDevelopmentModeStillRequiresAdminBearer(t *testing.T) {
 
 func TestRestoreLegacyArchive(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "archive.db")
-	old, err := sql.Open("sqlite", file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = old.Exec(`CREATE TABLE indexed_torrent(hash TEXT PRIMARY KEY, imdb_id INTEGER NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL, seeders INTEGER NOT NULL, updated_at INTEGER NOT NULL, last_cached_at INTEGER);
- INSERT INTO indexed_torrent VALUES (?,0,'Legacy',300,8,0,1234);`, testHash)
-	old.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
 	store := testStore(t, file)
+	_, err := store.db.Exec(`INSERT INTO indexed_torrent (hash, imdb_id, name, size, seeders, updated_at, last_cached_at, archived)
+		VALUES (?, 0, 'Legacy', 300, 8, 0, 1234, 1)`, testHash)
+	if err != nil {
+		t.Fatal(err)
+	}
 	h := (&server{store: store, keys: configSet("secret", false), origins: configSet(testOrigin, true)}).routes()
 	const token = "Bearer secret"
 	const path = "/api/torrents/" + testHash

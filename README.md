@@ -94,9 +94,9 @@ docker compose up -d
 DB_CONN_STRING=sqlite:./data/streammate.db
 ```
 
-The SQLite file is created automatically. The Go backend can open a database from an earlier Streammate release using the same path. Mount the parent directory as a Docker volume for persistence.
+Streammate creates the SQLite file automatically. Mount the parent directory as a Docker volume for persistence.
 
-**Back up SQLite before upgrading.** On startup, the backend automatically deletes **all archived index entries and their file assignments**, including legacy archives. This cleanup runs once per database. If it already ran in 1.5.0, it will not run again. Later archives survive restarts. Active entries, search timestamps and TorBox downloads are unchanged. Future provider searches can find the removed hashes again.
+For existing databases, Streammate requires the 2.0.0 schema or later. Startup no longer adds missing columns or converts old archive records. Back up older databases before upgrading. Version 2.0.0 automatically deletes archived torrents and their file assignments the first time it runs the archive cleanup.
 
 ## Add to Stremio
 
