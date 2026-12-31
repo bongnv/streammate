@@ -10,9 +10,14 @@ import (
 var (
 	fullEpisodeTags = []*regexp.Regexp{
 		regexp.MustCompile(`(?i)(?:\b|_)S(\d{1,2})[ ._-]*E(\d{1,3})(?:\b|_)`),
-		regexp.MustCompile(`(?i)\b(\d{1,2})[-x](\d{1,3})\b`),
+		regexp.MustCompile(`(?i)\b(\d{1,2})x(\d{1,3})\b`),
 		regexp.MustCompile(`(?i)\bSeason[ ._-]+(\d{1,2})[ ./_-]+Episode[ ._-]+(\d{1,3})\b`),
 	}
+	dashedEpisode  = regexp.MustCompile(`\b(\d{1,2})-(\d{1,3})\b`)
+	trackPrefix    = regexp.MustCompile(`^(\d{1,2})(?:[._ ]|$)`)
+	trackInTitle   = regexp.MustCompile(`\s+-\s+(\d{1,2})\s+-\s+`)
+	trackRange     = regexp.MustCompile(`(?i)^\d{1,2}\s*(?:&|\+|,|to|and|\s+-)\s*\d{1,2}\b`)
+	seasonRange    = regexp.MustCompile(`(?i)\b(?:s|seasons?[ ._-]+)\d{1,2}\s*(?:-|to)\s*s?\d{1,2}\b`)
 	episodeTag     = regexp.MustCompile(`(?i)(?:\b|_)E(\d{1,3})(?:\b|_)`)
 	seasonTag      = regexp.MustCompile(`(?i)(?:\b|_)(?:S|Season[ ._-]+)(\d{1,2})(?:\b|_|E\d)`)
 	videoExtension = regexp.MustCompile(`(?i)\.(?:mkv|mk3d|mp4|m4v|mov|avi)$`)
@@ -60,28 +65,62 @@ func multipleEpisodes(name string) bool {
 	return combinedEpisodes.MatchString(base) || len(episodeMarker.FindAllStringIndex(base, 2)) > 1
 }
 
-// A pack directory can describe a range. Only the filename identifies an
-// episode; the nearest season label can supply a missing season.
-func fileSeason(name string, fallback int) int {
+// A range is not a usable default, but a more specific folder or explicit
+// episode tag can still identify the season. Season zero is valid for specials.
+const ambiguousSeason = -1
+
+func seasonHint(name string, fallback int) int {
 	for part := name; part != "." && part != "/"; part = path.Dir(part) {
-		if match := seasonTag.FindStringSubmatch(path.Base(part)); match != nil {
-			return integer(match[1])
+		label := path.Base(part)
+		if seasonRange.MatchString(label) {
+			return ambiguousSeason
 		}
+		tags := seasonTag.FindAllStringSubmatch(label, -1)
+		if len(tags) == 0 {
+			continue
+		}
+		season := integer(tags[0][1])
+		for _, tag := range tags[1:] {
+			if integer(tag[1]) != season {
+				return ambiguousSeason
+			}
+		}
+		return season
 	}
 	return fallback
 }
 
-func episodeNumbers(name string) (season, episode int, found bool) {
+type episodeFormat int
+
+const (
+	noEpisode episodeFormat = iota
+	taggedEpisode
+	numberedEpisode
+)
+
+func episodeNumbers(name string, target media) (season, episode int, format episodeFormat) {
 	base := path.Base(name)
 	for _, pattern := range fullEpisodeTags {
 		if match := pattern.FindStringSubmatch(base); match != nil {
-			return integer(match[1]), integer(match[2]), true
+			return integer(match[1]), integer(match[2]), taggedEpisode
 		}
 	}
 	if match := episodeTag.FindStringSubmatch(base); match != nil {
-		return fileSeason(name, 1), integer(match[1]), true
+		return seasonHint(name, target.Season), integer(match[1]), taggedEpisode
 	}
-	return 0, 0, false
+	// A leading track wins over numeric text in a title ("1. 1-23-45").
+	// Don't treat numbered movies as episodes.
+	if target.Kind == series {
+		for _, pattern := range []*regexp.Regexp{trackPrefix, trackInTitle} {
+			if match := pattern.FindStringSubmatch(base); match != nil {
+				return seasonHint(name, target.Season), integer(match[1]), numberedEpisode
+			}
+		}
+	}
+	if match := dashedEpisode.FindStringSubmatch(base); match != nil {
+		return integer(match[1]), integer(match[2]), taggedEpisode
+	}
+	return 0, 0, noEpisode
 }
 
 // Classify the complete inventory so a single movie and a pack are distinguished.
@@ -94,21 +133,22 @@ func classifyFiles(files []torrentFile, target media, parent movieKey) {
 		if f.Size < minFileSize || extraVideo.MatchString(f.Path) {
 			continue
 		}
-		if multipleEpisodes(f.Path) {
+		if multipleEpisodes(f.Path) || (target.Kind == series && trackRange.MatchString(path.Base(f.Path))) {
 			ambiguous = true
 			continue
 		}
-		s, e, tag := episodeNumbers(f.Path)
+		s, e, format := episodeNumbers(f.Path, target)
 		if target.Kind == series {
-			if tag {
-				tagged = true
-				f.ImdbID = target.ImdbID
-				f.Season = &s
-				f.Episode = &e
+			// Track numbers can coexist with compact or bare numbered files.
+			tagged = tagged || format == taggedEpisode
+			if s == ambiguousSeason {
+				ambiguous = true
+			} else if format != noEpisode {
+				f.ImdbID, f.Season, f.Episode = target.ImdbID, &s, &e
 			}
 			continue
 		}
-		if tag || splitDisc.MatchString(f.Path) {
+		if format != noEpisode || splitDisc.MatchString(f.Path) {
 			ambiguous = true
 		}
 		main = append(main, i)
@@ -154,7 +194,7 @@ func assignNumberedEpisodes(files []torrentFile, target media) {
 		found := false
 		for i := range files {
 			f := &files[i]
-			if f.Size < minFileSize || extraVideo.MatchString(f.Path) {
+			if f.Season != nil || f.Size < minFileSize || extraVideo.MatchString(f.Path) {
 				continue
 			}
 			match := pattern.FindStringSubmatch(path.Base(f.Path))
@@ -168,7 +208,10 @@ func assignNumberedEpisodes(files []torrentFile, target media) {
 				}
 				s = integer(match[1])
 			} else {
-				s = fileSeason(f.Path, s)
+				s = seasonHint(f.Path, s)
+				if s == ambiguousSeason {
+					continue
+				}
 			}
 			f.ImdbID = target.ImdbID
 			f.Season = &s

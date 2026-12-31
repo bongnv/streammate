@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.4.0
+
+### Added
+
+- Streammate now recognizes numbered series files such as `1. Pilot.mkv` and `Show - 02 - The Return.mkv`. On startup, it checks unassigned files in known, active series once using saved data. It keeps existing assignments and defaults to season 1 when there is no season hint. This can assign files previously cleared in the portal.
+
+### Changed
+
+- Movie pack files stay hidden while TMDB matching is pending. If a lookup finishes without a usable match, Streammate assigns the file to the torrent’s parent movie. You can correct the assignment in the portal.
+
 ## 3.3.0
 
 ### Added

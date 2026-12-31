@@ -101,3 +101,62 @@ func TestKnownEpisodeFilteringBeforeProbeBudget(t *testing.T) {
 		t.Fatalf("checked %d hashes, got %d streams: %v", len(checked), len(streams), err)
 	}
 }
+
+func TestNumberedSeriesFiles(t *testing.T) {
+	for _, tc := range []struct {
+		torrent, file              string
+		requested, season, episode int
+	}{
+		{"Show", "1. Pilot.mkv", 1, 1, 1},
+		{"Show", "01 - Pilot.mkv", 4, 4, 1},
+		{"Show.S02", "03 Pilot.mkv", 1, 2, 3},
+		{"Show Season 3", "Show - 04 - The Return.mkv", 1, 3, 4},
+		{"Show.Complete", "Season 2/05. Part 2.mkv", 1, 2, 5},
+		{"Show.S03", "02.mkv", 1, 3, 2},
+		{"Show.S02", "E03.mkv", 1, 2, 3},
+		{"Chernobyl", "1. 1-23-45.mkv", 1, 1, 1},
+		{"Show", "02. Room 101.mkv", 1, 1, 2},
+		{"Show", "01. Show.S02E03.mkv", 1, 2, 3},
+		{"Show.S01-S03", "01. Pilot.mkv", 1, 0, 0},
+		{"Show.S01-S03", "Season 3/01. Pilot.mkv", 1, 3, 1},
+		{"Show", "01. Pilot.S01E01E02.mkv", 1, 0, 0},
+		{"Show", "01 - 02 - Double.mkv", 1, 0, 0},
+		{"Show", "Extras/01. Preview.mkv", 1, 0, 0},
+		{"Show", "2020. Pilot.1080p.mkv", 1, 0, 0},
+		{"Show", "Show Part 3 Finale.mkv", 1, 0, 0},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			store := seedStreamStore(t, []candidate{{torrent: torrent{testHash, tc.torrent, 1 << 30, 1}}})
+			target := media{Kind: series, ImdbID: 1234, Season: tc.requested, Episode: 9}
+			files, err := store.inventory(t.Context(), testHash, target, []cachedFile{{1, tc.file, minFileSize}})
+			if err != nil || len(files) != 1 || files[0].Pending {
+				t.Fatal(files, err)
+			}
+			f := files[0]
+			if tc.episode == 0 {
+				if f.ImdbID != 0 {
+					t.Fatalf("unexpected assignment S%dE%d", *f.Season, *f.Episode)
+				}
+				return
+			}
+			target.Season, target.Episode = tc.season, tc.episode
+			if !f.matches(target) {
+				t.Fatalf("expected S%dE%d: %+v", tc.season, tc.episode, f)
+			}
+		})
+	}
+}
+
+func TestNumberedTitlesDoNotHideOtherEpisodes(t *testing.T) {
+	for _, other := range []string{"Show 02.mkv", "102. Return.mkv", "Show.S01E02.mkv"} {
+		files := []torrentFile{{Path: "1. Pilot.mkv", Size: minFileSize}, {Path: other, Size: minFileSize}}
+		target := media{Kind: series, ImdbID: 1234, Season: 1}
+		classifyFiles(files, target, movieKey{})
+		for i, f := range files {
+			target.Episode = i + 1
+			if !f.matches(target) {
+				t.Errorf("with %s: missing episode %d", other, target.Episode)
+			}
+		}
+	}
+}

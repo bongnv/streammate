@@ -187,3 +187,42 @@ func TestRetryAndArchiveDuringLookup(t *testing.T) {
 		t.Fatal(rows, err, calls)
 	}
 }
+
+func TestUnmatchedMoviesUseCurrentParentAfterLookup(t *testing.T) {
+	ctx := t.Context()
+	store := seedStreamStore(t, []candidate{{torrent: torrent{Hash: testHash}}})
+	parent := media{Kind: movie, ImdbID: 1234}
+	files, err := store.inventory(ctx, testHash, parent, []cachedFile{
+		{1, "One.2001.mkv", minFileSize}, {2, "One.2001.1080p.mkv", minFileSize},
+		{3, "Two.2002.mkv", minFileSize}, {4, "Extras/Trailer.mkv", minFileSize},
+	})
+	if err != nil || len(files) != 4 || !files[0].Pending || files[0].matches(parent) {
+		t.Fatal(files, err)
+	}
+	client := newTMDBClient(testUpstream(func(r *http.Request) (int, string) {
+		if r.URL.Query().Get("query") == "two" {
+			return 503, `{}`
+		}
+		// The parent changed and a file was cleared while TMDB was responding.
+		if _, err := store.db.Exec(`UPDATE indexed_torrent SET imdb_id=5678 WHERE hash=?`, testHash); err != nil {
+			t.Error(err)
+		}
+		if err := store.editFiles(ctx, testHash, fileEdit{ids: []int64{files[1].ID}}); err != nil {
+			t.Error(err)
+		}
+		return 200, `{"results":[]}`
+	}), store, "key")
+	if err := (&movieMatcher{client: *client}).sweep(ctx); err == nil {
+		t.Fatal("expected retry for transient error")
+	}
+	files, err = readFiles(ctx, store.db, testHash)
+	if err != nil || len(files) != 4 || files[0].ImdbID != 5678 || files[0].Pending ||
+		files[1].ImdbID != 0 || files[1].Pending || files[2].ImdbID != 0 || !files[2].Pending ||
+		files[3].ImdbID != 0 || files[3].Pending {
+		t.Fatal(files, err)
+	}
+	parent.ImdbID = 5678
+	if _, err := store.playbackFile(ctx, testHash, files[0].ID, parent); err != nil {
+		t.Fatal(err)
+	}
+}

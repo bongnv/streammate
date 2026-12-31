@@ -53,6 +53,9 @@ func run() error {
 	defer store.db.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if err := store.detectNumberedEpisodes(ctx); err != nil {
+		return fmt.Errorf("detect numbered episodes: %w", err)
+	}
 	if err := store.retryMoviePacks(ctx); err != nil {
 		return fmt.Errorf("queue movie pack retries: %w", err)
 	}

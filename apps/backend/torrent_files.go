@@ -140,8 +140,11 @@ func (s *storage) inventory(ctx context.Context, hash string, target media, cach
 		}
 	}
 	// Run detection on a separate copy so that saved IDs, assignments and
-	// episode corrections always win. Only failed or cleared lookups can retry.
+	// episode corrections always win. Only unassigned files can retry.
 	target.ImdbID = owner
+	if target.Kind == series {
+		target.Season = seasonHint(name, target.Season)
+	}
 	classifyFiles(files, target, parent)
 	for i, f := range saved {
 		if f.ImdbID == 0 && !f.Pending && files[i].Pending {

@@ -33,11 +33,15 @@ func TestPartialMoviePackGrowth(t *testing.T) {
 	if err := store.finishLookup(ctx, []int64{secondID}, 0); err != nil {
 		t.Fatal(err)
 	}
+	// Only unassigned files can be retried when the inventory grows.
+	if err := store.editFiles(ctx, testHash, fileEdit{ids: []int64{secondID}}); err != nil {
+		t.Fatal(err)
+	}
 	one.ID = 9
 	for _, view := range [][]cachedFile{{two}, {two, one, {3, "sub.srt", 100}}} {
 		files, err = store.inventory(ctx, testHash, other, view)
 		if err != nil || len(files) != 2 || files[1].Pending {
-			t.Fatal("unchanged videos retried a failed lookup", files, err)
+			t.Fatal("unchanged videos retried a cleared assignment", files, err)
 		}
 	}
 	// A failed insert must also roll back retries for previously saved files.
