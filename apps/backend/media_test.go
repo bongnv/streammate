@@ -201,7 +201,7 @@ func TestFilterCandidatesForMovieAndEpisode(t *testing.T) {
 		makeCandidate("oversize", "Movie 2024 2160p", maxFileSize+1, 5),
 	}
 	got = filterCandidates(movies, media{Kind: movie})
-	if !slices.Equal(got, movies[:1]) {
+	if !slices.Equal(got, movies) {
 		t.Fatalf("movie candidates = %+v", got)
 	}
 }

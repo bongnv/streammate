@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -15,8 +16,9 @@ import (
 type upstream struct{ http *http.Client }
 
 type upstreamHTTPError struct {
-	host   string
-	status int
+	host       string
+	status     int
+	retryAfter time.Time
 }
 
 func (e *upstreamHTTPError) Error() string {
@@ -82,7 +84,11 @@ func (u *upstream) request(ctx context.Context, timeout time.Duration, method, e
 	}
 	defer res.Body.Close()
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return &upstreamHTTPError{host: target.Host, status: res.StatusCode}
+		failure := &upstreamHTTPError{host: target.Host, status: res.StatusCode}
+		if res.StatusCode == http.StatusTooManyRequests {
+			failure.retryAfter = parseRetryAfter(res.Header.Get("Retry-After"), time.Now())
+		}
+		return failure
 	}
 	const maxResponse = 32 << 20
 	data, err := io.ReadAll(io.LimitReader(res.Body, maxResponse+1))
@@ -126,4 +132,14 @@ func newScrapingAntFetcher(client *upstream, key string) fetcher {
 			nil, "", "", &body)
 		return body, err
 	}
+}
+
+func parseRetryAfter(value string, now time.Time) time.Time {
+	if seconds, err := strconv.ParseUint(value, 10, 32); err == nil {
+		return now.Add(time.Duration(seconds) * time.Second)
+	}
+	if date, err := http.ParseTime(value); err == nil {
+		return date
+	}
+	return now.Add(time.Minute)
 }

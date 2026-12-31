@@ -164,7 +164,7 @@ func TestAddonStreamAndDownloadContracts(t *testing.T) {
 		Streams     []streamItem
 		ShouldCache bool
 	}](t, streams)
-	wantPath := "/secret/download/" + testHash + "/1:2"
+	wantPath := "/secret/download/" + testHash + "/series/tt0001234:1:2/2"
 	if !result.ShouldCache || len(result.Streams) != 1 {
 		t.Fatalf("streams = %+v", result)
 	}
@@ -181,7 +181,7 @@ func TestAddonStreamAndDownloadContracts(t *testing.T) {
 	request(t, handler, "HEAD", wantPath, "", "", 405)
 	redirect := request(t, handler, "GET", wantPath, "", "", 302)
 	if redirect.Header().Get("Location") != "https://media.example/file" ||
-		redirect.Header().Get("Cache-Control") != "public, max-age=86400" {
+		redirect.Header().Get("Cache-Control") != "no-store" {
 		t.Errorf("download headers = %v", redirect.Header())
 	}
 	missing := request(t, handler, "GET", "/secret/download/"+testHash+"/1:3", "", "", 302)

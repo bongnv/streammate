@@ -267,9 +267,9 @@ func filterCandidates(items []candidate, target media) []candidate {
 		if seen[item.Hash] {
 			continue
 		}
-		seen[item.Hash] = true
 		if item.Seeds >= 1 && item.Size >= minFileSize && item.Size <= maxTorrentSize &&
-			(target.Kind != movie || item.Size <= maxFileSize) && metadataMatches(item.metadata, target) {
+			metadataMatches(item.metadata, target) {
+			seen[item.Hash] = true
 			out = append(out, item)
 		}
 	}

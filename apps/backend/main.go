@@ -51,11 +51,17 @@ func run() error {
 		return err
 	}
 	defer store.db.Close()
+	if err := migrateArchivedTorrents(store.db, os.Getenv("CLEAR_ARCHIVED_TORRENTS_ONCE")); err != nil {
+		return fmt.Errorf("migrate archived torrents: %w", err)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	client := &upstream{http: &http.Client{}}
 	torbox := &torBox{upstream: client, store: store, token: os.Getenv("TORBOX_API_TOKEN"), lifecycle: ctx}
 	tmdb := newTMDBClient(client, store, tmdbKey)
+	matcher, stopMatcher := startMatcher(ctx, tmdb)
+	defer stopMatcher()
+	torbox.matcher = matcher
 	providers := newProviders(client, torbox, tmdb, providerKeys{
 		scrapingAnt: os.Getenv("SCRAPINGANT_API_KEY"),
 		magnetz:     os.Getenv("MAGNETZ_API_KEY"),

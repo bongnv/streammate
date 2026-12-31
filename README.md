@@ -96,6 +96,8 @@ DB_CONN_STRING=sqlite:./data/streammate.db
 
 The SQLite file is created automatically. The Go backend can open a database from an earlier Streammate release using the same path. Mount the parent directory as a Docker volume for persistence.
 
+**Optional archive cleanup for the movie pack upgrade:** Back up SQLite before deploying. Set `CLEAR_ARCHIVED_TORRENTS_ONCE=true` on the backend to permanently delete **all** archived index entries and their file assignments, including legacy archives. This runs once per database. Remove the setting after the startup log reports the number removed. Restarts preserve new archives even if the setting remains enabled. Active entries, search timestamps and TorBox downloads are unchanged. Removed hashes can return on future provider searches, not necessarily immediately.
+
 ## Add to Stremio
 
 1. In Stremio, go to **Settings** → **Add-ons** → **Community**
@@ -129,11 +131,17 @@ http://localhost:3001/YOUR_SECRET_KEY/stream/series/tt0959621:1:1.json
 
 The portal stores your admin key in `localStorage` on this browser. Tabs on the same origin share the key, and it persists after the browser closes. Use a trusted browser profile. Select **Clear key** to remove it. The portal also removes the key if the API rejects it with a 401 or 403.
 
-Search by IMDb code to see all matching torrents. Filter by name or archive status and sort by size, seeders or last cached. The portal applies these controls to all results before pagination.
+Search by IMDb code to see all matching torrents, including matches on individual files. Filter by name or archive status and sort by size, seeders or last cached. The portal applies these controls to all results before pagination.
 
 Select a name or search by hash to open a torrent. You can copy the hash, request caching, edit, archive or restore from the detail page or the row menu. If a hash is not indexed, you can still request caching or create a record.
 
-Archived torrents stay in the portal but are excluded from new addon stream results. Archiving does not revoke links already issued to clients. Earlier releases discarded the IMDb code when archiving. To find those records, search for `0` or the hash. Restore prompts for the missing IMDb code.
+**Files** shows the videos from the first complete TorBox cache check. Each playable file has its own IMDb ID. For series, Streammate assigns the torrent’s IMDb ID to each detected episode without comparing titles. Editing the torrent does not change those IDs. Select files to copy the torrent ID, or use **Edit file** to assign a movie, set one season and episode, or clear the assignment. A manual change cancels pending matching for that file. Files containing multiple episodes are read only. **Refresh files** reads the stored assignments without contacting TorBox.
+
+Stream Mate checks torrents up to 200 GiB and plays individual files from 100 MiB to 20 GiB. It uses the TorBox total for the torrent and the selected file size for the stream. If filenames suggest different films with release years, a background worker checks up to 20 distinct title and year pairs per hash. Only exact, unique TMDB matches with an IMDb ID are assigned. The first request returns other verified streams without waiting. Search again to see new matches. Series do not trigger these lookups.
+
+Each server paces TMDB traffic at 20 requests per second, including up to two per second for matching. A TMDB 429 pauses both until `Retry-After` or for 60 seconds if the value is missing or invalid. Servers sharing a token also share its quota.
+
+Archived torrents stay in the portal but are excluded from new addon stream results. Archiving blocks new playback requests but cannot revoke external download links already issued to clients. Earlier releases discarded the IMDb code when archiving. To find those records, search for `0` or the hash. Restore prompts for the missing IMDb code.
 
 ## Admin API
 
@@ -151,6 +159,8 @@ Available endpoints:
 |---|---|---|
 | `GET` | `/api/torrents?imdbCode=tt1234567` | List active and archived torrents for an IMDb ID |
 | `GET` | `/api/torrents/:hash` | Get a single torrent by hash |
+| `GET` | `/api/torrents/:hash/files` | Read the torrent and its stored video files |
+| `PUT` | `/api/torrents/:hash/files` | Assign `{"ids":[7],"imdbCode":"tt0133093"}`, add both `season` and `episode` for a series, clear with `{"ids":[7],"imdbCode":null}`, or copy the torrent ID with `{"ids":[7,8],"applyParent":true}` |
 | `POST` | `/api/torrents` | Create a torrent record |
 | `PUT` | `/api/torrents/:hash` | Update a torrent record |
 | `POST` | `/api/torrents/:hash/archive` | Archive a torrent without removing its IMDb code |

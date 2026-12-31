@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.5.0
+
+### Added
+
+- Server operators can set `CLEAR_ARCHIVED_TORRENTS_ONCE=true` to permanently clear all archived index entries once per database. Back up SQLite first. The default preserves archives.
+- Movie packs can appear under each matched IMDb ID. Search again after background matching finishes to see newly matched movies and editions.
+- View video files in the portal. Assign or clear a movie or episode, or copy the torrent’s IMDb ID to selected files.
+
+### Changed
+
+- Stream Mate checks torrents up to 200 GiB for movies, but still limits playback to 20 GiB per file. The portal uses the total size reported by TorBox when available.
+- Playback verifies the selected file instead of guessing from size. Files containing multiple episodes and ambiguous files are not selected automatically. Refresh older stream lists if a link no longer resolves.
+
 ## 1.4.1
 
 ### Changed

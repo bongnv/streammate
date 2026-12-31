@@ -119,7 +119,7 @@ func (ix *indexer) search(ctx context.Context, target media, scope searchScope) 
 	if err != nil {
 		return nil, false, err
 	}
-	existing := enrichIndexed(rows)
+	existing := enrichIndexed(rows, target)
 	if isFresh(lastIndexed, target) {
 		return existing, true, nil
 	}
@@ -138,10 +138,15 @@ func (ix *indexer) search(ctx context.Context, target media, scope searchScope) 
 	}
 }
 
-func enrichIndexed(rows []indexedTorrent) []candidate {
+func enrichIndexed(rows []indexedTorrent, target media) []candidate {
 	out := make([]candidate, 0, len(rows))
 	for _, t := range rows {
-		out = append(out, candidate{t.torrent, parseMetadata(t.Name), t.LastCachedAt.Int64, t.LastCheckedAt.Int64})
+		m := parseMetadata(t.Name)
+		// Once inspected, saved assignments supersede episode hints in the torrent name.
+		if t.HasFiles && !metadataMatches(m, target) {
+			m.SeasonFrom, m.SeasonTo, m.EpisodeFrom, m.EpisodeTo = 0, 0, 0, 0
+		}
+		out = append(out, candidate{t.torrent, m, t.LastCachedAt.Int64, t.LastCheckedAt.Int64})
 	}
 	return out
 }
@@ -202,7 +207,7 @@ func (ix *indexer) refresh(job *indexJob) ([]candidate, error) {
 	}
 	if isFresh(last, target) {
 		rows, err := ix.store.listTorrents(ctx, target.ImdbID, false)
-		return enrichIndexed(rows), err
+		return enrichIndexed(rows, target), err
 	}
 	providers := ix.providers[job.scope]
 	tasks := make([]searchTask, 0, len(providers))
@@ -231,7 +236,7 @@ func (ix *indexer) refresh(job *indexJob) ([]candidate, error) {
 	for i, item := range items {
 		hashes[i] = item.Hash
 	}
-	excluded, err := ix.store.excludedHashes(ctx, target.ImdbID, hashes)
+	excluded, err := ix.store.excludedHashes(ctx, target, hashes)
 	if err != nil {
 		return nil, err
 	}

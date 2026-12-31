@@ -15,6 +15,8 @@ import {
 import { Fragment, type ReactNode } from "react";
 import type { TorrentDto } from "./api/torrents";
 import styles from "./Portal.module.css";
+import { TorrentFiles } from "./TorrentFiles";
+import type { SaveProps } from "./use-save-torrent";
 import { Icon } from "./Icon";
 import { CopyHash, TorrentActions } from "./TorrentActions";
 import { Timestamp, useMinute } from "./Timestamp";
@@ -37,11 +39,13 @@ export function TorrentDetails({
   hash,
   detail,
   actions,
+  saveProps,
   retry,
 }: {
   hash: string;
   detail?: { row?: TorrentDto; error?: string } | null;
   actions: Actions;
+  saveProps: SaveProps;
   retry: () => void;
 }) {
   const row = detail?.row;
@@ -134,6 +138,7 @@ export function TorrentDetails({
               <Field label="Seeders">{row.seeders}</Field>
             </Stack>
           </Paper>
+          <TorrentFiles key={row.hash} torrent={row} {...saveProps} />
           <Paper withBorder p="lg" radius="md">
             <Stack>
               <Title order={2} fz="h3">

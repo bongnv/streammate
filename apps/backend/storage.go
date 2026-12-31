@@ -21,6 +21,7 @@ type indexedTorrent struct {
 	torrent
 	ImdbID       int64
 	Archived     bool
+	HasFiles     bool
 	UpdatedAt    int64
 	LastCachedAt sql.NullInt64
 	// LastCheckedAt is the last time TorBox was asked whether it is cached.
@@ -49,7 +50,7 @@ func openStorage(connection string) (*storage, error) {
 		if err := os.MkdirAll(filepath.Dir(absolute), 0755); err != nil {
 			return nil, err
 		}
-		dsn = (&url.URL{Scheme: "file", Path: absolute, RawQuery: "_pragma=busy_timeout%285000%29"}).String()
+		dsn = (&url.URL{Scheme: "file", Path: absolute, RawQuery: "_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29"}).String()
 	}
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
@@ -57,6 +58,7 @@ func openStorage(connection string) (*storage, error) {
 	}
 	db.SetMaxOpenConns(1)
 	_, err = db.Exec(`
+		PRAGMA foreign_keys = ON;
 		PRAGMA journal_mode = WAL;
 		CREATE TABLE IF NOT EXISTS indexed_torrent (
 			hash TEXT PRIMARY KEY,
@@ -68,6 +70,22 @@ func openStorage(connection string) (*storage, error) {
 			last_cached_at INTEGER
 		);
 		CREATE INDEX IF NOT EXISTS idx_torrent_imdb_id ON indexed_torrent (imdb_id);
+		CREATE TABLE IF NOT EXISTS torrent_file (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			hash TEXT NOT NULL REFERENCES indexed_torrent(hash) ON DELETE CASCADE,
+			path TEXT NOT NULL,
+			size INTEGER NOT NULL CHECK (size > 0),
+			imdb_id INTEGER CHECK (imdb_id > 0),
+			lookup_pending INTEGER NOT NULL DEFAULT 0 CHECK (lookup_pending IN (0,1)),
+			season INTEGER CHECK (season IS NULL OR (typeof(season) = 'integer' AND season >= 0)),
+			episode INTEGER CHECK (episode IS NULL OR (typeof(episode) = 'integer' AND episode >= 0)),
+			CHECK ((season IS NULL) = (episode IS NULL)),
+			CHECK (season IS NULL OR imdb_id IS NOT NULL),
+			CHECK (lookup_pending = 0 OR imdb_id IS NULL),
+			UNIQUE (hash, path, size)
+		);
+		CREATE INDEX IF NOT EXISTS idx_torrent_file_imdb ON torrent_file(imdb_id, hash);
+		CREATE INDEX IF NOT EXISTS idx_torrent_file_pending ON torrent_file(hash) WHERE lookup_pending=1;
 		CREATE TABLE IF NOT EXISTS indexed_imdb (
 			index_key TEXT PRIMARY KEY,
 			last_indexed_at INTEGER NOT NULL
@@ -134,9 +152,13 @@ func addColumn(db *sql.DB, table, column, definition string) error {
 
 const torrentColumns = "hash, imdb_id, name, size, seeders, updated_at, last_cached_at, last_checked_at, archived"
 
+func (t *indexedTorrent) columns() []any {
+	return []any{&t.Hash, &t.ImdbID, &t.Name, &t.Size, &t.Seeds, &t.UpdatedAt, &t.LastCachedAt, &t.LastCheckedAt, &t.Archived}
+}
+
 func scanTorrent(row interface{ Scan(...any) error }) (indexedTorrent, error) {
 	var t indexedTorrent
-	err := row.Scan(&t.Hash, &t.ImdbID, &t.Name, &t.Size, &t.Seeds, &t.UpdatedAt, &t.LastCachedAt, &t.LastCheckedAt, &t.Archived)
+	err := row.Scan(t.columns()...)
 	return t, err
 }
 
@@ -148,8 +170,12 @@ func (s *storage) findTorrent(ctx context.Context, hash string) (indexedTorrent,
 	return t, err
 }
 
+// The original title can discover the inventory. Other titles need an explicit assignment.
+const relatedTitle = `(imdb_id = ?1 OR hash IN (SELECT hash FROM torrent_file WHERE imdb_id = ?1))`
+
 func (s *storage) listTorrents(ctx context.Context, imdbID int64, admin bool) ([]indexedTorrent, error) {
-	query := "SELECT " + torrentColumns + " FROM indexed_torrent WHERE imdb_id = ?"
+	query := "SELECT " + torrentColumns + `, EXISTS (SELECT 1 FROM torrent_file WHERE hash = indexed_torrent.hash)
+		FROM indexed_torrent WHERE ` + relatedTitle
 	if admin {
 		query += " ORDER BY seeders DESC, rowid"
 	} else {
@@ -162,7 +188,8 @@ func (s *storage) listTorrents(ctx context.Context, imdbID int64, admin bool) ([
 	defer rows.Close()
 	torrents := make([]indexedTorrent, 0)
 	for rows.Next() {
-		t, err := scanTorrent(rows)
+		var t indexedTorrent
+		err := rows.Scan(append(t.columns(), &t.HasFiles)...)
 		if err != nil {
 			return nil, err
 		}
@@ -225,19 +252,23 @@ func (s *storage) restoreTorrent(ctx context.Context, hash string, imdbID int64)
 	return t, problem(400, "This torrent already has an IMDb code")
 }
 
-// Providers can rediscover archived hashes or return hashes assigned to another
-// title. Unknown hashes remain eligible if saving the index failed.
-func (s *storage) excludedHashes(ctx context.Context, imdbID int64, hashes []string) (map[string]bool, error) {
+// Before inspection only the original title can discover a hash. Once files
+// are known, only the exact saved assignment should consume a cache probe.
+func (s *storage) excludedHashes(ctx context.Context, target media, hashes []string) (map[string]bool, error) {
+	season, episode := target.episodePair()
 	blocked := make(map[string]bool)
 	for batch := range slices.Chunk(hashes, 900) {
-		args := make([]any, len(batch)+1)
-		args[0] = imdbID
-		for i, hash := range batch {
-			args[i+1] = hash
+		args := []any{target.ImdbID, season, episode}
+		for _, hash := range batch {
+			args = append(args, hash)
 		}
 		rows, err := s.db.QueryContext(ctx, `
-			SELECT hash FROM indexed_torrent
-			WHERE (archived = 1 OR imdb_id != ?) AND hash IN (?`+strings.Repeat(",?", len(batch)-1)+")", args...)
+			SELECT hash FROM indexed_torrent t
+			WHERE (t.archived = 1 OR NOT (
+				(t.imdb_id = ?1 AND NOT EXISTS (SELECT 1 FROM torrent_file WHERE hash = t.hash))
+				OR EXISTS (SELECT 1 FROM torrent_file f WHERE f.hash = t.hash
+					AND f.imdb_id = ?1 AND f.season IS ?2 AND f.episode IS ?3)
+			)) AND hash IN (?`+strings.Repeat(",?", len(batch)-1)+")", args...)
 		if err != nil {
 			return nil, err
 		}
@@ -299,7 +330,7 @@ func (s *storage) index(ctx context.Context, key string, imdbID int64, torrents 
 
 // markChecked records one TorBox cache check. Every checked hash gets the
 // check time, and cached hashes get the same time as their last cached time.
-func (s *storage) markChecked(ctx context.Context, checked, cached []string) error {
+func (s *storage) markChecked(ctx context.Context, checked, cached []string, totals map[string]int64) error {
 	if len(checked) == 0 {
 		return nil
 	}
@@ -309,6 +340,13 @@ func (s *storage) markChecked(ctx context.Context, checked, cached []string) err
 		return err
 	}
 	defer tx.Rollback()
+	for _, hash := range cached {
+		if size := totals[hash]; size > 0 {
+			if _, err := tx.ExecContext(ctx, `UPDATE indexed_torrent SET size = ?1 WHERE hash = ?2 AND archived = 0 AND size <> ?1`, size, hash); err != nil {
+				return err
+			}
+		}
+	}
 	for _, update := range []struct {
 		column string
 		hashes []string

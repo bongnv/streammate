@@ -40,7 +40,10 @@ function route() {
 function reconcile(results: Results | null, saved: TorrentDto) {
   if (!results) return null;
   const rows = results.rows.filter((row) => row.hash !== saved.hash);
-  if (saved.imdbCode === results.imdbCode) {
+  if (
+    saved.imdbCode === results.imdbCode ||
+    saved.relatedImdbCodes?.includes(results.imdbCode)
+  ) {
     const index = results.rows.findIndex((row) => row.hash === saved.hash);
     rows.splice(index < 0 ? 0 : index, 0, saved);
   }

@@ -137,6 +137,7 @@ function Portal({ onError }: { onError: (error: unknown) => string }) {
     <>
       {hash ? (
         <TorrentDetails
+          saveProps={saveProps}
           hash={hash}
           detail={detail}
           actions={actions}

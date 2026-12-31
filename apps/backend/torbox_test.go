@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestTorBoxCleanupDoesNotBlockAccountReads(t *testing.T) {
@@ -98,10 +99,27 @@ func TestTorBoxAddsOnceAndDetectsDownloading(t *testing.T) {
 	if err != nil || alreadyAdded || item.ID != 13 || item.State != "downloading" {
 		t.Fatalf("cache output = %+v, already added = %v, err = %v", item, alreadyAdded, err)
 	}
-	_, err = box.download(t.Context(), testHash, 0, 0)
+	box.store = seedStreamStore(t, []candidate{{torrent: torrent{Hash: testHash}}})
+	if _, err := box.store.inventory(t.Context(), testHash, media{Kind: movie, ImdbID: 1234}, []cachedFile{{1, "Example.mkv", minFileSize}}); err != nil {
+		t.Fatal(err)
+	}
+	_, err = box.download(t.Context(), testHash, 0, media{Kind: movie})
 	if !errors.Is(err, errDownloading) || creates.Load() != 1 {
 		t.Fatalf("download = %v, create count = %d", err, creates.Load())
 	}
+}
+
+func seedStreamStore(t *testing.T, items []candidate) *storage {
+	t.Helper()
+	store := testStore(t, ":memory:")
+	var torrents []torrent
+	for _, item := range items {
+		torrents = append(torrents, item.torrent)
+	}
+	if err := store.index(t.Context(), "1234", 1234, torrents, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	return store
 }
 
 func TestTorBoxChecksBestCandidatesAndKeepsAllHits(t *testing.T) {
@@ -136,7 +154,8 @@ func TestTorBoxChecksBestCandidatesAndKeepsAllHits(t *testing.T) {
 		candidates = append(candidates, candidate{torrent: torrent{fmt.Sprintf("%040x", i), "Example", 700000000, 1}, metadata: meta})
 	}
 	slices.Reverse(candidates)
-	streams, err := box.streams(t.Context(), "https://addon.example/secret", media{Kind: movie}, 2160, candidates)
+	box.store = seedStreamStore(t, candidates)
+	streams, _, err := box.streams(t.Context(), "https://addon.example/secret", media{ImdbID: 1234, Kind: movie}, 2160, candidates)
 	if err != nil || len(batches) != 1 || len(batches[0]) != 40 || len(streams) != 40 {
 		t.Fatalf("got %d streams in %v, err = %v", len(streams), batches, err)
 	}
@@ -181,7 +200,8 @@ func TestTorBoxStopsAtStreamTarget(t *testing.T) {
 	for i := range items {
 		items[i] = candidate{torrent: torrent{Hash: fmt.Sprintf("%040x", i+1)}, metadata: metadata{Resolution: 1080}}
 	}
-	streams, err := box.streams(t.Context(), "", media{Kind: movie}, 2160, items)
+	box.store = seedStreamStore(t, items)
+	streams, _, err := box.streams(t.Context(), "", media{ImdbID: 1234, Kind: movie}, 2160, items)
 	if err != nil || len(streams) != 12 || !slices.Equal(batches, []int{40}) {
 		t.Fatalf("batches = %v, %d streams, err = %v", batches, len(streams), err)
 	}
@@ -217,7 +237,8 @@ func TestTorBoxCapsResolution(t *testing.T) {
 		{torrent: torrent{Hash: fmt.Sprintf("%040x", 3)}},
 		{torrent: torrent{Hash: fmt.Sprintf("%040x", 4)}},
 	}
-	streams, err := box.streams(t.Context(), "", media{Kind: movie}, 1080, items)
+	box.store = seedStreamStore(t, items)
+	streams, _, err := box.streams(t.Context(), "", media{ImdbID: 1234, Kind: movie}, 1080, items)
 	if err != nil || len(checked) != 3 || slices.Contains(checked, fmt.Sprintf("%040x", 1)) {
 		t.Fatalf("checked = %v, err = %v", checked, err)
 	}
@@ -265,7 +286,8 @@ func TestTorBoxPrefersReleaseGroupsAndDescribesStreams(t *testing.T) {
 	}
 	// Probe NTb first so the final sort cannot rely on cache check order.
 	items[2].LastCachedAt = 1
-	streams, err := box.streams(t.Context(), "", media{Kind: movie}, 2160, items)
+	box.store = seedStreamStore(t, items)
+	streams, _, err := box.streams(t.Context(), "", media{ImdbID: 1234, Kind: movie}, 2160, items)
 	if err != nil || len(streams) != 6 {
 		t.Fatalf("streams = %+v, %v", streams, err)
 	}
@@ -328,7 +350,8 @@ func TestTorBoxPrefersReleaseGroupsOverSeriesPacks(t *testing.T) {
 	// More seeders must not outweigh pack coverage or a release group.
 	items[0].Seeds = 100
 	items[1].Seeds = 50
-	streams, err := box.streams(t.Context(), "", media{Kind: series, Season: 1, Episode: 2}, 2160, items)
+	box.store = seedStreamStore(t, items)
+	streams, _, err := box.streams(t.Context(), "", media{ImdbID: 1234, Kind: series, Season: 1, Episode: 2}, 2160, items)
 	if err != nil || len(streams) != 5 {
 		t.Fatalf("streams = %+v, %v", streams, err)
 	}
@@ -341,34 +364,6 @@ func TestTorBoxPrefersReleaseGroupsOverSeriesPacks(t *testing.T) {
 	want := []string{hash(5), hash(4), hash(3), hash(2), hash(1)}
 	if !slices.Equal(got, want) {
 		t.Fatalf("order = %q, want %q", got, want)
-	}
-}
-
-func TestSelectFile(t *testing.T) {
-	for _, test := range []struct {
-		name            string
-		season, episode int
-		files           []cachedFile
-		wantID          int64
-	}{
-		{"largest movie video", 0, 0, []cachedFile{{1, "extras.txt", 200}, {2, "movie.mp4", 100}, {3, "sample.mkv", 50}}, 2},
-		{"largest exact episode", 1, 2, []cachedFile{{1, "Show.S01E02.mp4", 8}, {2, "Show.S01E02.mkv", 25}, {3, "Show.S01E20.mp4", 40}}, 2},
-		{"parent season for bare tag", 2, 3, []cachedFile{{1, "Show/E03.mkv", 50}, {2, "Show S02/E03.mkv", 10}}, 2},
-		{"alternate episode tags", 1, 2, []cachedFile{{1, "Show 1x02.mkv", 10}, {2, "Show Season 1 Episode 2.mp4", 20}}, 2},
-		{"tagged pack cannot use fuzzy matches", 1, 2, []cachedFile{{1, "Show/E20.mkv", 10}, {2, "Show 102.mp4", 50}}, 0},
-		{"compact fuzzy match beats larger loose match", 1, 2, []cachedFile{{1, "Show 0102.mkv", 10}, {2, "Show 02.mp4", 50}}, 1},
-		{"loose fuzzy match", 1, 2, []cachedFile{{1, "Show 20.mkv", 50}, {2, "Show 02.mp4", 10}}, 2},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			file := selectFile(test.files, test.season, test.episode)
-			var got int64
-			if file != nil {
-				got = file.ID
-			}
-			if got != test.wantID {
-				t.Fatalf("selected file = %+v, want ID %d", file, test.wantID)
-			}
-		})
 	}
 }
 
@@ -386,7 +381,8 @@ func TestTorBoxCapsCacheProbes(t *testing.T) {
 	for i := range items {
 		items[i] = candidate{torrent: torrent{Hash: fmt.Sprintf("%040x", i+1)}, metadata: metadata{Resolution: 1080}}
 	}
-	streams, err := box.streams(t.Context(), "", media{Kind: movie}, 2160, items)
+	box.store = seedStreamStore(t, items)
+	streams, _, err := box.streams(t.Context(), "", media{ImdbID: 1234, Kind: movie}, 2160, items)
 	if err != nil || len(streams) != 0 || !slices.Equal(batches, []int{40, 40, 40}) {
 		t.Fatalf("batches = %v, streams = %v, err = %v", batches, streams, err)
 	}
@@ -415,7 +411,7 @@ func TestTorBoxRecordsCacheChecks(t *testing.T) {
 		}
 		rows = append(rows, row)
 	}
-	got := enrichIndexed(rows)
+	got := enrichIndexed(rows, media{Kind: movie})
 	if got[0].LastCheckedAt == 0 || got[0].LastCachedAt != got[0].LastCheckedAt || got[0].knownMiss() {
 		t.Errorf("hit = %+v", got[0])
 	}
@@ -462,7 +458,7 @@ func TestTorrentChangesDuringCacheCheck(t *testing.T) {
 				return 200, fmt.Sprintf(`{"success":true,"data":[{"hash":%q,"files":[{"id":1,"name":"Example.mkv","size":700000000}]}]}`, first)
 			})
 			box := &torBox{store: store, upstream: client, token: "token", lifecycle: ctx}
-			streams, err := box.streams(ctx, "", media{Kind: movie, ImdbID: 1234}, 2160, items)
+			streams, _, err := box.streams(ctx, "", media{Kind: movie, ImdbID: 1234}, 2160, items)
 			if err != nil || len(probes) != cacheBatchSize || slices.Contains(probes, last) || len(streams) != 0 {
 				t.Fatalf("checked %d hashes, returned %d streams, err=%v", len(probes), len(streams), err)
 			}

@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -10,7 +11,6 @@ import (
 	"net/http"
 	"net/url"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,6 +25,7 @@ var errDownloading = errors.New("torrent is still downloading")
 type torBox struct {
 	*upstream
 	store     *storage
+	matcher   *movieMatcher
 	token     string
 	lifecycle context.Context
 
@@ -44,9 +45,9 @@ type accountLoad struct {
 }
 
 type cachedFile struct {
-	ID   int64   `json:"id"`
-	Name string  `json:"name"`
-	Size float64 `json:"size"`
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	Size int64  `json:"size"`
 }
 
 type accountTorrent struct {
@@ -258,7 +259,12 @@ func (b *torBox) ensureTorrent(ctx context.Context, hash string) (accountTorrent
 	return item, false, err
 }
 
-func (b *torBox) download(ctx context.Context, hash string, season, episode int) (string, error) {
+func (b *torBox) download(ctx context.Context, hash string, id int64, target media) (string, error) {
+	selected, err := b.store.playbackFile(ctx, hash, id, target)
+	if err != nil {
+		return "", err
+	}
+	target.ImdbID = selected.ImdbID
 	item, _, err := b.ensureTorrent(ctx, hash)
 	if err != nil {
 		return "", err
@@ -271,9 +277,12 @@ func (b *torBox) download(ctx context.Context, hash string, season, episode int)
 		b.invalidateAccount()
 		return "", errors.New("torrent isn't ready for downloading")
 	}
-	file := selectFile(item.Files, season, episode)
-	if file == nil {
-		return "", errors.New("torrent has no file for streaming")
+	if item.ID <= 0 || !strings.EqualFold(item.Hash, hash) {
+		return "", errNoAssignment
+	}
+	file, ok := identifyFiles(item.Files, true)[selected.key()]
+	if !ok {
+		return "", errNoAssignment
 	}
 	link, err := torBoxRequest[string](ctx, b, http.MethodGet, "requestdl", url.Values{
 		"zip_link": {"false"}, "torrent_file": {"false"}, "token": {b.token},
@@ -282,102 +291,83 @@ func (b *torBox) download(ctx context.Context, hash string, season, episode int)
 	if err != nil {
 		return "", err
 	}
-	target, err := url.Parse(link)
-	if err != nil || target.Host == "" || (target.Scheme != "http" && target.Scheme != "https") {
+	destination, err := url.Parse(link)
+	if err != nil || destination.Host == "" || (destination.Scheme != "http" && destination.Scheme != "https") {
 		return "", errors.New("TorBox returned an invalid download link")
+	}
+	// A portal edit or archive can land while TorBox is generating the link.
+	valid, err := b.store.stillAssigned(ctx, hash, selected.ID, target)
+	if err != nil {
+		return "", err
+	}
+	if !valid {
+		return "", errNoAssignment
 	}
 	return link, nil
 }
 
+// A bad optional total must not discard the file list or other cache hits.
+type torrentBytes int64
+
+func (n *torrentBytes) UnmarshalJSON(raw []byte) error {
+	size, err := strconv.ParseInt(string(raw), 10, 64)
+	if err == nil && size > 0 {
+		*n = torrentBytes(size)
+	}
+	return nil
+}
+
+func (f *cachedFile) UnmarshalJSON(raw []byte) error {
+	var dto struct {
+		ID   *int64 `json:"id"`
+		Name string `json:"name"`
+		Size int64  `json:"size"`
+	}
+	if err := json.Unmarshal(raw, &dto); err != nil {
+		return err
+	}
+	*f = cachedFile{ID: -1, Name: dto.Name, Size: dto.Size}
+	if dto.ID != nil {
+		f.ID = *dto.ID
+	}
+	return nil
+}
+
 func (b *torBox) cachedFiles(ctx context.Context, hashes []string) (map[string][]cachedFile, error) {
 	type cachedItem struct {
+		Size  torrentBytes `json:"size"`
 		Hash  string       `json:"hash"`
 		Files []cachedFile `json:"files"`
 	}
 	items, err := torBoxRequest[[]cachedItem](ctx, b, http.MethodGet, "checkcached",
 		url.Values{"hash": hashes, "format": {"list"}, "list_files": {"true"}}, nil, "")
 	cache := make(map[string][]cachedFile, len(items))
+	totals := map[string]int64{}
 	var cachedHashes []string
 	for _, item := range items {
-		if len(item.Files) > 0 {
+		// Some cache hits provide a total before the file list is available.
+		if len(item.Files) > 0 || item.Size > 0 {
 			hash := strings.ToLower(item.Hash)
+			if !slices.Contains(hashes, hash) {
+				continue
+			}
+			totals[hash] = int64(item.Size)
 			cache[hash] = item.Files
 			cachedHashes = append(cachedHashes, hash)
 		}
 	}
 	if err == nil && b.store != nil {
-		if err := b.store.markChecked(ctx, hashes, cachedHashes); err != nil {
+		if err := b.store.markChecked(ctx, hashes, cachedHashes, totals); err != nil {
 			log.Printf("record TorBox cache check: %v", err)
 		}
 	}
 	return cache, err
 }
 
-var (
-	fullEpisodeTags = []*regexp.Regexp{
-		regexp.MustCompile(`(?i)(?:\b|_)S(\d{1,2})E(\d{1,3})(?:\b|_)`),
-		regexp.MustCompile(`(?i)\b(\d{1,2})[-x](\d{1,3})\b`),
-		regexp.MustCompile(`(?i)\bSeason\s+(\d{1,2})\s+Episode\s+(\d{1,3})\b`),
-	}
-	episodeTag     = regexp.MustCompile(`(?i)(?:\b|_)E(\d{1,3})(?:\b|_)`)
-	seasonTag      = regexp.MustCompile(`(?i)(?:\b|_)S(\d{1,2})(?:\b|_)`)
-	videoExtension = regexp.MustCompile(`(?i)(?:mkv|mk3d|mp4|m4v|mov|avi)$`)
-)
-
-func episodeNumbers(name string) (season, episode int, found bool) {
-	for _, pattern := range fullEpisodeTags {
-		if match := pattern.FindStringSubmatch(name); match != nil {
-			return integer(match[1]), integer(match[2]), true
-		}
-	}
-	if match := episodeTag.FindStringSubmatch(name); match != nil {
-		season := 1
-		if s := seasonTag.FindStringSubmatch(name); s != nil {
-			season = integer(s[1])
-		}
-		return season, integer(match[1]), true
-	}
-	return 0, 0, false
-}
-
-func selectFile(files []cachedFile, season, episode int) *cachedFile {
-	largest := func(match func(string) bool) *cachedFile {
-		var best *cachedFile
-		for i := range files {
-			file := &files[i]
-			if videoExtension.MatchString(file.Name) && match(file.Name) && (best == nil || best.Size < file.Size) {
-				best = file
-			}
-		}
-		return best
-	}
-	if season == 0 && episode == 0 {
-		return largest(func(string) bool { return true })
-	}
-	tagSeen := false
-	exact := largest(func(name string) bool {
-		s, e, found := episodeNumbers(name)
-		tagSeen = tagSeen || found
-		return found && season == s && episode == e
-	})
-	if exact != nil || tagSeen {
-		return exact
-	}
-	for _, pattern := range []string{
-		fmt.Sprintf(`\b(?:%d|%02d)%02d\b`, season, season, episode),
-		fmt.Sprintf(`\b(?:%d|%02d)\b.*\b(?:%d|%02d)\b`, season, season, episode, episode),
-		fmt.Sprintf(`\b(?:%d|%02d)\b`, episode, episode),
-	} {
-		if best := largest(regexp.MustCompile(pattern).MatchString); best != nil {
-			return best
-		}
-	}
-	return nil
-}
-
 type streamCandidate struct {
 	candidate
 	file       cachedFile
+	fileID     int64
 	downloaded bool
 }
 
@@ -389,9 +379,9 @@ type streamItem struct {
 }
 
 type streamHints struct {
-	Filename   string  `json:"filename"`
-	BingeGroup string  `json:"bingeGroup"`
-	VideoSize  float64 `json:"videoSize"`
+	Filename   string `json:"filename"`
+	BingeGroup string `json:"bingeGroup"`
+	VideoSize  int64  `json:"videoSize"`
 }
 
 const (
@@ -401,71 +391,99 @@ const (
 	cacheBatchRounds = 3
 )
 
+// Check assignments again after each network call, filling each batch with
+// eligible hashes so wrong episodes never use up the TorBox request budget.
+func (s *storage) nextProbeBatch(ctx context.Context, target media, remaining []candidate) ([]candidate, []candidate, error) {
+	batch := make([]candidate, 0, cacheBatchSize)
+	for len(remaining) > 0 && len(batch) < cacheBatchSize {
+		chunk := remaining[:min(len(remaining), cacheBatchSize)]
+		hashes := make([]string, len(chunk))
+		for i, c := range chunk {
+			hashes[i] = c.Hash
+		}
+		excluded, err := s.excludedHashes(ctx, target, hashes)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, c := range chunk {
+			remaining = remaining[1:]
+			if !excluded[c.Hash] {
+				batch = append(batch, c)
+				if len(batch) == cacheBatchSize {
+					break
+				}
+			}
+		}
+	}
+	return batch, remaining, nil
+}
+
 // streams checks the best candidates at or below maxResolution against the
 // TorBox cache and returns every cached hit from the checked batches.
-func (b *torBox) streams(ctx context.Context, baseURL string, target media, maxResolution int, items []candidate) ([]streamItem, error) {
+func (b *torBox) streams(ctx context.Context, baseURL string, target media, maxResolution int, items []candidate) ([]streamItem, bool, error) {
+	pending, err := b.store.pendingForTitle(ctx, target.ImdbID)
+	if err != nil {
+		return nil, false, err
+	}
 	remaining := slices.DeleteFunc(slices.Clone(items), func(c candidate) bool { return c.Resolution > maxResolution })
 	slices.SortStableFunc(remaining, func(a, b candidate) int { return compareCandidate(a, b, target.Kind) })
 
 	var streams []streamCandidate
 	var downloaded map[string]bool
 	for round := 0; round < cacheBatchRounds && len(streams) < streamTarget && len(remaining) > 0; round++ {
-		batch := remaining[:min(cacheBatchSize, len(remaining))]
-		remaining = remaining[len(batch):]
-		hashes := make([]string, len(batch))
-		for i, item := range batch {
-			hashes[i] = item.Hash
+		var batch []candidate
+		batch, remaining, err = b.store.nextProbeBatch(ctx, target, remaining)
+		if err != nil {
+			return nil, false, err
 		}
-		// A torrent can be archived or reassigned while an earlier batch is in flight.
-		if b.store != nil {
-			excluded, err := b.store.excludedHashes(ctx, target.ImdbID, hashes)
-			if err != nil {
-				return nil, err
-			}
-			hashes = slices.DeleteFunc(hashes, func(hash string) bool { return excluded[hash] })
-			if len(hashes) == 0 {
-				continue
-			}
+		if len(batch) == 0 {
+			break
+		}
+		hashes := make([]string, len(batch))
+		for i, c := range batch {
+			hashes[i] = c.Hash
 		}
 		cached, err := b.cachedFiles(ctx, hashes)
 		if err != nil {
 			log.Printf("check TorBox cache: %v", err)
 			continue
 		}
-		for _, item := range batch {
-			file := selectFile(cached[item.Hash], target.Season, target.Episode)
-			if file == nil || file.Size < minFileSize || file.Size > maxFileSize {
+		for _, original := range batch {
+			cachedFiles := cached[original.Hash]
+			current := identifyFiles(cachedFiles, false)
+			if len(current) == 0 {
 				continue
 			}
-			meta := parseMetadata(file.Name)
-			item.Color = max(item.Color, meta.Color)
-			item.Source = max(item.Source, meta.Source)
-			item.Codec = max(item.Codec, meta.Codec)
-			item.Resolution = max(item.Resolution, meta.Resolution)
-			// Audio and group are not ranked, so the played file's values win
-			// and the torrent name's are the fallback. Atmos from either name
-			// counts unless the file names a different codec.
-			if meta.Audio != audioUnknown && meta.Audio != item.Audio {
-				item.Audio, item.Atmos = meta.Audio, meta.Atmos
-			} else {
-				item.Atmos = item.Atmos || meta.Atmos
+			files, err := b.store.inventory(ctx, original.Hash, target, cachedFiles)
+			if err != nil {
+				return nil, false, err
 			}
-			item.Group = cmp.Or(meta.Group, item.Group)
-			// The file name can reveal a resolution the torrent name did not.
-			if item.Resolution > maxResolution {
-				continue
-			}
-			if downloaded == nil {
-				torrents, err := b.myTorrents(ctx)
-				if err != nil {
-					return nil, err
+			for _, saved := range files {
+				if saved.Pending {
+					pending = true
+					b.matcher.wake()
 				}
-				downloaded = make(map[string]bool, len(torrents))
-				for _, t := range torrents {
-					downloaded[t.Hash] = true
+				file, ok := current[saved.key()]
+				if !ok || !saved.matches(target) {
+					continue
 				}
+				item := forPlayback(original, file)
+				// The file name can reveal a resolution the torrent name did not.
+				if item.Resolution > maxResolution {
+					continue
+				}
+				if downloaded == nil {
+					torrents, err := b.myTorrents(ctx)
+					if err != nil {
+						return nil, false, err
+					}
+					downloaded = make(map[string]bool, len(torrents))
+					for _, t := range torrents {
+						downloaded[t.Hash] = true
+					}
+				}
+				streams = append(streams, streamCandidate{item, file, saved.ID, downloaded[item.Hash]})
 			}
-			streams = append(streams, streamCandidate{item, *file, downloaded[item.Hash]})
 		}
 	}
 	slices.SortStableFunc(streams, func(a, b streamCandidate) int {
@@ -495,26 +513,37 @@ func (b *torBox) streams(ctx context.Context, baseURL string, target media, maxR
 			cmp.Compare(b.file.Size, a.file.Size),
 		)
 	})
-	// Recheck eligibility after the TorBox requests finish.
-	var excluded map[string]bool
-	if b.store != nil && len(streams) > 0 {
-		hashes := make([]string, len(streams))
-		for i, item := range streams {
-			hashes[i] = item.Hash
-		}
-		var err error
-		excluded, err = b.store.excludedHashes(ctx, target.ImdbID, hashes)
-		if err != nil {
-			return nil, err
-		}
-	}
 	out := make([]streamItem, 0, len(streams))
 	for _, item := range streams {
-		if !excluded[item.Hash] && metadataMatches(item.metadata, target) {
+		valid, err := b.store.stillAssigned(ctx, item.Hash, item.fileID, target)
+		if err != nil {
+			return nil, false, err
+		}
+		if valid && metadataMatches(item.metadata, target) {
 			out = append(out, toStreamItem(baseURL, target, item))
 		}
 	}
-	return out, nil
+	return out, pending, nil
+}
+
+// Keep each edition independent. File metadata wins over the torrent name.
+func forPlayback(item candidate, file cachedFile) candidate {
+	meta := parseMetadata(path.Base(file.Name))
+	item.Is3D = item.Is3D || meta.Is3D
+	item.Color = cmp.Or(meta.Color, item.Color)
+	item.Source = cmp.Or(meta.Source, item.Source)
+	item.Codec = cmp.Or(meta.Codec, item.Codec)
+	item.Resolution = cmp.Or(meta.Resolution, item.Resolution)
+	// Audio and group are not ranked, so the played file's values win
+	// and the torrent name's are the fallback. Atmos from either name
+	// counts unless the file names a different codec.
+	if meta.Audio != audioUnknown && meta.Audio != item.Audio {
+		item.Audio, item.Atmos = meta.Audio, meta.Atmos
+	} else {
+		item.Atmos = item.Atmos || meta.Atmos
+	}
+	item.Group = cmp.Or(meta.Group, item.Group)
+	return item
 }
 
 func toStreamItem(baseURL string, target media, item streamCandidate) streamItem {
@@ -546,8 +575,12 @@ func toStreamItem(baseURL string, target media, item streamCandidate) streamItem
 	if details := streamDetails(item.metadata); details != "" {
 		title += "\n" + details
 	}
+	code := fmt.Sprintf("tt%07d", target.ImdbID)
+	if target.Kind == series {
+		code += fmt.Sprintf(":%d:%d", target.Season, target.Episode)
+	}
 	return streamItem{
-		URL:  fmt.Sprintf("%s/download/%s/%d:%d", baseURL, item.Hash, target.Season, target.Episode),
+		URL:  fmt.Sprintf("%s/download/%s/%s/%s/%d", baseURL, item.Hash, target.Kind, code, item.fileID),
 		Name: name, Title: title,
 		Hints: streamHints{path.Base(item.file.Name), bingeGroup, item.file.Size},
 	}

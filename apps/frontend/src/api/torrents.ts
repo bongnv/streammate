@@ -9,6 +9,7 @@ export type TorrentDto = {
   seeders: number;
   imdbCode: string;
   archived?: boolean;
+  relatedImdbCodes?: string[];
   updatedAt?: Date;
   lastCachedAt?: Date;
 };
@@ -147,6 +148,14 @@ function normalizeTorrent(response: unknown): TorrentDto {
     size,
     seeders,
     imdbCode,
+    ...(Array.isArray(response.relatedImdbCodes)
+      ? {
+          relatedImdbCodes: response.relatedImdbCodes.filter(
+            (code): code is string =>
+              typeof code === "string" && /^tt[0-9]+$/.test(code),
+          ),
+        }
+      : {}),
     ...(archived ? { archived } : {}),
     ...(updatedAt ? { updatedAt } : {}),
     ...(lastCachedAt ? { lastCachedAt } : {}),
@@ -286,4 +295,89 @@ function getImdbCode(value: Record<string, unknown>): string | undefined {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export type TorrentFile = {
+  id: number;
+  path: string;
+  size: number;
+  imdbCode: string | null;
+  season: number | null;
+  episode: number | null;
+  lookupPending: boolean;
+  unsupported: boolean;
+};
+export type FileEdit =
+  | { ids: number[]; applyParent: true }
+  | {
+      ids: [number];
+      imdbCode: string | null;
+      season: number | null;
+      episode: number | null;
+    };
+
+function nonnegative(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+function normalizeFile(raw: unknown): TorrentFile {
+  if (isRecord(raw)) {
+    const {
+      id,
+      path,
+      size,
+      imdbCode,
+      season,
+      episode,
+      lookupPending,
+      unsupported,
+    } = raw;
+    if (
+      nonnegative(id) &&
+      id > 0 &&
+      typeof path === "string" &&
+      path.trim() &&
+      nonnegative(size) &&
+      size > 0 &&
+      typeof lookupPending === "boolean" &&
+      typeof unsupported === "boolean" &&
+      (imdbCode === null ||
+        (typeof imdbCode === "string" &&
+          /^tt\d*[1-9]\d*$/.test(imdbCode) &&
+          !lookupPending &&
+          !unsupported)) &&
+      ((season === null && episode === null) ||
+        (imdbCode && nonnegative(season) && nonnegative(episode)))
+    ) {
+      return {
+        id,
+        path,
+        size,
+        imdbCode,
+        season,
+        episode,
+        lookupPending,
+        unsupported,
+      };
+    }
+  }
+  throw new ApiError(500, "Invalid torrent file", raw);
+}
+function normalizeFiles(raw: unknown) {
+  if (!isRecord(raw) || !Array.isArray(raw.files))
+    throw new ApiError(500, "Invalid torrent files", raw);
+  return {
+    torrent: normalizeTorrent(raw.torrent),
+    files: raw.files.map(normalizeFile),
+  };
+}
+export function getFiles(hash: string) {
+  return apiRequest<unknown>(
+    `/api/torrents/${encodeURIComponent(hash)}/files`,
+  ).then(normalizeFiles);
+}
+export function updateFiles(hash: string, body: FileEdit) {
+  return apiRequest<unknown>(
+    `/api/torrents/${encodeURIComponent(hash)}/files`,
+    { method: "PUT", body },
+  ).then(normalizeFiles);
 }

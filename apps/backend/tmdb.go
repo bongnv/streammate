@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -26,14 +27,16 @@ const (
 // tmdbClient reads TMDB lists and resolves titles to IMDb codes through the
 // tmdb_title table.
 type tmdbClient struct {
-	client *upstream
-	store  *storage
-	key    string
-	now    func() time.Time
+	pacer      *tmdbPacer
+	background bool
+	client     *upstream
+	store      *storage
+	key        string
+	now        func() time.Time
 }
 
 func newTMDBClient(client *upstream, store *storage, key string) *tmdbClient {
-	return &tmdbClient{client: client, store: store, key: strings.TrimSpace(key), now: time.Now}
+	return &tmdbClient{pacer: &tmdbPacer{}, client: client, store: store, key: strings.TrimSpace(key), now: time.Now}
 }
 
 // tmdbItem is the shape shared by TMDB list, search, credit and find results.
@@ -157,7 +160,15 @@ func (t *tmdbClient) get(ctx context.Context, path string, params url.Values, de
 	} else {
 		params.Set("api_key", t.key)
 	}
-	return t.client.request(ctx, 8*time.Second, http.MethodGet, tmdbBaseURL+path, params, nil, "", token, destination)
+	if err := t.pacer.wait(ctx, t.background); err != nil {
+		return err
+	}
+	err := t.client.request(ctx, 8*time.Second, http.MethodGet, tmdbBaseURL+path, params, nil, "", token, destination)
+	var failure *upstreamHTTPError
+	if errors.As(err, &failure) && failure.status == http.StatusTooManyRequests {
+		t.pacer.pause(failure.retryAfter)
+	}
+	return err
 }
 
 // lookup returns the stored title, refreshing it from TMDB when it is missing or

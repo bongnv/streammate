@@ -12,6 +12,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ApiAuthenticationError, ApiError } from "./api/errors";
 import { App } from "./App";
 import {
+  getFiles,
+  updateFiles,
   archiveTorrent,
   getTorrentByHash,
   restoreTorrent,
@@ -30,6 +32,8 @@ vi.mock("./api/torrents", async () => {
 
   return {
     ...actual,
+    getFiles: vi.fn(),
+    updateFiles: vi.fn(),
     createTorrent: vi.fn(),
     getTorrentByHash: vi.fn(),
     listTorrentsByImdbCode: vi.fn(),
@@ -61,6 +65,8 @@ describe("App", () => {
   beforeEach(() => {
     window.history.replaceState(null, "", "/");
     window.localStorage.clear();
+    vi.mocked(getFiles).mockReset().mockResolvedValue({ files: [], torrent });
+    vi.mocked(updateFiles).mockReset();
     vi.mocked(getTorrentByHash).mockReset();
     vi.mocked(restoreTorrent).mockReset();
     vi.mocked(updateTorrent).mockReset();
@@ -378,6 +384,101 @@ describe("App", () => {
     await waitFor(() =>
       expect(cacheTorrent).toHaveBeenCalledWith(torrent.hash),
     );
+  });
+
+  test("edits one file and keeps the torrent under its mapped IMDb ID", async () => {
+    const movie = {
+      id: 1,
+      path: "Film.mkv",
+      size: 800000000,
+      imdbCode: null,
+      season: null,
+      episode: null,
+      lookupPending: true,
+      unsupported: false,
+    };
+    const combined = {
+      ...movie,
+      id: 2,
+      path: "Show.S01E01E02.mkv",
+      lookupPending: false,
+      unsupported: true,
+    };
+    const code = "tt0002345";
+    vi.mocked(getFiles).mockResolvedValue({
+      torrent,
+      files: [movie, combined],
+    });
+    vi.mocked(updateFiles).mockResolvedValue({
+      torrent: { ...torrent, relatedImdbCodes: [code] },
+      files: [
+        {
+          ...movie,
+          imdbCode: code,
+          lookupPending: false,
+          season: 1,
+          episode: 3,
+        },
+        combined,
+      ],
+    });
+    await searchRows([torrent], code);
+    await userEvent.click(screen.getByRole("link", { name: torrent.name }));
+    expect(await screen.findByText("Matching movie")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Edit Show/ })).toBeNull();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Edit Film.mkv" }),
+    );
+    await userEvent.type(screen.getByLabelText("File IMDb ID"), code);
+    await userEvent.type(screen.getByLabelText("Season"), "1");
+    await confirm("Save file");
+    expect(updateFiles).not.toHaveBeenCalled();
+    await userEvent.type(screen.getByLabelText("Episode"), "3");
+    await confirm("Save file");
+    expect(await screen.findByText(`${code} · S1 E3`)).toBeTruthy();
+    expect(updateFiles).toHaveBeenCalledWith(torrent.hash, {
+      ids: [1],
+      imdbCode: code,
+      season: 1,
+      episode: 3,
+    });
+    await userEvent.click(
+      screen.getByRole("link", { name: "Back to results" }),
+    );
+    expect(
+      await screen.findByRole("link", { name: torrent.name }),
+    ).toBeTruthy();
+  });
+
+  test("copies the torrent ID only to selected files", async () => {
+    const movie = {
+      id: 7,
+      path: "Film.mkv",
+      size: 800000000,
+      imdbCode: null,
+      season: null,
+      episode: null,
+      lookupPending: false,
+      unsupported: false,
+    };
+    vi.mocked(getFiles).mockResolvedValue({
+      torrent,
+      files: [movie, { ...movie, path: "Trailer.mkv", id: 8 }],
+    });
+    vi.mocked(updateFiles).mockResolvedValue({
+      torrent,
+      files: [{ ...movie, imdbCode: torrent.imdbCode }],
+    });
+    await searchRows([torrent]);
+    await userEvent.click(screen.getByRole("link", { name: torrent.name }));
+    await userEvent.click(await screen.findByLabelText("Select Film.mkv"));
+    await userEvent.click(
+      screen.getByRole("button", { name: `Apply ${torrent.imdbCode} to 1` }),
+    );
+    expect(updateFiles).toHaveBeenCalledWith(torrent.hash, {
+      ids: [7],
+      applyParent: true,
+    });
   });
 
   test("caches torrents from search result rows", async () => {

@@ -52,6 +52,8 @@ func (s *server) routes() http.Handler {
 		api.Use(s.adminMiddleware)
 		api.Get("/torrents", send(s.list))
 		api.Post("/torrents", send(s.create))
+		api.Get("/torrents/{hash}/files", send(s.adminHash(s.files)))
+		api.Put("/torrents/{hash}/files", send(s.adminHash(s.editFiles)))
 		api.Get("/torrents/{hash}", send(s.adminHash(s.get)))
 		api.Put("/torrents/{hash}", send(s.adminHash(s.update)))
 		api.Post("/torrents/{hash}/archive", send(s.adminHash(s.archive)))
@@ -62,6 +64,7 @@ func (s *server) routes() http.Handler {
 		addon.Use(addonCORS)
 		addon.Get("/manifest.json", send(s.addon(false, s.manifest)))
 		addon.Get("/stream/{kind}/{file}", send(s.addon(false, s.stream)))
+		addon.Get("/download/{hash}/{kind:movie|series}/{media}/{id}", send(s.addon(false, s.download)))
 		addon.Get("/download/{hash}/{episode}", send(s.addon(false, s.download)))
 		// The optional config segment, like /{key}/c=au&q=fhd/manifest.json, sets the install options.
 		addon.Route("/{config}", func(config chi.Router) {
@@ -246,11 +249,14 @@ func (s *server) stream(w http.ResponseWriter, r *http.Request, config addonConf
 		return err
 	}
 	baseURL := s.baseURL + "/" + url.PathEscape(routeParam(r, "key"))
-	streams, err := s.torbox.streams(ctx, baseURL, target, config.maxResolution, filterCandidates(candidates, target))
+	streams, pending, err := s.torbox.streams(ctx, baseURL, target, config.maxResolution, filterCandidates(candidates, target))
 	if err != nil {
 		return err
 	}
-	shouldCache := fresh && len(streams) > 0
+	if pending {
+		w.Header().Set("Cache-Control", "no-store")
+	}
+	shouldCache := !pending && fresh && len(streams) > 0
 	if shouldCache {
 		w.Header().Set("Cache-Control", "public, max-age=14400, stale-if-error=604800")
 	}
@@ -265,14 +271,32 @@ func (s *server) download(w http.ResponseWriter, r *http.Request, _ addonConfig)
 	if r.Method == http.MethodHead {
 		return problem(405, "Not Allowed")
 	}
-	season, episode, _ := strings.Cut(routeParam(r, "episode"), ":")
-	link, err := s.torbox.download(r.Context(), routeParam(r, "hash"), integer(season), integer(episode))
-	switch {
-	case err == nil:
-		w.Header().Set("Cache-Control", "public, max-age=86400")
-	case errors.Is(err, errDownloading):
+	w.Header().Set("Cache-Control", "no-store")
+	hash, err := adminHash(routeParam(r, "hash"))
+	if err != nil {
+		return err
+	}
+	var target media
+	var id int64
+	if kind := routeParam(r, "kind"); kind != "" {
+		id, err = strconv.ParseInt(routeParam(r, "id"), 10, 64)
+		if err != nil || id <= 0 {
+			return problem(400, "Invalid file ID")
+		}
+		target, err = parseMedia(kind, routeParam(r, "media"))
+	} else {
+		target, err = parseMedia(series, "tt0:"+routeParam(r, "episode"))
+		if target.Season == 0 && target.Episode == 0 {
+			target.Kind = movie
+		}
+	}
+	if err != nil {
+		return err
+	}
+	link, err := s.torbox.download(r.Context(), hash, id, target)
+	if errors.Is(err, errDownloading) {
 		link = "https://torrentio.strem.fun/videos/downloading_v2.mp4"
-	default:
+	} else if err != nil {
 		log.Printf("generate link for %s: %v", routeParam(r, "hash"), err)
 		link = "https://torrentio.strem.fun/videos/failed_unexpected_v2.mp4"
 	}
@@ -282,14 +306,15 @@ func (s *server) download(w http.ResponseWriter, r *http.Request, _ addonConfig)
 }
 
 type torrentDTO struct {
-	Hash         string  `json:"hash"`
-	Name         string  `json:"name"`
-	Size         float64 `json:"size"`
-	Seeders      int64   `json:"seeders"`
-	ImdbCode     string  `json:"imdbCode"`
-	Archived     bool    `json:"archived"`
-	UpdatedAt    string  `json:"updatedAt"`
-	LastCachedAt string  `json:"lastCachedAt,omitempty"`
+	Related      []string `json:"relatedImdbCodes,omitempty"`
+	Hash         string   `json:"hash"`
+	Name         string   `json:"name"`
+	Size         float64  `json:"size"`
+	Seeders      int64    `json:"seeders"`
+	ImdbCode     string   `json:"imdbCode"`
+	Archived     bool     `json:"archived"`
+	UpdatedAt    string   `json:"updatedAt"`
+	LastCachedAt string   `json:"lastCachedAt,omitempty"`
 }
 
 func toDTO(t indexedTorrent) torrentDTO {
@@ -367,8 +392,7 @@ func (s *server) get(w http.ResponseWriter, r *http.Request, hash string) error 
 	if err != nil {
 		return err
 	}
-	writeJSON(w, 200, toDTO(t))
-	return nil
+	return s.writeTorrent(w, r, 200, t)
 }
 
 func readPayload(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -437,8 +461,7 @@ func (s *server) create(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(w, 201, toDTO(saved))
-	return nil
+	return s.writeTorrent(w, r, 201, saved)
 }
 
 func (s *server) update(w http.ResponseWriter, r *http.Request, hash string) error {
@@ -457,8 +480,7 @@ func (s *server) update(w http.ResponseWriter, r *http.Request, hash string) err
 	if err != nil {
 		return err
 	}
-	writeJSON(w, 200, toDTO(saved))
-	return nil
+	return s.writeTorrent(w, r, 200, saved)
 }
 
 func (s *server) archive(w http.ResponseWriter, r *http.Request, hash string) error {
@@ -466,8 +488,7 @@ func (s *server) archive(w http.ResponseWriter, r *http.Request, hash string) er
 	if err != nil {
 		return err
 	}
-	writeJSON(w, 200, toDTO(t))
-	return nil
+	return s.writeTorrent(w, r, 200, t)
 }
 
 func (s *server) restore(w http.ResponseWriter, r *http.Request, hash string) error {
@@ -490,8 +511,10 @@ func (s *server) restore(w http.ResponseWriter, r *http.Request, hash string) er
 	if err != nil {
 		return err
 	}
-	writeJSON(w, 200, toDTO(t))
-	return nil
+	if s.torbox != nil {
+		s.torbox.matcher.wake()
+	}
+	return s.writeTorrent(w, r, 200, t)
 }
 
 func (s *server) cache(w http.ResponseWriter, r *http.Request, hash string) error {

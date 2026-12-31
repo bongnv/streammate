@@ -1,0 +1,183 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+)
+
+type fileDTO struct {
+	ID          int64   `json:"id"`
+	Path        string  `json:"path"`
+	Size        int64   `json:"size"`
+	ImdbCode    *string `json:"imdbCode"`
+	Season      *int    `json:"season"`
+	Episode     *int    `json:"episode"`
+	Pending     bool    `json:"lookupPending"`
+	Unsupported bool    `json:"unsupported"`
+}
+
+func relatedDTO(t indexedTorrent, files []torrentFile) torrentDTO {
+	dto := toDTO(t)
+	seen := map[int64]bool{}
+	for _, f := range files {
+		if f.ImdbID > 0 && !seen[f.ImdbID] {
+			dto.Related = append(dto.Related, fmt.Sprintf("tt%07d", f.ImdbID))
+			seen[f.ImdbID] = true
+		}
+	}
+	return dto
+}
+
+func (s *server) writeTorrent(w http.ResponseWriter, r *http.Request, status int, t indexedTorrent) error {
+	files, err := readFiles(r.Context(), s.store.db, t.Hash)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, status, relatedDTO(t, files))
+	return nil
+}
+
+func (s *server) files(w http.ResponseWriter, r *http.Request, hash string) error {
+	t, err := s.store.findTorrent(r.Context(), hash)
+	if err != nil {
+		return err
+	}
+	files, err := readFiles(r.Context(), s.store.db, hash)
+	if err != nil {
+		return err
+	}
+	out := make([]fileDTO, 0, len(files))
+	for _, f := range files {
+		dto := fileDTO{ID: f.ID, Path: f.Path, Size: f.Size, Season: f.Season, Episode: f.Episode, Pending: f.Pending, Unsupported: multipleEpisodes(f.Path)}
+		if f.ImdbID > 0 {
+			code := fmt.Sprintf("tt%07d", f.ImdbID)
+			dto.ImdbCode = &code
+		}
+		out = append(out, dto)
+	}
+	writeJSON(w, 200, map[string]any{"files": out, "torrent": relatedDTO(t, files)})
+	return nil
+}
+
+type fileEdit struct {
+	ids             []int64
+	parent          bool
+	imdbID          int64
+	season, episode *int64
+}
+
+func parseFileEdit(payload any) (fileEdit, error) {
+	var edit fileEdit
+	invalid := problem(400, "Expected file IDs and an IMDb code or null, with at most one season and episode pair")
+	input, ok := payload.(map[string]any)
+	if !ok {
+		return edit, invalid
+	}
+	ids, ok := input["ids"].([]any)
+	if !ok || len(ids) == 0 {
+		return edit, invalid
+	}
+	seen := map[int64]bool{}
+	for _, raw := range ids {
+		v, _ := raw.(json.Number)
+		id, err := v.Int64()
+		if err != nil || id <= 0 || seen[id] {
+			return edit, invalid
+		}
+		seen[id] = true
+		edit.ids = append(edit.ids, id)
+	}
+	if input["applyParent"] == true && len(input) == 2 {
+		edit.parent = true
+		return edit, nil
+	}
+	for key := range input {
+		if key != "ids" && key != "imdbCode" && key != "season" && key != "episode" {
+			return edit, invalid
+		}
+	}
+	code, ok := input["imdbCode"]
+	if !ok || len(ids) != 1 {
+		return edit, invalid
+	}
+	if code != nil {
+		id, err := adminImdb(code)
+		if err != nil || id == 0 {
+			return edit, invalid
+		}
+		edit.imdbID = id
+	}
+	if input["season"] != nil || input["episode"] != nil {
+		season, _ := input["season"].(json.Number)
+		episode, _ := input["episode"].(json.Number)
+		a, errA := season.Int64()
+		b, errB := episode.Int64()
+		if edit.imdbID == 0 || errA != nil || errB != nil || a < 0 || b < 0 || a > 9007199254740991 || b > 9007199254740991 {
+			return edit, invalid
+		}
+		edit.season, edit.episode = &a, &b
+	}
+	return edit, nil
+}
+
+func (s *storage) editFiles(ctx context.Context, hash string, edit fileEdit) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	files, err := readFiles(ctx, tx, hash)
+	if err != nil {
+		return err
+	}
+	available := map[int64]torrentFile{}
+	for _, file := range files {
+		available[file.ID] = file
+	}
+	if edit.parent {
+		if err = tx.QueryRowContext(ctx, "SELECT imdb_id FROM indexed_torrent WHERE hash=?", hash).Scan(&edit.imdbID); err != nil {
+			return err
+		}
+		if edit.imdbID == 0 {
+			return problem(400, "The torrent has no IMDb code")
+		}
+	}
+	for _, id := range edit.ids {
+		f, ok := available[id]
+		if !ok {
+			return problem(404, "File not found in this torrent")
+		}
+		if multipleEpisodes(f.Path) {
+			return problem(400, "Files containing multiple episodes cannot be assigned")
+		}
+		if edit.parent {
+			_, err = tx.ExecContext(ctx, `UPDATE torrent_file SET imdb_id=?,lookup_pending=0 WHERE hash=? AND id=?`, edit.imdbID, hash, id)
+		} else {
+			_, err = tx.ExecContext(ctx, `UPDATE torrent_file SET imdb_id=nullif(?,0),season=?,episode=?,lookup_pending=0 WHERE hash=? AND id=?`, edit.imdbID, edit.season, edit.episode, hash, id)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *server) editFiles(w http.ResponseWriter, r *http.Request, hash string) error {
+	payload, err := readPayload(w, r)
+	if err != nil {
+		return err
+	}
+	edit, err := parseFileEdit(payload)
+	if err != nil {
+		return err
+	}
+	if _, err = s.store.findTorrent(r.Context(), hash); err != nil {
+		return err
+	}
+	if err = s.store.editFiles(r.Context(), hash, edit); err != nil {
+		return err
+	}
+	return s.files(w, r, hash)
+}

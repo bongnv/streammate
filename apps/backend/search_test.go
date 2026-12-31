@@ -91,7 +91,7 @@ func TestIndexWritesPreserveExistingOwnership(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := store.markChecked(ctx, []string{own}, []string{own}); err != nil {
+	if err := store.markChecked(ctx, []string{own}, []string{own}, nil); err != nil {
 		t.Fatal(err)
 	}
 	newRows := []torrent{{archived, "New", 500000000, 45}, {other, "New", 500000000, 45}, {own, "New", 500000000, 45}}

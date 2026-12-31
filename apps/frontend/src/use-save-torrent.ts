@@ -6,7 +6,10 @@ export type SaveProps = {
   onClose: () => void;
   onError: (error: unknown) => string;
 };
-export function useSaveTorrent({ onSaved, onError }: SaveProps) {
+export function useSaveTorrent({
+  onSaved,
+  onError,
+}: Pick<SaveProps, "onSaved" | "onError">) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   async function save(action: () => Promise<TorrentDto>, message: string) {
@@ -21,5 +24,5 @@ export function useSaveTorrent({ onSaved, onError }: SaveProps) {
       setSaving(false);
     }
   }
-  return { saving, error, save };
+  return { saving, error, save, clearError: () => setError("") };
 }

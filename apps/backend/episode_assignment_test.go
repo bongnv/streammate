@@ -1,0 +1,95 @@
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestEpisodeFilenameTakesPriority(t *testing.T) {
+	target := media{Kind: series, ImdbID: 1234}
+	for _, tc := range []struct {
+		path            string
+		season, episode int
+	}{
+		{"Show.S01E01-E10/Show.S01E07.mkv", 1, 7},
+		{"Show.S01E01-E10/Show.S02E04.mkv", 2, 4},
+		{"Show.S02E01-E10/E03.mkv", 2, 3},
+		{"Season 2/E04.mkv", 2, 4},
+		{"Show.S01E01-E10/Untitled.mkv", 0, 0},
+		{"Show.S01E01 - Show.S01E02.mkv", 0, 0},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			files := []torrentFile{{Path: tc.path, Size: minFileSize}}
+			classifyFiles(files, target, movieKey{})
+			f := files[0]
+			if tc.episode == 0 {
+				if f.ImdbID != 0 {
+					t.Errorf("unexpected mapping: %+v", f)
+				}
+				return
+			}
+			target.Season, target.Episode = tc.season, tc.episode
+			if !f.matches(target) {
+				t.Errorf("expected S%dE%d: %+v", tc.season, tc.episode, f)
+			}
+		})
+	}
+}
+
+func TestEpisodeTitlesDoNotChangeSeries(t *testing.T) {
+	store := seedStreamStore(t, []candidate{{torrent: torrent{testHash, "Show.S01.1080p", 3 << 30, 1}}})
+	target := media{Kind: series, ImdbID: 1234, Season: 1, Episode: 1}
+	input := []cachedFile{
+		{1, "Pilot.S01E01.mkv", minFileSize},
+		{2, "The.Return.S01E02.mkv", minFileSize},
+		{3, "Show.S01E03.The.Finale.mkv", minFileSize},
+	}
+	files, err := store.inventory(t.Context(), testHash, target, input)
+	if err != nil || len(files) != len(input) {
+		t.Fatal(files, err)
+	}
+	for i, f := range files {
+		target.Episode = i + 1
+		if !f.matches(target) || f.Pending {
+			t.Errorf("expected parent series episode %d without lookup: %+v", target.Episode, f)
+		}
+	}
+}
+
+func TestKnownEpisodeFilteringBeforeProbeBudget(t *testing.T) {
+	ctx := t.Context()
+	target := media{Kind: series, Season: 1, Episode: 2, ImdbID: 1234}
+	const count = cacheBatchRounds*cacheBatchSize + 1
+	items := make([]candidate, count)
+	for i := range items {
+		items[i] = candidate{torrent: torrent{fmt.Sprintf("%040x", i+1), "Show.S01E01.1080p", 1 << 30, 1}}
+	}
+	wanted := items[count-1].Hash
+	store := seedStreamStore(t, items)
+	// Only the last torrent was corrected to episode two. All names still say episode one.
+	_, err := store.db.Exec(`INSERT INTO torrent_file (hash,path,size,imdb_id,season,episode)
+ SELECT hash,'Show.S01E01.mkv',size,imdb_id,1,CASE WHEN hash=? THEN 2 ELSE 1 END FROM indexed_torrent`, wanted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := store.listTorrents(ctx, target.ImdbID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidates := filterCandidates(enrichIndexed(rows, target), target)
+	var checked []string
+	box := torBox{store: store, token: "box", upstream: testUpstream(func(r *http.Request) (int, string) {
+		if strings.HasSuffix(r.URL.Path, "mylist") {
+			return 200, `{"success":true,"data":[]}`
+		}
+		checked = append(checked, r.URL.Query()["hash"]...)
+		return 200, fmt.Sprintf(`{"success":true,"data":[{"hash":%q,"files":[{"id":1,"name":"Show.S01E01.mkv","size":1073741824}]}]}`, wanted)
+	})}
+	streams, _, err := box.streams(ctx, "", target, 2160, candidates)
+	if err != nil || len(streams) != 1 || !slices.Equal(checked, []string{wanted}) {
+		t.Fatalf("checked %d hashes, got %d streams: %v", len(checked), len(streams), err)
+	}
+}
