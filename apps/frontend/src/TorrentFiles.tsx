@@ -89,10 +89,10 @@ export function TorrentFiles({
         : "File assignments saved",
     );
   }
-  const retryable = new Set(
-    files?.filter((file) => file.canRetry).map((file) => file.id),
-  );
-  const canRetry = !torrent.archived && retryable.size > 0;
+  const retryIds =
+    files?.filter((file) => file.canRetry).map((file) => file.id) ?? [];
+  const canRetry =
+    !loading && !error && !torrent.archived && retryIds.length > 0;
   return (
     <Paper withBorder p="lg" radius="md">
       <Stack>
@@ -100,14 +100,28 @@ export function TorrentFiles({
           <Title order={2} fz="h3">
             Files
           </Title>
-          <Button
-            size="xs"
-            variant="default"
-            onClick={refresh}
-            disabled={loading || saving}
-          >
-            Refresh files
-          </Button>
+          <Group gap={6}>
+            {canRetry && (
+              <Button
+                size="xs"
+                px={8}
+                variant="light"
+                disabled={saving}
+                onClick={() => submit({ ids: retryIds, retryMatching: true })}
+              >
+                Retry TMDB matching
+              </Button>
+            )}
+            <Button
+              size="xs"
+              px={8}
+              variant="default"
+              onClick={refresh}
+              disabled={loading || saving}
+            >
+              Refresh files
+            </Button>
+          </Group>
         </Group>
         {loading ? (
           <Loader size="sm" aria-label="Loading files" />
@@ -124,28 +138,16 @@ export function TorrentFiles({
               Changing the torrent’s IMDb ID does not change file assignments.
               Select files to copy its IMDb ID without changing episode numbers.
               {canRetry &&
-                " Select unassigned movie files to retry TMDB matching."}
+                " Retry checks all eligible unassigned movies, regardless of selection."}
             </Text>
             {selected.length > 0 && (
               <Group>
                 <Button
-                  loading={saving}
-                  disabled={torrent.imdbCode === "0"}
+                  disabled={saving || torrent.imdbCode === "0"}
                   onClick={() => submit({ ids: selected, applyParent: true })}
                 >
                   Apply {torrent.imdbCode} to {selected.length}
                 </Button>
-                {canRetry && selected.every((id) => retryable.has(id)) && (
-                  <Button
-                    variant="light"
-                    disabled={saving}
-                    onClick={() =>
-                      submit({ ids: selected, retryMatching: true })
-                    }
-                  >
-                    Retry TMDB matching
-                  </Button>
-                )}
                 <Button
                   variant="subtle"
                   disabled={saving}

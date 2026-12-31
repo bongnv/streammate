@@ -391,31 +391,38 @@ const (
 	cacheBatchRounds = 3
 )
 
-// Check assignments again after each network call, filling each batch with
-// eligible hashes so wrong episodes never use up the TorBox request budget.
+// Recheck assignments after each network call. Use spare probe capacity for
+// stale partial inventories only after all normal candidates have had a turn.
 func (s *storage) nextProbeBatch(ctx context.Context, target media, remaining []candidate) ([]candidate, []candidate, error) {
+	now := time.Now()
 	batch := make([]candidate, 0, cacheBatchSize)
+	var rechecks []candidate
 	for len(remaining) > 0 && len(batch) < cacheBatchSize {
 		chunk := remaining[:min(len(remaining), cacheBatchSize)]
 		hashes := make([]string, len(chunk))
 		for i, c := range chunk {
 			hashes[i] = c.Hash
 		}
-		excluded, err := s.excludedHashes(ctx, target, hashes)
+		priorities, err := s.probePriorities(ctx, target, hashes, now)
 		if err != nil {
 			return nil, nil, err
 		}
 		for _, c := range chunk {
 			remaining = remaining[1:]
-			if !excluded[c.Hash] {
+			switch priorities[c.Hash] {
+			case probeRecheck:
+				rechecks = append(rechecks, c)
+			case probeNormal:
 				batch = append(batch, c)
-				if len(batch) == cacheBatchSize {
-					break
-				}
+			}
+			if len(batch) == cacheBatchSize {
+				break
 			}
 		}
 	}
-	return batch, remaining, nil
+	n := min(cacheBatchSize-len(batch), len(rechecks))
+	batch = append(batch, rechecks[:n]...)
+	return batch, append(remaining, rechecks[n:]...), nil
 }
 
 // streams checks the best candidates at or below maxResolution against the

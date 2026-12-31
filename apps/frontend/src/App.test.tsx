@@ -10,6 +10,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ApiAuthenticationError, ApiError } from "./api/errors";
+import versionFile from "../../backend/VERSION?raw";
 import { App } from "./App";
 import {
   getFiles,
@@ -74,6 +75,30 @@ describe("App", () => {
     vi.mocked(cacheTorrent).mockReset();
     vi.mocked(createTorrent).mockReset();
     vi.mocked(listTorrentsByImdbCode).mockReset();
+  });
+
+  test("shows the bundled portal version and its changelog from the header", async () => {
+    const user = userEvent.setup();
+    renderApp();
+    const info = screen.getByRole("button", { name: "Portal version" });
+    const version = versionFile.trim();
+    expect(screen.queryByText(`Portal version ${version}`)).toBeNull();
+    await user.hover(info);
+    await screen.findByText(`Portal version ${version}`);
+    expect(
+      screen
+        .getByRole("menuitem", { name: "View changelog" })
+        .getAttribute("href"),
+    ).toBe(
+      `https://github.com/bongnv/streammate/blob/v${version}/CHANGELOG.md`,
+    );
+    await user.unhover(info);
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    info.focus();
+    await user.keyboard("{Enter}");
+    await screen.findByText(`Portal version ${version}`);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
   });
 
   test("requires a saved secret key before showing torrent management", async () => {
@@ -450,58 +475,78 @@ describe("App", () => {
     ).toBeTruthy();
   });
 
-  test("queues only selected eligible movie files and refreshes their matches", async () => {
-    const file = {
-      id: 7,
-      path: "1. Film (2012).mkv",
-      size: 800000000,
-      imdbCode: null,
-      season: null,
-      episode: null,
-      lookupPending: false,
-      unsupported: false,
-      canRetry: true,
-    };
-    const other = { ...file, id: 8, path: "2. Sequel (2013).mkv" };
-    const extra = { ...file, id: 9, path: "Extras/Clip.mkv", canRetry: false };
-    vi.mocked(getFiles)
-      .mockResolvedValueOnce({ torrent, files: [file, other, extra] })
-      .mockResolvedValue({
+  test.each([false, true])(
+    "retries every eligible movie regardless of checkbox selection (selected: %s)",
+    async (selectExtra) => {
+      const file = {
+        id: 7,
+        path: "1. Film (2012).mkv",
+        size: 800000000,
+        imdbCode: null,
+        season: null,
+        episode: null,
+        lookupPending: false,
+        unsupported: false,
+        canRetry: true,
+      };
+      const other = { ...file, id: 8, path: "2. Sequel (2013).mkv" };
+      const extra = {
+        ...file,
+        id: 9,
+        path: "Extras/Clip.mkv",
+        canRetry: false,
+      };
+      const assigned = {
+        ...file,
+        id: 10,
+        path: "3. Finale (2014).mkv",
+        imdbCode: "tt0005555",
+        canRetry: false,
+      };
+      vi.mocked(getFiles)
+        .mockResolvedValueOnce({
+          torrent,
+          files: [file, other, extra, assigned],
+        })
+        .mockResolvedValue({
+          torrent,
+          files: [
+            { ...file, canRetry: false, imdbCode: "tt0903624" },
+            other,
+            extra,
+            assigned,
+          ],
+        });
+      vi.mocked(updateFiles).mockResolvedValue({
         torrent,
         files: [
-          { ...file, canRetry: false, imdbCode: "tt0903624" },
-          other,
+          { ...file, lookupPending: true, canRetry: false },
+          { ...other, lookupPending: true, canRetry: false },
           extra,
+          assigned,
         ],
       });
-    vi.mocked(updateFiles).mockResolvedValue({
-      torrent,
-      files: [{ ...file, lookupPending: true, canRetry: false }, other, extra],
-    });
-    await searchRows([torrent]);
-    await userEvent.click(screen.getByRole("link", { name: torrent.name }));
-    await userEvent.click(await screen.findByLabelText(`Select ${file.path}`));
-    const retry = () =>
-      screen.queryByRole("button", { name: "Retry TMDB matching" });
-    expect(retry()).not.toBeNull();
-    await userEvent.click(screen.getByLabelText(`Select ${extra.path}`));
-    expect(retry()).toBeNull();
-    await userEvent.click(screen.getByLabelText(`Select ${extra.path}`));
-    await userEvent.click(
-      screen.getByRole("button", { name: "Retry TMDB matching" }),
-    );
-    expect(updateFiles).toHaveBeenCalledWith(torrent.hash, {
-      ids: [7],
-      retryMatching: true,
-    });
-    await screen.findByText("Matching movie");
-    expect(retry()).toBeNull();
-    await userEvent.click(
-      screen.getByRole("button", { name: "Refresh files" }),
-    );
-    await screen.findByText("tt0903624");
-    expect(updateFiles).toHaveBeenCalledTimes(1);
-  });
+      await searchRows([torrent]);
+      await userEvent.click(screen.getByRole("link", { name: torrent.name }));
+      const retry = { name: "Retry TMDB matching" };
+      await screen.findByRole("button", retry);
+      if (selectExtra)
+        await userEvent.click(screen.getByLabelText(`Select ${extra.path}`));
+      await userEvent.click(screen.getByRole("button", retry));
+      expect(updateFiles).toHaveBeenCalledWith(torrent.hash, {
+        ids: [7, 8],
+        retryMatching: true,
+      });
+      expect(await screen.findAllByText("Matching movie")).toHaveLength(2);
+      expect(screen.queryByRole("button", retry)).toBeNull();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Refresh files" }),
+      );
+      await screen.findByText("tt0903624");
+      expect(screen.getByRole("button", retry)).toBeTruthy();
+      expect(updateFiles).toHaveBeenCalledTimes(1);
+    },
+  );
 
   test("copies the torrent ID only to selected files", async () => {
     const movie = {

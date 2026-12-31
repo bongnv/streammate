@@ -236,11 +236,11 @@ func (ix *indexer) refresh(job *indexJob) ([]candidate, error) {
 	for i, item := range items {
 		hashes[i] = item.Hash
 	}
-	excluded, err := ix.store.excludedHashes(ctx, target, hashes)
+	priorities, err := ix.store.probePriorities(ctx, target, hashes, time.Now())
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(items, func(item candidate) bool { return excluded[item.Hash] }), nil
+	return slices.DeleteFunc(items, func(item candidate) bool { return priorities[item.Hash] == probeSkip }), nil
 }
 
 type searchTask struct {

@@ -1,10 +1,12 @@
 import {
+  ActionIcon,
   AppShell,
   Badge,
   Button,
   Container,
   Fieldset,
   Group,
+  Menu,
   PasswordInput,
   Stack,
   TextInput,
@@ -14,6 +16,7 @@ import {
 import { useForm } from "@mantine/form";
 import { notifications } from "@mantine/notifications";
 import { useCallback, useSyncExternalStore } from "react";
+import versionFile from "../../backend/VERSION?raw";
 import { ApiAuthenticationError, ApiError } from "./api/errors";
 import {
   clearSecretKey,
@@ -27,6 +30,31 @@ import { TorrentList } from "./TorrentList";
 import { TorrentDetails } from "./TorrentDetails";
 import { Icon } from "./Icon";
 import { usePortal } from "./use-portal";
+
+const portalVersion = versionFile.trim();
+
+function PortalVersion() {
+  return (
+    <Menu trigger="click-hover" withArrow shadow="sm" closeDelay={150}>
+      <Menu.Target>
+        <ActionIcon variant="subtle" color="gray.6" aria-label="Portal version">
+          <Icon name="info" />
+        </ActionIcon>
+      </Menu.Target>
+      <Menu.Dropdown>
+        <Menu.Label>Portal version {portalVersion}</Menu.Label>
+        <Menu.Item
+          component="a"
+          href={`https://github.com/bongnv/streammate/blob/v${portalVersion}/CHANGELOG.md`}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          View changelog
+        </Menu.Item>
+      </Menu.Dropdown>
+    </Menu>
+  );
+}
 
 export function App() {
   const authorized = useSyncExternalStore(subscribeToSecretKey, () =>
@@ -61,7 +89,10 @@ export function App() {
             <ThemeIcon size="lg" radius="md" color="teal.8">
               <Icon name="brand" size={23} />
             </ThemeIcon>
-            <Title order={3}>Streammate</Title>
+            <Group gap={2} wrap="nowrap">
+              <Title order={3}>Streammate</Title>
+              <PortalVersion />
+            </Group>
           </Group>
           {authorized ? (
             <Button

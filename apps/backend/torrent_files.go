@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 )
 
@@ -74,7 +75,30 @@ func identifyFiles(files []cachedFile, account bool) map[fileKey]cachedFile {
 	return found
 }
 
-// Inspect a hash at most once. Recheck ownership inside the transaction after the network call.
+// Return a fresh list for detection, or nil when there are no new videos.
+func expandedInventory(saved []torrentFile, cached []cachedFile) []torrentFile {
+	known := make(map[fileKey]bool, len(saved))
+	for _, f := range saved {
+		known[f.key()] = true
+	}
+	var files []torrentFile
+	for _, f := range cached {
+		if known[fileKey{f.Name, f.Size}] || !videoExtension.MatchString(f.Name) {
+			continue
+		}
+		if files == nil {
+			files = make([]torrentFile, len(saved), len(saved)+len(cached))
+			for i, old := range saved {
+				files[i] = torrentFile{Path: old.Path, Size: old.Size}
+			}
+		}
+		files = append(files, torrentFile{Path: f.Name, Size: f.Size})
+	}
+	return files
+}
+
+// TorBox may cache only part of a torrent. Keep every video seen so far and
+// classify the combined inventory only when a new video appears.
 func (s *storage) inventory(ctx context.Context, hash string, target media, cached []cachedFile) ([]torrentFile, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -90,17 +114,17 @@ func (s *storage) inventory(ctx context.Context, hash string, target media, cach
 	if err != nil {
 		return nil, err
 	}
-	files, err := readFiles(ctx, tx, hash)
-	if err != nil || len(files) > 0 || owner != target.ImdbID || owner <= 0 {
-		return files, err
+	saved, err := readFiles(ctx, tx, hash)
+	if err != nil || owner <= 0 {
+		return saved, err
 	}
-	for _, file := range cached {
-		if videoExtension.MatchString(file.Name) {
-			files = append(files, torrentFile{Path: file.Name, Size: file.Size})
-		}
+	// A secondary title can reveal new files, but is not their default owner.
+	if owner != target.ImdbID && !slices.ContainsFunc(saved, func(f torrentFile) bool { return f.matches(target) }) {
+		return saved, nil
 	}
-	if len(files) == 0 {
-		return nil, nil
+	files := expandedInventory(saved, cached)
+	if files == nil {
+		return saved, nil
 	}
 	var parent movieKey
 	if target.Kind == movie && len(files) > 1 {
@@ -115,14 +139,26 @@ func (s *storage) inventory(ctx context.Context, hash string, target media, cach
 			parent = movieFromPath(name)
 		}
 	}
+	// Run detection on a separate copy so that saved IDs, assignments and
+	// episode corrections always win. Only failed or cleared lookups can retry.
+	target.ImdbID = owner
 	classifyFiles(files, target, parent)
+	for i, f := range saved {
+		if f.ImdbID == 0 && !f.Pending && files[i].Pending {
+			if err := queueMovieRetry(ctx, tx, hash, f.ID); err != nil {
+				return nil, err
+			}
+			f.Pending = true
+		}
+		files[i] = f
+	}
 	stmt, err := tx.PrepareContext(ctx, `INSERT INTO torrent_file(hash,path,size,imdb_id,season,episode,lookup_pending) VALUES(?,?,?,nullif(?,0),?,?,?)`)
 	if err != nil {
 		return nil, err
 	}
 	defer stmt.Close()
 	pending, mapped := 0, 0
-	for i := range files {
+	for i := len(saved); i < len(files); i++ {
 		f := &files[i]
 		result, err := stmt.ExecContext(ctx, hash, f.Path, f.Size, f.ImdbID, f.Season, f.Episode, f.Pending)
 		if err != nil {
@@ -142,7 +178,7 @@ func (s *storage) inventory(ctx context.Context, hash string, target media, cach
 	if err = tx.Commit(); err != nil {
 		return nil, err
 	}
-	log.Printf("inspected torrent: mapped=%d pending=%d unassigned=%d", mapped, pending, len(files)-mapped-pending)
+	log.Printf("new torrent videos: mapped=%d pending=%d unassigned=%d", mapped, pending, len(files)-len(saved)-mapped-pending)
 	return files, nil
 }
 

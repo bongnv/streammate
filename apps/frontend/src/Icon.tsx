@@ -15,6 +15,7 @@ const paths = {
   restore: "M4 10a8 8 0 1 1 1 7M4 4v6h6",
   back: "M20 12H4m7-7-7 7 7 7",
   check: "M4 12l5 5L20 6",
+  info: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 8h.01M12 12v4",
   brand: "M5 9v6m5-11v16m5-13v10m5-7v4",
 };
 export function Icon({

@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.2.0
+
+### Added
+
+- Hover over or tap the info icon next to Streammate to see the portal build version and open its changelog.
+
+### Changed
+
+- **Retry TMDB matching** now appears beside **Refresh files** when a pack has eligible unassigned movies. It retries all of them without requiring a selection.
+- Streammate now discovers new videos in partially cached TorBox torrents without losing saved assignments. New videos trigger another lookup for eligible unassigned movies.
+- If no saved file matches, stream requests for the original title can recheck the torrent after 30 days. Normal cache checks take priority.
+
 ## 3.1.0
 
 ### Added

@@ -220,18 +220,29 @@ func (s *storage) restoreTorrent(ctx context.Context, hash string, imdbID int64)
 	return t, problem(400, "This torrent already has an IMDb code")
 }
 
-// Before inspection only the original title can discover a hash. Once files
-// are known, only the exact saved assignment should consume a cache probe.
-func (s *storage) excludedHashes(ctx context.Context, target media, hashes []string) (map[string]bool, error) {
+const partialCacheRecheck = 30 * 24 * time.Hour
+
+type probePriority int
+
+const (
+	probeNormal probePriority = iota
+	probeRecheck
+	probeSkip
+)
+
+// Uninspected torrents for the original title and exact file matches are
+// normal probes. Only the original title can recheck a missing assignment.
+func (s *storage) probePriorities(ctx context.Context, target media, hashes []string, now time.Time) (map[string]probePriority, error) {
 	season, episode := target.episodePair()
-	blocked := make(map[string]bool)
+	priorities := make(map[string]probePriority)
 	for batch := range slices.Chunk(hashes, 900) {
-		args := []any{target.ImdbID, season, episode}
+		args := []any{target.ImdbID, season, episode, now.Add(-partialCacheRecheck).UnixMilli()}
 		for _, hash := range batch {
 			args = append(args, hash)
 		}
 		rows, err := s.db.QueryContext(ctx, `
-			SELECT hash FROM indexed_torrent t
+			SELECT hash, t.archived=0 AND t.imdb_id=?1 AND t.last_checked_at IS NOT NULL AND t.last_checked_at<=?4
+			FROM indexed_torrent t
 			WHERE (t.archived = 1 OR NOT (
 				(t.imdb_id = ?1 AND NOT EXISTS (SELECT 1 FROM torrent_file WHERE hash = t.hash))
 				OR EXISTS (SELECT 1 FROM torrent_file f WHERE f.hash = t.hash
@@ -242,17 +253,21 @@ func (s *storage) excludedHashes(ctx context.Context, target media, hashes []str
 		}
 		for rows.Next() {
 			var hash string
-			if err := rows.Scan(&hash); err != nil {
+			var due bool
+			if err := rows.Scan(&hash, &due); err != nil {
 				rows.Close()
 				return nil, err
 			}
-			blocked[hash] = true
+			priorities[hash] = probeSkip
+			if due {
+				priorities[hash] = probeRecheck
+			}
 		}
 		if err := rows.Err(); err != nil {
 			return nil, err
 		}
 	}
-	return blocked, nil
+	return priorities, nil
 }
 
 func (s *storage) lastIndexed(ctx context.Context, key string) (time.Time, error) {
