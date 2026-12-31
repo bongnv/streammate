@@ -54,9 +54,12 @@ func movieFromPath(name string) movieKey {
 	return key
 }
 
-// An empty key means the movie has no searchable title. A numbered track
-// after a year looks like an episode and must not get a parent fallback.
-func movieCandidate(name string) (movieKey, bool) {
+// Episode markers and numbered tracks after a year are unsafe movie queries.
+// Give them the same empty key as untitled files so only those files fall back.
+func movieCandidate(name string) (key movieKey, episodeLike bool) {
+	if _, _, format := episodeNumbers(name, media{Kind: movie}); format != noEpisode {
+		return movieKey{}, true
+	}
 	base := videoExtension.ReplaceAllString(strings.ReplaceAll(path.Base(name), "_", " "), "")
 	years := releaseYear.FindAllStringIndex(base, -1)
 	// A leading number can be the title, as in 1917 or 2001 A Space Odyssey.
@@ -68,7 +71,7 @@ func movieCandidate(name string) (movieKey, bool) {
 	if len(years) > 0 {
 		pos := years[0]
 		if numberedTrack.MatchString(base[pos[1]:]) {
-			return movieKey{}, false
+			return movieKey{}, true
 		}
 		if len(years) == 1 {
 			year = validMovieYear(base[pos[0]:pos[1]])
@@ -88,9 +91,9 @@ func movieCandidate(name string) (movieKey, bool) {
 	}
 	title := cleanMovieTitle(base)
 	if title == "" || title == "movie" || title == "video" || (len(title) <= 2 && digits.MatchString(title)) {
-		return movieKey{}, true
+		return movieKey{}, false
 	}
-	return movieKey{title, year}, true
+	return movieKey{title, year}, false
 }
 
 func multipleEpisodes(name string) bool {
@@ -170,8 +173,8 @@ func classifyFiles(files []torrentFile, target media, parent movieKey) {
 			ambiguous = true
 			continue
 		}
-		s, e, format := episodeNumbers(f.Path, target)
 		if target.Kind == series {
+			s, e, format := episodeNumbers(f.Path, target)
 			// Track numbers can coexist with compact or bare numbered files.
 			tagged = tagged || format == taggedEpisode
 			if s == ambiguousSeason {
@@ -181,7 +184,7 @@ func classifyFiles(files []torrentFile, target media, parent movieKey) {
 			}
 			continue
 		}
-		if format != noEpisode || splitDisc.MatchString(f.Path) {
+		if splitDisc.MatchString(f.Path) {
 			ambiguous = true
 		}
 		main = append(main, i)
@@ -194,15 +197,16 @@ func classifyFiles(files []torrentFile, target media, parent movieKey) {
 		return
 	}
 	if len(main) == 1 {
-		files[main[0]].ImdbID = target.ImdbID
+		// A lone episode is not a movie pack.
+		f := &files[main[0]]
+		if _, _, format := episodeNumbers(f.Path, target); format == noEpisode {
+			f.ImdbID = target.ImdbID
+		}
 		return
 	}
 	groups := map[movieKey][]int{}
 	for _, i := range main {
-		key, ok := movieCandidate(files[i].Path)
-		if !ok {
-			continue
-		}
+		key := movieFromPath(files[i].Path)
 		groups[key] = append(groups[key], i)
 	}
 	// Identical editions of the known parent do not need a lookup.

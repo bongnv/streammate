@@ -105,8 +105,11 @@ func TestLocalFileDecisions(t *testing.T) {
 	}{
 		{"boundary", []torrentFile{{Path: "A.2020.mkv", Size: maxFileSize + 1}, {Path: "B.2021.mkv", Size: minFileSize}}, "pp"},
 		{"small", []torrentFile{{Path: "A.2020.mkv", Size: 1 << 30}, {Path: "B.2021.mkv", Size: minFileSize - 1}, {Path: "Extras/Sample.mkv", Size: 150 << 20}}, "m--"},
-		{"possible episodes", []torrentFile{{Path: "Show.2024.01.mkv", Size: minFileSize}, {Path: "Show.2024.02.mkv", Size: minFileSize}}, "--"},
-		{"series", []torrentFile{{Path: "A.2020.S01E01.mkv", Size: minFileSize}, {Path: "B.2021.1x02.mkv", Size: minFileSize}}, "--"},
+		{"possible episodes", []torrentFile{{Path: "Show.2024.01.mkv", Size: minFileSize}, {Path: "Show.2024.02.mkv", Size: minFileSize}}, "ff"},
+		{"episode markers", []torrentFile{{Path: "A.2020.S01E01.mkv", Size: minFileSize}, {Path: "B.2021.1x02.mkv", Size: minFileSize}}, "ff"},
+		{"movie and marker", []torrentFile{{Path: "One.2001.mkv", Size: minFileSize}, {Path: "Scene.E02.mkv", Size: minFileSize}}, "pf"},
+		{"single episode", []torrentFile{{Path: "Show.S01E02.mkv", Size: minFileSize}}, "-"},
+		{"multiple episodes", []torrentFile{{Path: "Show.S01E01E02.mkv", Size: minFileSize}, {Path: "Show.S01E03.mkv", Size: minFileSize}}, "--"},
 		{"discs", []torrentFile{{Path: "A.2020.CD1.mkv", Size: minFileSize}, {Path: "A.2020.CD2.mkv", Size: minFileSize}}, "--"},
 		{"yearless", []torrentFile{{Path: "A.mkv", Size: minFileSize}, {Path: "B.mkv", Size: minFileSize}}, "pp"},
 		{"editions", []torrentFile{{Path: "A.2020.1080p.mkv", Size: minFileSize}, {Path: "A.2020.2160p.mkv", Size: minFileSize}}, "mm"},
@@ -118,6 +121,8 @@ func TestLocalFileDecisions(t *testing.T) {
 				switch {
 				case f.pending():
 					got += "p"
+				case f.Lookup == lookupFallback && f.ImdbID == 1234:
+					got += "f"
 				case f.ImdbID == 1234:
 					got += "m"
 				default:
@@ -126,6 +131,19 @@ func TestLocalFileDecisions(t *testing.T) {
 			}
 			if got != tc.want {
 				t.Errorf("got %s want %s", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestEpisodeLikeMovieFilesFallBackIndividually(t *testing.T) {
+	for _, name := range []string{"Movie.S01E02.mkv", "Movie.1x02.mkv", "Movie.E02.mkv", "Movie.1-02.mkv", "Movie.2024.01.mkv"} {
+		t.Run(name, func(t *testing.T) {
+			parent := media{Kind: movie, ImdbID: 1234}
+			files := []torrentFile{{Path: "One.2001.mkv", Size: minFileSize}, {Path: name, Size: minFileSize}, {Path: "Two.2002.mkv", Size: minFileSize}}
+			classifyFiles(files, parent, movieKey{})
+			if !files[0].pending() || !files[2].pending() || files[1].Lookup != lookupFallback || !files[1].matches(parent) {
+				t.Fatal(files)
 			}
 		})
 	}

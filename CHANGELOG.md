@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.5.1
+
+### Fixed
+
+- A filename like `Movie.S01E02.mkv` or `Movie.2024.01.mkv` no longer blocks matching other movies in a pack. Streammate assigns the marked file to the parent movie without a TMDB search and flags it for review.
+- On startup, Streammate rechecks affected movie packs once. It preserves existing assignments and pending lookups and skips archived torrents and known series.
+
 ## 3.5.0
 
 ### Added

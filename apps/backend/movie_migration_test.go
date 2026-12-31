@@ -163,3 +163,52 @@ func TestUpgradeLegacyMoviePacks(t *testing.T) {
 		t.Error("allowed a series fallback")
 	}
 }
+
+func TestEpisodeLikeMoviePackUpgrade(t *testing.T) {
+	ctx := t.Context()
+	store := testStore(t, ":memory:")
+	_, err := store.db.Exec(`
+		INSERT INTO streammate_migration VALUES ('retry_movie_packs_optional_year');
+		INSERT INTO indexed_torrent(hash,imdb_id,name,size,seeders,updated_at,archived) VALUES
+			('mixed',1234,'Mixed',4000000000,1,1,0), ('suspect',2345,'Suspected',4000000000,1,1,0),
+			('series',3456,'Series',4000000000,1,1,0), ('archive',4567,'Archived',4000000000,1,1,1),
+			('other',5678,'Unrelated',4000000000,1,1,0), ('episodes',6789,'Episodes',4000000000,1,1,0);
+		INSERT INTO tmdb_title(kind,tmdb_id,imdb_code,has_release_data,checked_at) VALUES ('series',1,'tt0003456',0,1);
+		INSERT INTO torrent_file(hash,path,size) SELECT hash,'One.2001.mkv',200000000 FROM indexed_torrent;
+		INSERT INTO torrent_file(hash,path,size) SELECT hash,'Two.2002.mkv',200000000 FROM indexed_torrent;
+		INSERT INTO torrent_file(hash,path,size) SELECT hash,'Movie.S01E02.mkv',200000000 FROM indexed_torrent WHERE hash NOT IN ('other','suspect');
+		INSERT INTO torrent_file(hash,path,size) VALUES ('suspect','Movie.2024.01.mkv',200000000), ('other','Extras/Scene.E02.mkv',200000000);
+		INSERT INTO torrent_file(hash,path,size,imdb_id,season,episode) VALUES ('episodes','Pilot.mkv',200000000,6789,1,1);
+		INSERT INTO torrent_file(hash,path,size,imdb_id) VALUES ('mixed','Edited.E03.mkv',200000000,9999);
+		INSERT INTO torrent_file(hash,path,size,lookup_state) VALUES ('mixed','Waiting.2003.mkv',200000000,1);`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = store.retryMoviePacks(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for hash, owner := range map[string]int64{"mixed": 1234, "suspect": 2345} {
+		files, err := readFiles(ctx, store.db, hash)
+		if err != nil || len(files) < 3 || !files[0].pending() || !files[1].pending() || files[2].Lookup != lookupFallback || files[2].ImdbID != owner {
+			t.Fatalf("%s: %+v %v", hash, files, err)
+		}
+		if hash == "mixed" && (len(files) != 5 || files[3].ImdbID != 9999 || files[3].Lookup != lookupNone || !files[4].pending()) {
+			t.Fatal(files)
+		}
+	}
+	var changed int
+	if err = store.db.QueryRow(`SELECT count(*) FROM torrent_file
+		WHERE hash NOT IN ('mixed','suspect') AND (lookup_state!=0 OR (season IS NULL AND imdb_id IS NOT NULL))`).Scan(&changed); err != nil || changed != 0 {
+		t.Fatal(changed, err)
+	}
+	if _, err = store.db.Exec(`UPDATE torrent_file SET lookup_state=0,imdb_id=NULL WHERE hash='mixed' AND lookup_state=2`); err != nil {
+		t.Fatal(err)
+	}
+	if err = store.retryMoviePacks(ctx); err != nil {
+		t.Fatal(err)
+	}
+	files, err := readFiles(ctx, store.db, "mixed")
+	if err != nil || files[2].Lookup != lookupNone || files[2].ImdbID != 0 {
+		t.Fatal("migration repeated", files, err)
+	}
+}

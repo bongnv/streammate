@@ -3,15 +3,23 @@ package main
 import (
 	"context"
 	"database/sql"
+	"slices"
 )
 
-// Retry unassigned movie pack files once including titles without release years.
+// Retry unassigned files in packs previously blocked by episode markers.
 // Claim the migration and queue the files together, before the matcher starts.
 func (s *storage) retryMoviePacks(ctx context.Context) error {
-	return s.migrateOnce(ctx, "retry_movie_packs_optional_year", queueMoviePacks)
+	return s.migrateOnce(ctx, "retry_movie_packs_episode_markers", queueMoviePacks)
 }
 
 func queueMoviePacks(ctx context.Context, tx *sql.Tx) (int, error) {
+	// Upgrades that skipped 3.5.0 still need its full retry. Otherwise leave
+	// unrelated packs alone, especially files cleared in the portal.
+	var retriedOptionalYear bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM streammate_migration
+		WHERE name='retry_movie_packs_optional_year')`).Scan(&retriedOptionalYear); err != nil {
+		return 0, err
+	}
 	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT hash FROM torrent_file
 		WHERE imdb_id IS NULL AND lookup_state=0`)
 	if err != nil {
@@ -40,6 +48,9 @@ func queueMoviePacks(ctx context.Context, tx *sql.Tx) (int, error) {
 		if err != nil {
 			return 0, err
 		}
+		if len(eligible) == 0 || (retriedOptionalYear && !slices.ContainsFunc(files, episodeLikeMovieFile)) {
+			continue
+		}
 		for id, state := range eligible {
 			if err := startMovieLookup(ctx, tx, hash, id, state); err != nil {
 				return 0, err
@@ -48,4 +59,12 @@ func queueMoviePacks(ctx context.Context, tx *sql.Tx) (int, error) {
 		}
 	}
 	return updated, nil
+}
+
+func episodeLikeMovieFile(f torrentFile) bool {
+	if f.Size < minFileSize || extraVideo.MatchString(f.Path) {
+		return false
+	}
+	_, episodeLike := movieCandidate(f.Path)
+	return episodeLike
 }
