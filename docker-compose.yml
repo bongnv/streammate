@@ -13,7 +13,6 @@ services:
       NODE_ENV: production
       PORT: 3001
       DB_CONN_STRING: ${DB_CONN_STRING:?DB_CONN_STRING is required. Set it in .env (e.g. sqlite:/data/streammate.db)}
-      CLEAR_ARCHIVED_TORRENTS_ONCE: "${CLEAR_ARCHIVED_TORRENTS_ONCE:-false}"
       SECRET_KEYS: ${SECRET_KEYS:?SECRET_KEYS is required. Set one or more comma-separated keys in .env}
       TORBOX_API_TOKEN: ${TORBOX_API_TOKEN:-}
       SCRAPINGANT_API_KEY: ${SCRAPINGANT_API_KEY:-}

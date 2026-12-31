@@ -51,7 +51,7 @@ func run() error {
 		return err
 	}
 	defer store.db.Close()
-	if err := migrateArchivedTorrents(store.db, os.Getenv("CLEAR_ARCHIVED_TORRENTS_ONCE")); err != nil {
+	if err := migrateArchivedTorrents(store.db); err != nil {
 		return fmt.Errorf("migrate archived torrents: %w", err)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

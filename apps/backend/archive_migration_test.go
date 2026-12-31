@@ -32,16 +32,8 @@ func TestArchiveMigrationOnce(t *testing.T) {
 			}
 		}
 	}
-	for _, setting := range []string{"", "false"} {
-		if err := migrateArchivedTorrents(store.db, setting); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := migrateArchivedTorrents(store.db, "yes"); err == nil {
-		t.Fatal("invalid setting accepted")
-	}
 	check(3)
-	if err := migrateArchivedTorrents(store.db, "true"); err != nil {
+	if err := migrateArchivedTorrents(store.db); err != nil {
 		t.Fatal(err)
 	}
 	check(1)
@@ -64,7 +56,7 @@ func TestArchiveMigrationOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	store = testStore(t, file)
-	if err := migrateArchivedTorrents(store.db, "true"); err != nil {
+	if err := migrateArchivedTorrents(store.db); err != nil {
 		t.Fatal(err)
 	}
 	if row, err := store.findTorrent(ctx, archived); err != nil || !row.Archived {
@@ -80,7 +72,7 @@ func TestArchiveMigrationRetriesAfterRollback(t *testing.T) {
 	if _, err := store.db.Exec(`CREATE TRIGGER prevent_delete BEFORE DELETE ON indexed_torrent BEGIN SELECT RAISE(ABORT,'failed'); END;`); err != nil {
 		t.Fatal(err)
 	}
-	if err := migrateArchivedTorrents(store.db, "true"); err == nil {
+	if err := migrateArchivedTorrents(store.db); err == nil {
 		t.Fatal("expected failed migration")
 	}
 	if _, err := store.findTorrent(t.Context(), testHash); err != nil {
@@ -89,7 +81,7 @@ func TestArchiveMigrationRetriesAfterRollback(t *testing.T) {
 	if _, err := store.db.Exec(`DROP TRIGGER prevent_delete`); err != nil {
 		t.Fatal(err)
 	}
-	if err := migrateArchivedTorrents(store.db, "true"); err != nil {
+	if err := migrateArchivedTorrents(store.db); err != nil {
 		t.Fatal(err)
 	}
 	if rows, err := store.listTorrents(t.Context(), 1234, true); err != nil || len(rows) != 0 {

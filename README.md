@@ -96,7 +96,7 @@ DB_CONN_STRING=sqlite:./data/streammate.db
 
 The SQLite file is created automatically. The Go backend can open a database from an earlier Streammate release using the same path. Mount the parent directory as a Docker volume for persistence.
 
-**Optional archive cleanup for the movie pack upgrade:** Back up SQLite before deploying. Set `CLEAR_ARCHIVED_TORRENTS_ONCE=true` on the backend to permanently delete **all** archived index entries and their file assignments, including legacy archives. This runs once per database. Remove the setting after the startup log reports the number removed. Restarts preserve new archives even if the setting remains enabled. Active entries, search timestamps and TorBox downloads are unchanged. Removed hashes can return on future provider searches, not necessarily immediately.
+**Back up SQLite before upgrading.** On startup, the backend automatically deletes **all archived index entries and their file assignments**, including legacy archives. This cleanup runs once per database. If it already ran in 1.5.0, it will not run again. Later archives survive restarts. Active entries, search timestamps and TorBox downloads are unchanged. Future provider searches can find the removed hashes again.
 
 ## Add to Stremio
 

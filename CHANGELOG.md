@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0
+
+### Changed
+
+- Back up SQLite before upgrading. The backend now permanently removes all archived torrents and their file assignments from the index once per database at startup. `CLEAR_ARCHIVED_TORRENTS_ONCE` no longer controls this cleanup. Databases that completed it in 1.5.0 skip it. Later archives and TorBox downloads are unaffected.
+
 ## 1.5.0
 
 ### Added

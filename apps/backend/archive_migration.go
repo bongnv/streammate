@@ -2,21 +2,12 @@ package main
 
 import (
 	"database/sql"
-	"errors"
 	"log"
 )
 
 // Temporary migration for the movie pack rollout. Run after legacy archives
 // have been flagged, before any workers start reading file assignments.
-func migrateArchivedTorrents(db *sql.DB, setting string) error {
-	switch setting {
-	case "", "false":
-		return nil
-	case "true":
-	default:
-		return errors.New("CLEAR_ARCHIVED_TORRENTS_ONCE must be true or false")
-	}
-
+func migrateArchivedTorrents(db *sql.DB) error {
 	tx, err := db.Begin()
 	if err != nil {
 		return err
