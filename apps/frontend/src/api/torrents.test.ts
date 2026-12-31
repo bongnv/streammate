@@ -8,7 +8,8 @@ import {
   resetCooldown,
   createTorrent,
   getTorrentByHash,
-  listTorrentsByImdbCode,
+  lookupImdb,
+  listTorrentsForReview,
   updateTorrent,
 } from "./torrents";
 
@@ -52,13 +53,31 @@ describe("torrent API client", () => {
     );
   });
 
-  test("lists torrents by IMDb code", async () => {
-    fetchMock.mockResolvedValue(jsonResponse([TORRENT]));
+  test("looks up saved details and torrents by IMDb code", async () => {
+    const details = {
+      kind: "movie",
+      title: "Stored title",
+      year: 2026,
+      runtimeMinutes: 110,
+    };
+    const lastIndexedAt = "2026-06-06T00:00:00.000Z";
+    fetchMock.mockResolvedValue(
+      jsonResponse({
+        imdbCode: TORRENT.imdbCode,
+        details,
+        lastIndexedAt,
+        torrents: [TORRENT],
+      }),
+    );
 
-    await listTorrentsByImdbCode("tt1234567");
+    const result = await lookupImdb("tt1234567");
+    expect(result.imdbCode).toBe(TORRENT.imdbCode);
+    expect(result.details).toEqual(details);
+    expect(result.lastIndexedAt).toEqual(new Date(lastIndexedAt));
+    expect(result.torrents).toHaveLength(1);
 
     expect(fetchMock).toHaveBeenCalledWith(
-      "/api/torrents?imdbCode=tt1234567",
+      "/api/imdb/tt1234567",
       expect.objectContaining({ method: "GET" }),
     );
   });
@@ -80,7 +99,7 @@ describe("torrent API client", () => {
       }),
     );
 
-    const result = await listTorrentsByImdbCode("tt1234567");
+    const result = await listTorrentsForReview();
 
     expect(result).toEqual([
       {
@@ -114,12 +133,25 @@ describe("torrent API client", () => {
     expect(result.updatedAt).toEqual(new Date("2026-06-09T00:00:00.000Z"));
   });
 
+  test("treats malformed optional IMDb details as absent", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({
+        imdbCode: TORRENT.imdbCode,
+        details: { kind: "series", title: " ", year: -1, runtimeMinutes: "90" },
+        lastIndexedAt: "not-a-date",
+        torrents: [],
+      }),
+    );
+    const result = await lookupImdb(TORRENT.imdbCode);
+    expect(result.details).toEqual({ kind: "series" });
+    expect(result.lastIndexedAt).toBeUndefined();
+    expect(result.torrents).toEqual([]);
+  });
+
   test("rejects unexpected list response shapes", async () => {
     fetchMock.mockResolvedValue(jsonResponse({ items: [] }));
 
-    await expect(listTorrentsByImdbCode("tt1234567")).rejects.toBeInstanceOf(
-      ApiError,
-    );
+    await expect(lookupImdb("tt1234567")).rejects.toBeInstanceOf(ApiError);
   });
 
   test("creates a torrent", async () => {

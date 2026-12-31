@@ -54,13 +54,55 @@ export function listTorrentsForReview(): Promise<TorrentDto[]> {
   );
 }
 
-export function listTorrentsByImdbCode(
-  imdbCode: string,
-): Promise<TorrentDto[]> {
-  const params = new URLSearchParams({ imdbCode });
-  return apiRequest<unknown>(`/api/torrents?${params.toString()}`).then(
-    normalizeTorrentList,
+export type ImdbDetails = {
+  kind: "movie" | "series";
+  title?: string;
+  year?: number;
+  runtimeMinutes?: number;
+};
+
+export type ImdbLookup = {
+  imdbCode: string;
+  details?: ImdbDetails;
+  lastIndexedAt?: Date;
+  torrents: TorrentDto[];
+};
+
+export function lookupImdb(imdbCode: string): Promise<ImdbLookup> {
+  return apiRequest<unknown>(`/api/imdb/${encodeURIComponent(imdbCode)}`).then(
+    normalizeImdbLookup,
   );
+}
+
+function normalizeImdbLookup(raw: unknown): ImdbLookup {
+  if (
+    !isRecord(raw) ||
+    !Array.isArray(raw.torrents) ||
+    typeof raw.imdbCode !== "string" ||
+    !/^(?:0|tt\d*[1-9]\d*)$/.test(raw.imdbCode)
+  ) {
+    throw new ApiError(500, "Invalid IMDb lookup response", raw);
+  }
+  const details = raw.details;
+  return {
+    imdbCode: raw.imdbCode,
+    torrents: raw.torrents.map(normalizeTorrent),
+    lastIndexedAt: getDateProperty(raw, "lastIndexedAt"),
+    details:
+      isRecord(details) &&
+      (details.kind === "movie" || details.kind === "series")
+        ? {
+            kind: details.kind,
+            title: getStringProperty(details, "title"),
+            year: positiveInt(details.year),
+            runtimeMinutes: positiveInt(details.runtimeMinutes),
+          }
+        : undefined,
+  };
+}
+
+function positiveInt(value: unknown): number | undefined {
+  return nonnegative(value) && value > 0 ? value : undefined;
 }
 
 export function createTorrent(input: CreateTorrentInput): Promise<TorrentDto> {

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -287,6 +288,19 @@ func (s *storage) lastIndexed(ctx context.Context, key string) (time.Time, error
 		return time.Time{}, nil
 	}
 	return time.UnixMilli(ms), err
+}
+
+// Latest indexing activity for a title includes season and episode searches.
+func (s *storage) latestImdbIndex(ctx context.Context, id int64) (time.Time, error) {
+	key := strconv.FormatInt(id, 10)
+	var ms sql.NullInt64
+	// The two bounds select only keys beginning with the exact ID and a colon.
+	err := s.db.QueryRowContext(ctx, `SELECT max(last_indexed_at) FROM indexed_imdb
+		WHERE index_key = ? OR (index_key >= ? AND index_key < ?)`, key, key+":", key+";").Scan(&ms)
+	if err != nil || !ms.Valid || ms.Int64 <= 0 {
+		return time.Time{}, err
+	}
+	return time.UnixMilli(ms.Int64), nil
 }
 
 func (s *storage) index(ctx context.Context, key string, imdbID int64, torrents []torrent, now time.Time) error {

@@ -22,7 +22,8 @@ import styles from "./Portal.module.css";
 import { Icon } from "./Icon";
 import { Timestamp, useMinute } from "./Timestamp";
 import { CopyHash, TorrentActions } from "./TorrentActions";
-import { detailUrl, type Actions } from "./use-portal";
+import { detailUrl, type ListPage } from "./portal-route";
+import type { Actions } from "./use-portal";
 import { formatFileSize } from "./utils/file-size";
 import {
   columns,
@@ -41,13 +42,21 @@ const sorts = columns.flatMap(({ key, label }) =>
     label: label + (direction === "descending" ? " ↓" : " ↑"),
   })),
 );
-function Identity({ row, mobile }: { row: TorrentDto; mobile: boolean }) {
+function Identity({
+  row,
+  mobile,
+  from,
+}: {
+  row: TorrentDto;
+  mobile: boolean;
+  from: ListPage;
+}) {
   return (
     <Stack gap={0} miw={0}>
       <Group gap="xs" wrap={mobile ? "wrap" : "nowrap"}>
         <Anchor
           className={styles.identifier}
-          href={detailUrl(row.hash)}
+          href={detailUrl(row.hash, from)}
           title={row.name}
           c={row.archived ? "gray.7" : "dark"}
           fw={600}
@@ -92,6 +101,7 @@ export function TorrentList({
   onChange,
   actions,
 }: Props) {
+  const from = imdbCode ? "imdb" : "review";
   const mobile = useMediaQuery("(max-width: 52em)", false, {
     getInitialValueInEffect: false,
   });
@@ -205,8 +215,8 @@ export function TorrentList({
                 wrap="nowrap"
                 gap="xs"
               >
-                <Identity row={row} mobile />
-                <TorrentActions torrent={row} actions={actions} />
+                <Identity row={row} mobile from={from} />
+                <TorrentActions torrent={row} actions={actions} from={from} />
               </Group>
               <Group gap="xs" mt={4} fz="xs">
                 <span>{formatFileSize(row.size)}</span>
@@ -261,7 +271,7 @@ export function TorrentList({
               {visible.map((row) => (
                 <Table.Tr key={row.hash}>
                   <Table.Td>
-                    <Identity row={row} mobile={false} />
+                    <Identity row={row} mobile={false} from={from} />
                   </Table.Td>
                   <Table.Td>{formatFileSize(row.size)}</Table.Td>
                   <Table.Td>{row.seeders}</Table.Td>
@@ -269,7 +279,11 @@ export function TorrentList({
                     <Timestamp date={row.lastCachedAt} now={now} />
                   </Table.Td>
                   <Table.Td>
-                    <TorrentActions torrent={row} actions={actions} />
+                    <TorrentActions
+                      torrent={row}
+                      actions={actions}
+                      from={from}
+                    />
                   </Table.Td>
                 </Table.Tr>
               ))}

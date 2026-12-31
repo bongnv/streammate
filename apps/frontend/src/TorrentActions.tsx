@@ -9,7 +9,8 @@ import {
 import { notifications } from "@mantine/notifications";
 import type { TorrentDto } from "./api/torrents";
 import { Icon } from "./Icon";
-import { detailUrl, type Actions } from "./use-portal";
+import { detailUrl, type ListPage } from "./portal-route";
+import type { Actions } from "./use-portal";
 
 export function CopyHash({ hash }: { hash: string }) {
   return (
@@ -33,11 +34,11 @@ export function CopyHash({ hash }: { hash: string }) {
 export function TorrentActions({
   torrent,
   actions,
-  inline = false,
+  from,
 }: {
   torrent: TorrentDto;
   actions: Actions;
-  inline?: boolean;
+  from?: ListPage;
 }) {
   const { hash, archived } = torrent;
   const archive = () => actions.open({ type: "archive", torrent });
@@ -46,7 +47,7 @@ export function TorrentActions({
   const reset = () => actions.runCacheAction(hash, "reset");
   const label = archived ? "Restore" : "Archive";
   const statusIcon = <Icon name={archived ? "restore" : "archive"} />;
-  if (inline)
+  if (!from)
     return (
       <Group gap="xs">
         <Button
@@ -97,7 +98,7 @@ export function TorrentActions({
       <Menu.Dropdown>
         <Menu.Item
           component="a"
-          href={detailUrl(hash)}
+          href={detailUrl(hash, from)}
           leftSection={<Icon name="view" />}
         >
           View details

@@ -22,7 +22,7 @@ import {
   cacheTorrent,
   resetCooldown,
   createTorrent,
-  listTorrentsByImdbCode,
+  lookupImdb,
   listTorrentsForReview,
   TorrentDto,
 } from "./api/torrents";
@@ -39,7 +39,7 @@ vi.mock("./api/torrents", async () => {
     updateFiles: vi.fn(),
     createTorrent: vi.fn(),
     getTorrentByHash: vi.fn(),
-    listTorrentsByImdbCode: vi.fn(),
+    lookupImdb: vi.fn(),
     listTorrentsForReview: vi.fn(),
     updateTorrent: vi.fn(),
     archiveTorrent: vi.fn(),
@@ -79,7 +79,7 @@ describe("App", () => {
     vi.mocked(cacheTorrent).mockReset();
     vi.mocked(resetCooldown).mockReset();
     vi.mocked(createTorrent).mockReset();
-    vi.mocked(listTorrentsByImdbCode).mockReset();
+    vi.mocked(lookupImdb).mockReset();
     vi.mocked(listTorrentsForReview).mockReset();
   });
 
@@ -111,12 +111,12 @@ describe("App", () => {
     renderApp();
 
     expect(screen.getByRole("group", { name: "Admin access" })).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: "Torrents" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "IMDb lookup" })).toBeNull();
 
     await userEvent.type(screen.getByLabelText(/secret key/i), "secret");
     await userEvent.click(screen.getByRole("button", { name: "Continue" }));
 
-    expect(screen.getByRole("heading", { name: "Torrents" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "IMDb lookup" })).toBeTruthy();
     expect(window.localStorage.getItem("streammate.secretKey")).toBe("secret");
     await userEvent.click(screen.getByRole("button", { name: "Clear key" }));
     expect(window.localStorage.getItem("streammate.secretKey")).toBeNull();
@@ -141,11 +141,25 @@ describe("App", () => {
     }
   });
 
-  test("searches by IMDb code and renders torrent rows", async () => {
+  test("shows stored IMDb details and torrents only after a code is entered", async () => {
     setSecretKey("secret");
-    vi.mocked(listTorrentsByImdbCode).mockResolvedValue([torrent]);
+    const lastIndexedAt = new Date("2026-06-07T08:00:00Z");
+    vi.mocked(lookupImdb).mockResolvedValue({
+      imdbCode: torrent.imdbCode,
+      details: {
+        kind: "movie",
+        title: "Example Movie",
+        year: 2026,
+        runtimeMinutes: 104,
+      },
+      lastIndexedAt,
+      torrents: [torrent],
+    });
 
     renderApp();
+    expect(lookupImdb).not.toHaveBeenCalled();
+    expect(listTorrentsForReview).not.toHaveBeenCalled();
+    expect(screen.queryByRole("table")).toBeNull();
 
     const imdbSearch = screen.getByRole("search");
     await userEvent.type(
@@ -156,8 +170,16 @@ describe("App", () => {
       within(imdbSearch).getByRole("button", { name: "Search" }),
     );
 
-    expect(listTorrentsByImdbCode).toHaveBeenCalledWith("tt1234567");
-    expect(await screen.findByText(torrent.name)).toBeTruthy();
+    expect(lookupImdb).toHaveBeenCalledWith("tt1234567");
+    expect(
+      await screen.findByRole("heading", { name: "Example Movie" }),
+    ).toBeTruthy();
+    expect(screen.getByText("Year: 2026")).toBeTruthy();
+    expect(screen.getByText("Runtime: 104 min")).toBeTruthy();
+    expect(
+      screen.getByText(/Last indexed:/).querySelector("time")?.dateTime,
+    ).toBe(lastIndexedAt.toISOString());
+    expect(screen.getByText(torrent.name)).toBeTruthy();
     expect(screen.getByText("1.46 KB")).toBeTruthy();
     expect(screen.getByText("24")).toBeTruthy();
     expect(
@@ -165,12 +187,31 @@ describe("App", () => {
     ).toHaveLength(1);
   });
 
+  test("keeps a saved title visible when it has no torrents", async () => {
+    setSecretKey("secret");
+    vi.mocked(lookupImdb).mockResolvedValue({
+      imdbCode: torrent.imdbCode,
+      details: { kind: "series", title: "Stored series" },
+      torrents: [],
+    });
+    renderApp();
+    await userEvent.type(
+      screen.getByLabelText("IMDb code"),
+      torrent.imdbCode + "{enter}",
+    );
+    expect(
+      await screen.findByRole("heading", { name: "Stored series" }),
+    ).toBeTruthy();
+    expect(screen.getByText("No torrents found.")).toBeTruthy();
+    expect(screen.queryByText(/Last indexed:/)).toBeNull();
+  });
+
   test("paginates large torrent result sets", async () => {
     setSecretKey("secret");
     const torrents = Array.from({ length: 26 }, (_, index) =>
       mockTorrent(index + 1),
     );
-    vi.mocked(listTorrentsByImdbCode).mockResolvedValue(torrents);
+    mockImdb(torrents);
 
     renderApp();
 
@@ -199,7 +240,7 @@ describe("App", () => {
     const torrents = Array.from({ length: 26 }, (_, i) => mockTorrent(i + 1));
     torrents[0].lastCachedAt = undefined;
     torrents[25].lastCachedAt = new Date("2026-06-09T00:00:00Z");
-    vi.mocked(listTorrentsByImdbCode).mockResolvedValue(torrents);
+    mockImdb(torrents);
     renderApp();
     const search = within(screen.getByRole("search"));
     await userEvent.type(search.getByLabelText(/imdb code/i), "tt1234567");
@@ -237,7 +278,7 @@ describe("App", () => {
     expect(names()).toEqual(["Torrent 1"]);
     await userEvent.type(filter, "26");
     expect(names()).toEqual(["Torrent 26"]);
-    expect(listTorrentsByImdbCode).toHaveBeenCalledTimes(1);
+    expect(lookupImdb).toHaveBeenCalledTimes(1);
 
     await userEvent.click(submit);
     expect(names()[0]).toBe("Torrent 1");
@@ -245,7 +286,7 @@ describe("App", () => {
 
   test("keeps search results visible when optional display fields are invalid", async () => {
     setSecretKey("secret");
-    vi.mocked(listTorrentsByImdbCode).mockResolvedValue([
+    mockImdb([
       {
         ...torrent,
         updatedAt: undefined,
@@ -327,7 +368,7 @@ describe("App", () => {
     await confirm("Restore");
     expect(restoreTorrent).toHaveBeenCalledWith(torrent.hash, undefined);
     expect(await screen.findByText(torrent.name)).toBeTruthy();
-    expect(listTorrentsByImdbCode).toHaveBeenCalledTimes(1);
+    expect(lookupImdb).toHaveBeenCalledTimes(1);
   });
   test("legacy archives require a real IMDb code to restore", async () => {
     await searchRows([{ ...torrent, imdbCode: "0", archived: true }], "0");
@@ -399,6 +440,7 @@ describe("App", () => {
     });
 
     renderApp();
+    await userEvent.click(screen.getByRole("link", { name: "Hash" }));
 
     vi.mocked(getTorrentByHash).mockRejectedValue(
       new ApiError(404, "Torrent not found"),
@@ -438,9 +480,9 @@ describe("App", () => {
       files: [{ ...file, fallback: false }],
     });
     renderApp();
-    await userEvent.click(screen.getByRole("button", { name: "Needs review" }));
+    await userEvent.click(screen.getByRole("link", { name: "Review" }));
     await screen.findByText("1 file needs review");
-    expect(listTorrentsByImdbCode).not.toHaveBeenCalled();
+    expect(lookupImdb).not.toHaveBeenCalled();
     expect(
       screen.queryByRole("button", { name: /Confirm assignment/ }),
     ).toBeNull();
@@ -644,7 +686,7 @@ describe("App", () => {
 
   test("caches torrents from search result rows", async () => {
     setSecretKey("secret");
-    vi.mocked(listTorrentsByImdbCode).mockResolvedValue([torrent]);
+    mockImdb([torrent]);
     vi.mocked(cacheTorrent).mockResolvedValue({
       hash: torrent.hash,
       torrentId: 42,
@@ -697,14 +739,15 @@ function mockTorrent(index: number): TorrentDto {
   };
 }
 
+function mockImdb(torrents: TorrentDto[], imdbCode = torrent.imdbCode) {
+  vi.mocked(lookupImdb).mockResolvedValue({ imdbCode, torrents });
+}
+
 async function searchRows(rows: TorrentDto[], code = torrent.imdbCode) {
   setSecretKey("secret");
-  vi.mocked(listTorrentsByImdbCode).mockResolvedValue(rows);
+  mockImdb(rows, code);
   renderApp();
-  await userEvent.type(
-    screen.getByLabelText(/torrent hash/i),
-    code + "{enter}",
-  );
+  await userEvent.type(screen.getByLabelText(/IMDb code/i), code + "{enter}");
   await screen.findByRole("table");
 }
 async function rowAction(name: string) {

@@ -131,9 +131,11 @@ http://localhost:3001/YOUR_SECRET_KEY/stream/series/tt0959621:1:1.json
 
 The portal stores your admin key in `localStorage` on this browser. Tabs on the same origin share the key, and it persists after the browser closes. Use a trusted browser profile. Select **Clear key** to remove it. The portal also removes the key if the API rejects it with a 401 or 403.
 
-Search by IMDb code to see all matching torrents, including matches on individual files. Filter by name or archive status and sort by size, seeders or last cached. The portal applies these controls to all results before pagination.
+On **IMDb**, enter a code to see saved title details, the last index time, and all matching torrents, including matches on individual files. For a series, the last index time includes season and episode searches. This lookup reads SQLite only and skips details that are not stored. Filter by name or archive status and sort by size, seeders or last cached. The portal applies these controls to all results before pagination.
 
-Select a name or search by hash to open a torrent. You can copy the hash, request caching, edit, archive or restore from the detail page or the row menu. If a hash is not indexed, you can still request caching or create a record.
+Select a torrent name from a list or enter its hash on **Hash** to open it. You can copy the hash, request caching, edit, archive or restore from the detail page or the row menu. If a hash is not indexed, you can still request caching or create a record.
+
+**Review** lists torrents with file assignments that need review. Select a torrent to review its files.
 
 **Files** shows all videos Streammate has seen for the torrent across TorBox cache checks. Only files present in the current TorBox response can be offered for playback. When a check reveals a new video, Streammate keeps saved assignments and retries matching eligible unassigned movies, including files cleared in the portal.
 
@@ -175,6 +177,7 @@ Available endpoints:
 
 | Method | Path | Description |
 |---|---|---|
+| `GET` | `/api/imdb/:code` | Read saved title details, last index time, and matching torrents without contacting TMDB |
 | `GET` | `/api/torrents?imdbCode=tt1234567` | List active and archived torrents for an IMDb ID |
 | `GET` | `/api/torrents/:hash` | Get a single torrent by hash |
 | `GET` | `/api/torrents/:hash/files` | Read the torrent and its stored video files |

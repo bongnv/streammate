@@ -50,6 +50,7 @@ func (s *server) routes() http.Handler {
 	}))
 	router.Route("/api", func(api chi.Router) {
 		api.Use(s.adminMiddleware)
+		api.Get("/imdb/{code}", send(s.lookupImdb))
 		api.Get("/torrents", send(s.list))
 		api.Post("/torrents", send(s.create))
 		api.Get("/torrents/{hash}/files", send(s.adminHash(s.files)))
@@ -319,16 +320,21 @@ type torrentDTO struct {
 	LastCachedAt  string   `json:"lastCachedAt,omitempty"`
 }
 
+const isoMillis = "2006-01-02T15:04:05.000Z"
+
+func adminImdbCode(id int64) string {
+	if id == 0 {
+		return "0"
+	}
+	return fmt.Sprintf("tt%07d", id)
+}
+
 func toDTO(t indexedTorrent) torrentDTO {
-	const isoMillis = "2006-01-02T15:04:05.000Z"
 	dto := torrentDTO{
 		FallbackCount: t.FallbackCount,
 		Hash:          t.Hash, Name: t.Name, Size: t.Size, Seeders: t.Seeds,
-		ImdbCode: fmt.Sprintf("tt%07d", t.ImdbID), Archived: t.Archived,
+		ImdbCode: adminImdbCode(t.ImdbID), Archived: t.Archived,
 		UpdatedAt: time.UnixMilli(t.UpdatedAt).UTC().Format(isoMillis),
-	}
-	if t.ImdbID == 0 {
-		dto.ImdbCode = "0"
 	}
 	if t.LastCachedAt.Valid {
 		dto.LastCachedAt = time.UnixMilli(t.LastCachedAt.Int64).UTC().Format(isoMillis)
@@ -391,11 +397,7 @@ func (s *server) list(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	out := make([]torrentDTO, 0, len(rows))
-	for _, row := range rows {
-		out = append(out, toDTO(row))
-	}
-	writeJSON(w, 200, out)
+	writeJSON(w, 200, torrentsDTO(rows))
 	return nil
 }
 

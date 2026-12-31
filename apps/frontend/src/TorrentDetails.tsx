@@ -20,7 +20,8 @@ import type { SaveProps } from "./use-save-torrent";
 import { Icon } from "./Icon";
 import { CopyHash, TorrentActions } from "./TorrentActions";
 import { Timestamp, useMinute } from "./Timestamp";
-import { listUrl, type Actions } from "./use-portal";
+import { pageUrls, type ListPage } from "./portal-route";
+import type { Actions } from "./use-portal";
 import { formatFileSize } from "./utils/file-size";
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -37,12 +38,14 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 }
 export function TorrentDetails({
   hash,
+  from,
   detail,
   actions,
   saveProps,
   retry,
 }: {
   hash: string;
+  from?: ListPage;
   detail?: { row?: TorrentDto; error?: string } | null;
   actions: Actions;
   saveProps: SaveProps;
@@ -52,10 +55,15 @@ export function TorrentDetails({
   const now = useMinute();
   return (
     <Stack gap="lg">
-      <Anchor href={listUrl} w="fit-content" size="sm" fw={600}>
+      <Anchor
+        href={pageUrls[from ?? "hash"]}
+        w="fit-content"
+        size="sm"
+        fw={600}
+      >
         <Group gap="xs">
           <Icon name="back" />
-          Back to results
+          {from ? "Back to results" : "Back to hash search"}
         </Group>
       </Anchor>
       {!detail ? (
@@ -111,7 +119,7 @@ export function TorrentDetails({
                 ))}
               </Title>
             </Stack>
-            <TorrentActions torrent={row} actions={actions} inline />
+            <TorrentActions torrent={row} actions={actions} />
           </Group>
           <Paper withBorder p="lg" radius="md">
             <Stack>

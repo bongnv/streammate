@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.6.0
+
+### Added
+
+- Look up an IMDb code in the portal to see the saved title, year, runtime, and last index time above matching torrents. The lookup reads SQLite without calling TMDB.
+
+### Changed
+
+- The portal has separate **IMDb**, **Hash**, and **Review** pages. Existing torrent detail links still work.
+
 ## 3.5.1
 
 ### Fixed

@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
 import { notifications } from "@mantine/notifications";
 import { ApiError } from "./api/errors";
 import {
@@ -6,10 +6,12 @@ import {
   resetCooldown,
   type CacheTorrentResult,
   getTorrentByHash,
-  listTorrentsByImdbCode,
+  lookupImdb,
   listTorrentsForReview,
+  type ImdbLookup,
   type TorrentDto,
 } from "./api/torrents";
+import { detailUrl, usePortalRoute } from "./portal-route";
 import {
   canonicalImdb,
   defaults,
@@ -20,7 +22,7 @@ import {
 type Dialog =
   | { type: "create"; hash?: string }
   | { type: "archive" | "edit"; torrent: TorrentDto };
-type Results = { imdbCode?: string; rows: TorrentDto[] };
+type Review = { rows: TorrentDto[] } | { error: string };
 type Lookup = { hash: string; row?: TorrentDto; error?: string };
 type CacheAction = "cache" | "reset";
 export type Actions = {
@@ -28,46 +30,39 @@ export type Actions = {
   busy: CacheAction | null;
   open: (dialog: Dialog) => void;
 };
-export const listUrl = "#/torrents";
-export const detailUrl = (hash: string) => `${listUrl}/${hash}`;
-function subscribe(listener: () => void) {
-  window.addEventListener("hashchange", listener);
-  return () => window.removeEventListener("hashchange", listener);
-}
-function route() {
-  return window.location.hash
-    .match(/^#\/torrents\/([0-9a-f]{40})$/i)?.[1]
-    .toLowerCase();
-}
-
-function reconcile(results: Results | null, saved: TorrentDto) {
-  if (!results) return null;
-  const rows = results.rows.filter((row) => row.hash !== saved.hash);
-  if (
-    results.imdbCode === undefined
-      ? saved.fallbackCount
-      : saved.imdbCode === results.imdbCode ||
-        saved.relatedImdbCodes?.includes(results.imdbCode)
-  ) {
-    const index = results.rows.findIndex((row) => row.hash === saved.hash);
-    rows.splice(index < 0 ? 0 : index, 0, saved);
+function reconcile(rows: TorrentDto[], saved: TorrentDto, matches: boolean) {
+  const next = rows.filter((row) => row.hash !== saved.hash);
+  if (matches) {
+    const index = rows.findIndex((row) => row.hash === saved.hash);
+    next.splice(index < 0 ? 0 : index, 0, saved);
   }
-  return { ...results, rows };
+  return next;
 }
 
 export function usePortal(onError: (error: unknown) => string) {
-  const hash = useSyncExternalStore(subscribe, route);
-  const [query, setQuery] = useState("");
-  const [results, setResults] = useState<Results | null>(null);
-  const [options, setOptions] = useState(defaults);
-  const [searchError, setSearchError] = useState("");
-  const [searching, setSearching] = useState(false);
+  const route = usePortalRoute();
+  const { page } = route;
+  const { hash, from } = route.page === "hash" ? route : {};
+  const [imdbQuery, setImdbQuery] = useState("");
+  const [imdbResult, setImdbResult] = useState<ImdbLookup | null>(null);
+  const [imdbOptions, setImdbOptions] = useState(defaults);
+  const [imdbError, setImdbError] = useState("");
+  const [searchingImdb, setSearchingImdb] = useState(false);
+  const [hashQuery, setHashQuery] = useState("");
+  const [hashError, setHashError] = useState("");
+  const [review, setReview] = useState<Review | null>(null);
+  const [reviewOptions, setReviewOptions] = useState(defaults);
   const [busy, setBusy] = useState<CacheAction | null>(null);
   const [dialog, open] = useState<Dialog | null>(null);
   const [lookup, setLookup] = useState<Lookup | null>(null);
-  const listed = hash
-    ? results?.rows.find((row) => row.hash === hash)
-    : undefined;
+  const reviewRows = review && "rows" in review ? review.rows : undefined;
+  const sourceRows =
+    from === "imdb"
+      ? imdbResult?.torrents
+      : from === "review"
+        ? reviewRows
+        : undefined;
+  const listed = sourceRows?.find((row) => row.hash === hash);
   const detail = listed
     ? { hash: listed.hash, row: listed }
     : lookup?.hash === hash
@@ -76,7 +71,7 @@ export function usePortal(onError: (error: unknown) => string) {
   useEffect(() => {
     open(null);
     setLookup(null);
-  }, [hash]);
+  }, [page, hash, from]);
   useEffect(() => {
     if (!hash || listed || lookup?.hash === hash) return;
     let cancelled = false;
@@ -93,38 +88,50 @@ export function usePortal(onError: (error: unknown) => string) {
       cancelled = true;
     };
   }, [hash, listed, lookup, onError]);
-  async function search() {
-    const value = query.trim().toLowerCase();
-    setSearchError("");
-    if (isHash(value)) {
-      setQuery(results?.imdbCode ?? "");
-      window.location.hash = detailUrl(value);
-      return;
-    }
+  useEffect(() => {
+    if (page !== "review" || review) return;
+    let cancelled = false;
+    listTorrentsForReview().then(
+      (rows) => {
+        if (!cancelled) setReview({ rows });
+      },
+      (e: unknown) => {
+        if (!cancelled) setReview({ error: onError(e) });
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [page, review, onError]);
+
+  async function searchImdb() {
+    if (searchingImdb) return;
+    const value = imdbQuery.trim().toLowerCase();
     if (!isImdb(value)) {
-      setSearchError(
-        "Enter an IMDb code, 0 for legacy archives, or a 40 character torrent hash.",
-      );
+      setImdbError("Enter an IMDb code or 0 for legacy archives.");
       return;
     }
-    await loadResults(canonicalImdb(value));
-  }
-  async function loadResults(imdbCode?: string) {
-    setSearchError("");
-    setSearching(true);
-    setResults(null);
+    setImdbError("");
+    setSearchingImdb(true);
+    setImdbResult(null);
     try {
-      const rows = imdbCode
-        ? await listTorrentsByImdbCode(imdbCode)
-        : await listTorrentsForReview();
-      if (!imdbCode) setQuery("");
-      setResults({ rows, imdbCode });
-      setOptions(defaults);
+      setImdbResult(await lookupImdb(canonicalImdb(value)));
+      setImdbOptions(defaults);
     } catch (e) {
-      setSearchError(onError(e));
+      setImdbError(onError(e));
     } finally {
-      setSearching(false);
+      setSearchingImdb(false);
     }
+  }
+
+  function searchHash() {
+    const value = hashQuery.trim().toLowerCase();
+    if (!isHash(value)) {
+      setHashError("Enter a 40 character torrent hash.");
+      return;
+    }
+    setHashError("");
+    window.location.hash = detailUrl(value);
   }
   async function runCacheAction(hash: string, action: CacheAction) {
     setBusy(action);
@@ -150,23 +157,56 @@ export function usePortal(onError: (error: unknown) => string) {
     }
   }
   function onSaved(saved: TorrentDto) {
-    setResults((current) => reconcile(current, saved));
+    setImdbResult(
+      (current) =>
+        current && {
+          ...current,
+          torrents: reconcile(
+            current.torrents,
+            saved,
+            saved.imdbCode === current.imdbCode ||
+              saved.relatedImdbCodes?.includes(current.imdbCode) === true,
+          ),
+        },
+    );
+    setReview((current) =>
+      current && "rows" in current
+        ? { rows: reconcile(current.rows, saved, Boolean(saved.fallbackCount)) }
+        : current,
+    );
     if (saved.hash === hash) setLookup({ hash, row: saved });
     open(null);
   }
   return {
-    query,
-    setQuery,
-    search,
-    review: () => loadResults(),
-    searching,
-    searchError,
-    results,
-    options,
-    setOptions,
-    hash,
-    detail,
-    retry: () => setLookup(null),
+    page,
+    imdb: {
+      query: imdbQuery,
+      setQuery: setImdbQuery,
+      search: searchImdb,
+      result: imdbResult,
+      error: imdbError,
+      loading: searchingImdb,
+      options: imdbOptions,
+      setOptions: setImdbOptions,
+    },
+    torrent: {
+      query: hashQuery,
+      setQuery: setHashQuery,
+      search: searchHash,
+      error: hashError,
+      hash,
+      from,
+      detail,
+      retry: () => setLookup(null),
+    },
+    review: {
+      rows: reviewRows,
+      error: review && "error" in review ? review.error : undefined,
+      loading: !review,
+      reload: () => setReview(null),
+      options: reviewOptions,
+      setOptions: setReviewOptions,
+    },
     dialog,
     actions: { open, runCacheAction, busy },
     saveProps: { onSaved, onClose: () => open(null), onError },
