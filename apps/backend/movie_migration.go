@@ -5,15 +5,15 @@ import (
 	"database/sql"
 )
 
-// Retry unassigned movie pack files once after relaxing the TMDB title check.
+// Retry unassigned movie pack files once including titles without release years.
 // Claim the migration and queue the files together, before the matcher starts.
 func (s *storage) retryMoviePacks(ctx context.Context) error {
-	return s.migrateOnce(ctx, "retry_movie_packs_first_tmdb_result", queueMoviePacks)
+	return s.migrateOnce(ctx, "retry_movie_packs_optional_year", queueMoviePacks)
 }
 
 func queueMoviePacks(ctx context.Context, tx *sql.Tx) (int, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT hash FROM torrent_file
-		WHERE imdb_id IS NULL AND lookup_pending=0`)
+		WHERE imdb_id IS NULL AND lookup_state=0`)
 	if err != nil {
 		return 0, err
 	}
@@ -30,7 +30,7 @@ func queueMoviePacks(ctx context.Context, tx *sql.Tx) (int, error) {
 		return 0, err
 	}
 
-	queued := 0
+	updated := 0
 	for _, hash := range hashes {
 		files, err := readFiles(ctx, tx, hash)
 		if err != nil {
@@ -40,12 +40,12 @@ func queueMoviePacks(ctx context.Context, tx *sql.Tx) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		for id := range eligible {
-			if err := queueMovieRetry(ctx, tx, hash, id); err != nil {
+		for id, state := range eligible {
+			if err := startMovieLookup(ctx, tx, hash, id, state); err != nil {
 				return 0, err
 			}
-			queued++
+			updated++
 		}
 	}
-	return queued, nil
+	return updated, nil
 }

@@ -307,21 +307,23 @@ func (s *server) download(w http.ResponseWriter, r *http.Request, _ addonConfig)
 }
 
 type torrentDTO struct {
-	Related      []string `json:"relatedImdbCodes,omitempty"`
-	Hash         string   `json:"hash"`
-	Name         string   `json:"name"`
-	Size         float64  `json:"size"`
-	Seeders      int64    `json:"seeders"`
-	ImdbCode     string   `json:"imdbCode"`
-	Archived     bool     `json:"archived"`
-	UpdatedAt    string   `json:"updatedAt"`
-	LastCachedAt string   `json:"lastCachedAt,omitempty"`
+	FallbackCount int      `json:"fallbackCount,omitempty"`
+	Related       []string `json:"relatedImdbCodes,omitempty"`
+	Hash          string   `json:"hash"`
+	Name          string   `json:"name"`
+	Size          float64  `json:"size"`
+	Seeders       int64    `json:"seeders"`
+	ImdbCode      string   `json:"imdbCode"`
+	Archived      bool     `json:"archived"`
+	UpdatedAt     string   `json:"updatedAt"`
+	LastCachedAt  string   `json:"lastCachedAt,omitempty"`
 }
 
 func toDTO(t indexedTorrent) torrentDTO {
 	const isoMillis = "2006-01-02T15:04:05.000Z"
 	dto := torrentDTO{
-		Hash: t.Hash, Name: t.Name, Size: t.Size, Seeders: t.Seeds,
+		FallbackCount: t.FallbackCount,
+		Hash:          t.Hash, Name: t.Name, Size: t.Size, Seeders: t.Seeds,
 		ImdbCode: fmt.Sprintf("tt%07d", t.ImdbID), Archived: t.Archived,
 		UpdatedAt: time.UnixMilli(t.UpdatedAt).UTC().Format(isoMillis),
 	}
@@ -368,15 +370,24 @@ func (s *server) adminHash(run func(http.ResponseWriter, *http.Request, string) 
 }
 
 func (s *server) list(w http.ResponseWriter, r *http.Request) error {
-	query := r.URL.Query().Get("imdbCode")
-	if query == "" {
-		return problem(400, "Missing IMDb code")
+	query := r.URL.Query()
+	var rows []indexedTorrent
+	var err error
+	if query.Has("needsReview") {
+		if query.Get("needsReview") != "true" || query.Has("imdbCode") {
+			return problem(400, "Use needsReview=true without an IMDb code")
+		}
+		rows, err = s.store.reviewTorrents(r.Context())
+	} else {
+		if query.Get("imdbCode") == "" {
+			return problem(400, "Missing IMDb code")
+		}
+		id, parseErr := adminImdb(query.Get("imdbCode"))
+		if parseErr != nil {
+			return parseErr
+		}
+		rows, err = s.store.listTorrents(r.Context(), id, true)
 	}
-	id, err := adminImdb(query)
-	if err != nil {
-		return err
-	}
-	rows, err := s.store.listTorrents(r.Context(), id, true)
 	if err != nil {
 		return err
 	}

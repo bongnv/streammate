@@ -5,7 +5,7 @@ import "testing"
 func TestPortalRetryMovieFiles(t *testing.T) {
 	ctx := t.Context()
 	store := seedStreamStore(t, []candidate{{torrent: torrent{Hash: testHash}}})
-	_, err := store.db.Exec(`INSERT INTO torrent_file (hash,path,size,imdb_id,lookup_pending) VALUES
+	_, err := store.db.Exec(`INSERT INTO torrent_file (hash,path,size,imdb_id,lookup_state) VALUES
 		(?, '1. One (2001).mkv', 200000000, NULL, 0), (?, '2. Two (2002).mkv', 200000000, NULL, 0),
 		(?, '3. Three (2003).mkv', 200000000, NULL, 0), (?, 'Four.2004.mkv', 200000000, 4321, 0),
 		(?, 'Five.2005.mkv', 200000000, NULL, 1), (?, 'Extras/Clip.2006.mkv', 200000000, NULL, 0)`,
@@ -54,7 +54,7 @@ func TestPortalRetryMovieFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	files, err := readFiles(ctx, store.db, testHash)
-	if err != nil || files[0].ImdbID != 5678 || files[1].ImdbID != 8888 || files[2].Pending || files[3].ImdbID != 4321 || !files[4].Pending || files[5].Pending {
+	if err != nil || files[0].ImdbID != 5678 || files[1].ImdbID != 8888 || files[2].pending() || files[3].ImdbID != 4321 || !files[4].pending() || files[5].pending() {
 		t.Fatal(files, err)
 	}
 	if _, err := store.archiveTorrent(ctx, testHash); err != nil {

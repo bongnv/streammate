@@ -28,7 +28,7 @@ func TestMoviePackRetryOnce(t *testing.T) {
 			('pack','Unknown.mkv',200000000);
 		INSERT INTO torrent_file(hash,path,size,imdb_id,season,episode) VALUES ('episodes','Special.mkv',200000000,5678,1,1);
 		UPDATE torrent_file SET imdb_id=9999 WHERE hash='partial' AND path LIKE '1.%';
-		INSERT INTO torrent_file(hash,path,size,lookup_pending) VALUES ('pack','3. The Hobbit The Battle of the Five Armies (2014).mkv',1000000000,1);
+		INSERT INTO torrent_file(hash,path,size,lookup_state) VALUES ('pack','3. The Hobbit The Battle of the Five Armies (2014).mkv',1000000000,1);
 	`)
 	if err != nil {
 		t.Fatal(err)
@@ -36,7 +36,7 @@ func TestMoviePackRetryOnce(t *testing.T) {
 	if err := store.retryMoviePacks(ctx); err != nil {
 		t.Fatal(err)
 	}
-	for hash, expected := range map[string]string{"pack": "pp---p", "partial": "mp", "archive": "--", "series": "--", "episodes": "--m", "editions": "--"} {
+	for hash, expected := range map[string]string{"pack": "pp--pp", "partial": "mp", "archive": "--", "series": "--", "episodes": "--m", "editions": "--"} {
 		files, err := readFiles(ctx, store.db, hash)
 		if err != nil {
 			t.Fatal(err)
@@ -44,7 +44,7 @@ func TestMoviePackRetryOnce(t *testing.T) {
 		got := ""
 		for _, f := range files {
 			switch {
-			case f.Pending:
+			case f.pending():
 				got += "p"
 			case f.ImdbID != 0:
 				got += "m"
@@ -56,7 +56,7 @@ func TestMoviePackRetryOnce(t *testing.T) {
 			t.Errorf("%s: got %q want %q", hash, got, expected)
 		}
 	}
-	if _, err := store.db.Exec(`UPDATE torrent_file SET lookup_pending=0`); err != nil {
+	if _, err := store.db.Exec(`UPDATE torrent_file SET lookup_state=0`); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.db.Close(); err != nil {
@@ -67,7 +67,7 @@ func TestMoviePackRetryOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	var pending, markers, assigned int
-	err = store.db.QueryRow(`SELECT sum(lookup_pending), (SELECT count(*) FROM streammate_migration), count(*) FILTER (WHERE imdb_id=9999) FROM torrent_file`).Scan(&pending, &markers, &assigned)
+	err = store.db.QueryRow(`SELECT sum(lookup_state=1), (SELECT count(*) FROM streammate_migration), count(*) FILTER (WHERE imdb_id=9999) FROM torrent_file`).Scan(&pending, &markers, &assigned)
 	if err != nil || pending != 0 || markers != 2 || assigned != 1 {
 		t.Fatalf("pending=%d markers=%d assigned=%d err=%v", pending, markers, assigned, err)
 	}
@@ -85,7 +85,7 @@ func TestMoviePackRetryRollback(t *testing.T) {
 		t.Fatal("expected failure")
 	}
 	var pending, markers int
-	if err := store.db.QueryRow(`SELECT sum(lookup_pending), (SELECT count(*) FROM streammate_migration) FROM torrent_file`).Scan(&pending, &markers); err != nil || pending != 0 || markers != 0 {
+	if err := store.db.QueryRow(`SELECT sum(lookup_state=1), (SELECT count(*) FROM streammate_migration) FROM torrent_file`).Scan(&pending, &markers); err != nil || pending != 0 || markers != 0 {
 		t.Fatalf("pending=%d markers=%d err=%v", pending, markers, err)
 	}
 	if _, err := store.db.Exec(`DROP TRIGGER fail_second`); err != nil {
@@ -94,7 +94,72 @@ func TestMoviePackRetryRollback(t *testing.T) {
 	if err := store.retryMoviePacks(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.db.QueryRow(`SELECT sum(lookup_pending) FROM torrent_file`).Scan(&pending); err != nil || pending != 2 {
+	if err := store.db.QueryRow(`SELECT sum(lookup_state=1) FROM torrent_file`).Scan(&pending); err != nil || pending != 2 {
 		t.Fatalf("pending=%d err=%v", pending, err)
+	}
+}
+
+func TestUpgradeLegacyMoviePacks(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "upgrade.db")
+	old := testStore(t, path)
+	_, err := old.db.Exec(`
+		DROP TABLE torrent_file;
+		CREATE TABLE torrent_file (
+			id INTEGER PRIMARY KEY AUTOINCREMENT, hash TEXT NOT NULL REFERENCES indexed_torrent(hash) ON DELETE CASCADE,
+			path TEXT NOT NULL, size INTEGER NOT NULL, imdb_id INTEGER, season INTEGER, episode INTEGER,
+			lookup_pending INTEGER NOT NULL DEFAULT 0 CHECK(lookup_pending IN (0,1)),
+			CHECK(lookup_pending=0 OR imdb_id IS NULL), UNIQUE(hash,path,size));
+		CREATE INDEX idx_torrent_file_pending ON torrent_file(hash) WHERE lookup_pending=1;
+		INSERT INTO streammate_migration VALUES ('retry_movie_packs_first_tmdb_result');
+		INSERT INTO indexed_torrent (hash,imdb_id,name,size,seeders,updated_at,last_checked_at,last_cached_at)
+			VALUES ('pack',1234,'Collection',4000000000,1,1,99,88),('show',4321,'Series',1000000000,1,1,1,1);
+		INSERT INTO torrent_file(id,hash,path,size,imdb_id,lookup_pending,season,episode) VALUES
+			(10,'pack','Assigned.mkv',200000000,1234,0,NULL,NULL),
+			(11,'pack','Waiting.2001.mkv',200000000,NULL,1,NULL,NULL),
+			(12,'pack','Alien (1979)/Alien.mkv',200000000,NULL,0,NULL,NULL),
+			(13,'pack','Dune.mkv',200000000,NULL,0,NULL,NULL),
+			(14,'pack','01.mkv',200000000,NULL,0,NULL,NULL),
+			(15,'show','Pilot.mkv',200000000,4321,0,1,2),
+			(99,'pack','Removed.mkv',200000000,NULL,0,NULL,NULL);
+		DELETE FROM torrent_file WHERE id=99;`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = old.db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store := testStore(t, path)
+	var indexes int
+	if err = store.db.QueryRow(`SELECT count(*) FROM pragma_index_list('torrent_file')
+  WHERE name IN ('idx_torrent_file_pending','idx_torrent_file_fallback','idx_torrent_file_imdb')`).Scan(&indexes); err != nil || indexes != 3 {
+		t.Fatalf("upgrade indexes: got %d, err %v", indexes, err)
+	}
+	if err = store.retryMoviePacks(ctx); err != nil {
+		t.Fatal(err)
+	}
+	files, err := readFiles(ctx, store.db, "pack")
+	if err != nil || len(files) != 5 || files[0].ID != 10 || files[0].Lookup != lookupNone || files[0].ImdbID != 1234 ||
+		!files[1].pending() || !files[2].pending() || !files[3].pending() ||
+		files[4].Lookup != lookupFallback || files[4].ImdbID != 1234 {
+		t.Fatal(files, err)
+	}
+	episodes, err := readFiles(ctx, store.db, "show")
+	if err != nil || len(episodes) != 1 || episodes[0].ID != 15 || !episodes[0].matches(media{Kind: series, ImdbID: 4321, Season: 1, Episode: 2}) {
+		t.Fatal(episodes, err)
+	}
+	row, err := store.findTorrent(ctx, "pack")
+	if err != nil || row.LastCheckedAt.Int64 != 99 || row.LastCachedAt.Int64 != 88 {
+		t.Fatal(row, err)
+	}
+	result, err := store.db.Exec(`INSERT INTO torrent_file(hash,path,size) VALUES ('pack','New.mkv',200000000)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id, err := result.LastInsertId(); err != nil || id != 100 {
+		t.Fatal(id, err)
+	}
+	if _, err = store.db.Exec(`UPDATE torrent_file SET lookup_state=2 WHERE id=15`); err == nil {
+		t.Error("allowed a series fallback")
 	}
 }

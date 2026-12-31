@@ -196,7 +196,7 @@ func TestUnmatchedMoviesUseCurrentParentAfterLookup(t *testing.T) {
 		{1, "One.2001.mkv", minFileSize}, {2, "One.2001.1080p.mkv", minFileSize},
 		{3, "Two.2002.mkv", minFileSize}, {4, "Extras/Trailer.mkv", minFileSize},
 	})
-	if err != nil || len(files) != 4 || !files[0].Pending || files[0].matches(parent) {
+	if err != nil || len(files) != 4 || !files[0].pending() || files[0].matches(parent) {
 		t.Fatal(files, err)
 	}
 	client := newTMDBClient(testUpstream(func(r *http.Request) (int, string) {
@@ -216,9 +216,9 @@ func TestUnmatchedMoviesUseCurrentParentAfterLookup(t *testing.T) {
 		t.Fatal("expected retry for transient error")
 	}
 	files, err = readFiles(ctx, store.db, testHash)
-	if err != nil || len(files) != 4 || files[0].ImdbID != 5678 || files[0].Pending ||
-		files[1].ImdbID != 0 || files[1].Pending || files[2].ImdbID != 0 || !files[2].Pending ||
-		files[3].ImdbID != 0 || files[3].Pending {
+	if err != nil || len(files) != 4 || files[0].ImdbID != 5678 || files[0].pending() ||
+		files[1].ImdbID != 0 || files[1].pending() || files[2].ImdbID != 0 || !files[2].pending() ||
+		files[3].ImdbID != 0 || files[3].pending() {
 		t.Fatal(files, err)
 	}
 	parent.ImdbID = 5678

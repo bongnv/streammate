@@ -15,6 +15,7 @@ type fileDTO struct {
 	Season      *int    `json:"season"`
 	Episode     *int    `json:"episode"`
 	Pending     bool    `json:"lookupPending"`
+	Fallback    bool    `json:"fallback"`
 	Unsupported bool    `json:"unsupported"`
 	CanRetry    bool    `json:"canRetry"`
 }
@@ -23,6 +24,9 @@ func relatedDTO(t indexedTorrent, files []torrentFile) torrentDTO {
 	dto := toDTO(t)
 	seen := map[int64]bool{}
 	for _, f := range files {
+		if f.Lookup == lookupFallback {
+			dto.FallbackCount++
+		}
 		if f.ImdbID > 0 && !seen[f.ImdbID] {
 			dto.Related = append(dto.Related, fmt.Sprintf("tt%07d", f.ImdbID))
 			seen[f.ImdbID] = true
@@ -57,7 +61,8 @@ func (s *server) files(w http.ResponseWriter, r *http.Request, hash string) erro
 	for _, f := range files {
 		dto := fileDTO{
 			ID: f.ID, Path: f.Path, Size: f.Size, Season: f.Season, Episode: f.Episode,
-			Pending: f.Pending, Unsupported: multipleEpisodes(f.Path), CanRetry: eligible[f.ID],
+			Pending: f.pending(), Fallback: f.Lookup == lookupFallback,
+			Unsupported: multipleEpisodes(f.Path), CanRetry: eligible[f.ID] == lookupPending,
 		}
 		if f.ImdbID > 0 {
 			code := fmt.Sprintf("tt%07d", f.ImdbID)
@@ -73,13 +78,14 @@ type fileEdit struct {
 	ids             []int64
 	parent          bool
 	retry           bool
+	confirm         bool
 	imdbID          int64
 	season, episode *int64
 }
 
 func parseFileEdit(payload any) (fileEdit, error) {
 	var edit fileEdit
-	invalid := problem(400, "Expected file IDs and one action: assign, clear, apply parent or retry matching")
+	invalid := problem(400, "Expected file IDs and one action: assign, clear, apply parent, confirm or retry matching")
 	input, ok := payload.(map[string]any)
 	if !ok {
 		return edit, invalid
@@ -97,6 +103,10 @@ func parseFileEdit(payload any) (fileEdit, error) {
 		}
 		seen[id] = true
 		edit.ids = append(edit.ids, id)
+	}
+	if input["confirmFallback"] == true && len(input) == 2 && len(ids) == 1 {
+		edit.confirm = true
+		return edit, nil
 	}
 	if input["retryMatching"] == true && len(input) == 2 {
 		edit.retry = true
@@ -149,7 +159,7 @@ func (s *storage) editFiles(ctx context.Context, hash string, edit fileEdit) err
 	for _, file := range files {
 		available[file.ID] = file
 	}
-	var eligible map[int64]bool
+	var eligible map[int64]lookupState
 	if edit.retry {
 		eligible, err = retryableMovieFiles(ctx, tx, hash, files)
 		if err != nil {
@@ -173,15 +183,20 @@ func (s *storage) editFiles(ctx context.Context, hash string, edit fileEdit) err
 			return problem(400, "Files containing multiple episodes cannot be assigned")
 		}
 		switch {
+		case edit.confirm:
+			if f.Lookup != lookupFallback {
+				return problem(409, "Assignment changed. Refresh files and try again.")
+			}
+			_, err = tx.ExecContext(ctx, `UPDATE torrent_file SET lookup_state=0 WHERE hash=? AND id=? AND lookup_state=2`, hash, id)
 		case edit.retry:
-			if !eligible[id] {
+			if eligible[id] != lookupPending {
 				return problem(409, "Select only unassigned movie pack files eligible for retry. Refresh files and try again.")
 			}
-			err = queueMovieRetry(ctx, tx, hash, id)
+			err = startMovieLookup(ctx, tx, hash, id, lookupPending)
 		case edit.parent:
-			_, err = tx.ExecContext(ctx, `UPDATE torrent_file SET imdb_id=?,lookup_pending=0 WHERE hash=? AND id=?`, edit.imdbID, hash, id)
+			_, err = tx.ExecContext(ctx, `UPDATE torrent_file SET imdb_id=?,lookup_state=0 WHERE hash=? AND id=?`, edit.imdbID, hash, id)
 		default:
-			_, err = tx.ExecContext(ctx, `UPDATE torrent_file SET imdb_id=nullif(?,0),season=?,episode=?,lookup_pending=0 WHERE hash=? AND id=?`, edit.imdbID, edit.season, edit.episode, hash, id)
+			_, err = tx.ExecContext(ctx, `UPDATE torrent_file SET imdb_id=nullif(?,0),season=?,episode=?,lookup_state=0 WHERE hash=? AND id=?`, edit.imdbID, edit.season, edit.episode, hash, id)
 		}
 		if err != nil {
 			return err

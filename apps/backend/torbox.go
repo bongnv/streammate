@@ -470,7 +470,7 @@ func (b *torBox) streams(ctx context.Context, baseURL string, target media, maxR
 				return nil, false, err
 			}
 			for _, saved := range files {
-				if saved.Pending {
+				if saved.pending() {
 					pending = true
 					b.matcher.wake()
 				}

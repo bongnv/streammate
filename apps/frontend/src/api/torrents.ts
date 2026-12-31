@@ -9,6 +9,7 @@ export type TorrentDto = {
   seeders: number;
   imdbCode: string;
   archived?: boolean;
+  fallbackCount?: number;
   relatedImdbCodes?: string[];
   updatedAt?: Date;
   lastCachedAt?: Date;
@@ -44,6 +45,12 @@ export type CacheTorrentResult = {
 export function getTorrentByHash(hash: string): Promise<TorrentDto> {
   return apiRequest<unknown>(`/api/torrents/${encodeURIComponent(hash)}`).then(
     normalizeTorrent,
+  );
+}
+
+export function listTorrentsForReview(): Promise<TorrentDto[]> {
+  return apiRequest<unknown>("/api/torrents?needsReview=true").then(
+    normalizeTorrentList,
   );
 }
 
@@ -162,6 +169,9 @@ function normalizeTorrent(response: unknown): TorrentDto {
               typeof code === "string" && /^tt[0-9]+$/.test(code),
           ),
         }
+      : {}),
+    ...(nonnegative(response.fallbackCount)
+      ? { fallbackCount: response.fallbackCount }
       : {}),
     ...(archived ? { archived } : {}),
     ...(updatedAt ? { updatedAt } : {}),
@@ -312,10 +322,12 @@ export type TorrentFile = {
   season: number | null;
   episode: number | null;
   lookupPending: boolean;
+  fallback?: boolean;
   unsupported: boolean;
   canRetry?: boolean;
 };
 export type FileEdit =
+  | { ids: [number]; confirmFallback: true }
   | { ids: number[]; retryMatching: true }
   | { ids: number[]; applyParent: true }
   | {
@@ -365,6 +377,7 @@ function normalizeFile(raw: unknown): TorrentFile {
         season,
         episode,
         lookupPending,
+        fallback: raw.fallback === true && imdbCode !== null && season === null,
         unsupported,
         canRetry:
           raw.canRetry === true &&

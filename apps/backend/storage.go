@@ -19,11 +19,12 @@ type storage struct{ db *sql.DB }
 
 type indexedTorrent struct {
 	torrent
-	ImdbID       int64
-	Archived     bool
-	HasFiles     bool
-	UpdatedAt    int64
-	LastCachedAt sql.NullInt64
+	ImdbID        int64
+	Archived      bool
+	HasFiles      bool
+	FallbackCount int
+	UpdatedAt     int64
+	LastCachedAt  sql.NullInt64
 	// LastCheckedAt is the last time TorBox was asked whether it is cached.
 	LastCheckedAt sql.NullInt64
 }
@@ -73,22 +74,6 @@ func openStorage(connection string) (*storage, error) {
 			archived INTEGER NOT NULL DEFAULT 0
 		);
 		CREATE INDEX IF NOT EXISTS idx_torrent_imdb_id ON indexed_torrent (imdb_id);
-		CREATE TABLE IF NOT EXISTS torrent_file (
-			id INTEGER PRIMARY KEY AUTOINCREMENT,
-			hash TEXT NOT NULL REFERENCES indexed_torrent(hash) ON DELETE CASCADE,
-			path TEXT NOT NULL,
-			size INTEGER NOT NULL CHECK (size > 0),
-			imdb_id INTEGER CHECK (imdb_id > 0),
-			lookup_pending INTEGER NOT NULL DEFAULT 0 CHECK (lookup_pending IN (0,1)),
-			season INTEGER CHECK (season IS NULL OR (typeof(season) = 'integer' AND season >= 0)),
-			episode INTEGER CHECK (episode IS NULL OR (typeof(episode) = 'integer' AND episode >= 0)),
-			CHECK ((season IS NULL) = (episode IS NULL)),
-			CHECK (season IS NULL OR imdb_id IS NOT NULL),
-			CHECK (lookup_pending = 0 OR imdb_id IS NULL),
-			UNIQUE (hash, path, size)
-		);
-		CREATE INDEX IF NOT EXISTS idx_torrent_file_imdb ON torrent_file(imdb_id, hash);
-		CREATE INDEX IF NOT EXISTS idx_torrent_file_pending ON torrent_file(hash) WHERE lookup_pending=1;
 		CREATE TABLE IF NOT EXISTS indexed_imdb (
 			index_key TEXT PRIMARY KEY,
 			last_indexed_at INTEGER NOT NULL
@@ -111,6 +96,9 @@ func openStorage(connection string) (*storage, error) {
 		);
 		CREATE INDEX IF NOT EXISTS idx_tmdb_title_imdb ON tmdb_title (kind, imdb_code);
 	`)
+	if err == nil {
+		err = initTorrentFiles(db)
+	}
 	if err != nil {
 		db.Close()
 		return nil, fmt.Errorf("initialize SQLite: %w", err)
@@ -141,15 +129,24 @@ func (s *storage) findTorrent(ctx context.Context, hash string) (indexedTorrent,
 // The original title can discover the inventory. Other titles need an explicit assignment.
 const relatedTitle = `(imdb_id = ?1 OR hash IN (SELECT hash FROM torrent_file WHERE imdb_id = ?1))`
 
+const fallbackCount = `(SELECT count(*) FROM torrent_file WHERE hash=indexed_torrent.hash AND lookup_state=2)`
+
+func (s *storage) reviewTorrents(ctx context.Context) ([]indexedTorrent, error) {
+	return s.queryTorrents(ctx, "SELECT "+torrentColumns+", 1, "+fallbackCount+` FROM indexed_torrent
+		WHERE hash IN (SELECT hash FROM torrent_file WHERE lookup_state=2) ORDER BY seeders DESC, rowid`)
+}
+
 func (s *storage) listTorrents(ctx context.Context, imdbID int64, admin bool) ([]indexedTorrent, error) {
-	query := "SELECT " + torrentColumns + `, EXISTS (SELECT 1 FROM torrent_file WHERE hash = indexed_torrent.hash)
-		FROM indexed_torrent WHERE ` + relatedTitle
+	count, suffix := "0", " AND archived = 0"
 	if admin {
-		query += " ORDER BY seeders DESC, rowid"
-	} else {
-		query += " AND archived = 0"
+		count, suffix = fallbackCount, " ORDER BY seeders DESC, rowid"
 	}
-	rows, err := s.db.QueryContext(ctx, query, imdbID)
+	query := "SELECT " + torrentColumns + `, EXISTS (SELECT 1 FROM torrent_file WHERE hash = indexed_torrent.hash), ` + count + ` FROM indexed_torrent WHERE ` + relatedTitle + suffix
+	return s.queryTorrents(ctx, query, imdbID)
+}
+
+func (s *storage) queryTorrents(ctx context.Context, query string, args ...any) ([]indexedTorrent, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -157,7 +154,7 @@ func (s *storage) listTorrents(ctx context.Context, imdbID int64, admin bool) ([
 	torrents := make([]indexedTorrent, 0)
 	for rows.Next() {
 		var t indexedTorrent
-		err := rows.Scan(append(t.columns(), &t.HasFiles)...)
+		err := rows.Scan(append(t.columns(), &t.HasFiles, &t.FallbackCount)...)
 		if err != nil {
 			return nil, err
 		}

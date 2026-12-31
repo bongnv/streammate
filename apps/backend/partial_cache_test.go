@@ -26,7 +26,7 @@ func TestPartialMoviePackGrowth(t *testing.T) {
 	}
 	// A check through the corrected title sees only the second movie.
 	files, err = store.inventory(ctx, testHash, other, []cachedFile{two})
-	if err != nil || len(files) != 2 || !files[0].matches(other) || !files[1].Pending {
+	if err != nil || len(files) != 2 || !files[0].matches(other) || !files[1].pending() {
 		t.Fatal(files, err)
 	}
 	secondID := files[1].ID
@@ -40,7 +40,7 @@ func TestPartialMoviePackGrowth(t *testing.T) {
 	one.ID = 9
 	for _, view := range [][]cachedFile{{two}, {two, one, {3, "sub.srt", 100}}} {
 		files, err = store.inventory(ctx, testHash, other, view)
-		if err != nil || len(files) != 2 || files[1].Pending {
+		if err != nil || len(files) != 2 || files[1].pending() {
 			t.Fatal("unchanged videos retried a cleared assignment", files, err)
 		}
 	}
@@ -49,15 +49,15 @@ func TestPartialMoviePackGrowth(t *testing.T) {
 		t.Fatal("duplicate insert succeeded")
 	}
 	files, err = readFiles(ctx, store.db, testHash)
-	if err != nil || len(files) != 2 || files[1].Pending {
+	if err != nil || len(files) != 2 || files[1].pending() {
 		t.Fatal(files, err)
 	}
 	if _, err := store.inventory(ctx, testHash, parent, []cachedFile{three}); err != nil {
 		t.Fatal(err)
 	}
 	files, err = readFiles(ctx, store.db, testHash)
-	if err != nil || len(files) != 3 || files[0].ID != firstID || !files[0].matches(other) || files[0].Pending ||
-		files[1].ID != secondID || !files[1].Pending || !files[2].Pending {
+	if err != nil || len(files) != 3 || files[0].ID != firstID || !files[0].matches(other) || files[0].pending() ||
+		files[1].ID != secondID || !files[1].pending() || !files[2].pending() {
 		t.Fatal(files, err)
 	}
 }

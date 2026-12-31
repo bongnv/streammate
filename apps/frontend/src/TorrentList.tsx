@@ -67,13 +67,19 @@ function Identity({ row, mobile }: { row: TorrentDto; mobile: boolean }) {
           {row.hash.slice(0, 8)}…{row.hash.slice(-6)}
         </Text>
         <CopyHash hash={row.hash} />
+        {!!row.fallbackCount && (
+          <Badge color="orange" variant="light" tt="none">
+            {row.fallbackCount}{" "}
+            {row.fallbackCount === 1 ? "file needs" : "files need"} review
+          </Badge>
+        )}
       </Group>
     </Stack>
   );
 }
 
 type Props = {
-  imdbCode: string;
+  imdbCode?: string;
   rows: TorrentDto[];
   actions: Actions;
   options: ResultOptions;
@@ -120,7 +126,11 @@ export function TorrentList({
         <Stack gap="sm" px={mobile ? 0 : "lg"} pt={mobile ? 0 : "lg"}>
           <Group justify="space-between" gap="xs">
             <Title order={2} fz="h4">
-              {imdbCode === "0" ? "Legacy archives" : `Results for ${imdbCode}`}
+              {!imdbCode
+                ? "Needs review"
+                : imdbCode === "0"
+                  ? "Legacy archives"
+                  : `Results for ${imdbCode}`}
             </Title>
             <Badge
               variant="light"
@@ -171,7 +181,11 @@ export function TorrentList({
         {!visible.length ? (
           <Stack align="center" py="xl">
             <Text>
-              {rows.length ? "No matching torrents." : "No torrents found."}
+              {rows.length
+                ? "No matching torrents."
+                : imdbCode
+                  ? "No torrents found."
+                  : "No files need review."}
             </Text>
             {rows.length > 0 && (
               <Button

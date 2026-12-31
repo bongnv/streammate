@@ -41,23 +41,56 @@ func cleanMovieTitle(name string) string {
 	return normalizeName(strings.NewReplacer(".", " ", "_", " ", "-", " ").Replace(name))
 }
 
+func validMovieYear(text string) int {
+	y := integer(text)
+	if y < 1888 || y > time.Now().Year()+1 {
+		return 0
+	}
+	return y
+}
+
 func movieFromPath(name string) movieKey {
-	base := strings.ReplaceAll(path.Base(name), "_", " ")
+	key, _ := movieCandidate(name)
+	return key
+}
+
+// An empty key means the movie has no searchable title. A numbered track
+// after a year looks like an episode and must not get a parent fallback.
+func movieCandidate(name string) (movieKey, bool) {
+	base := videoExtension.ReplaceAllString(strings.ReplaceAll(path.Base(name), "_", " "), "")
 	years := releaseYear.FindAllStringIndex(base, -1)
-	// A numeric title such as 1917 or 2001 A Space Odyssey is not a release year.
-	if len(years) > 1 && years[0][0] == 0 {
+	// A leading number can be the title, as in 1917 or 2001 A Space Odyssey.
+	numericTitle := len(years) > 0 && years[0][0] == 0
+	if numericTitle {
 		years = years[1:]
 	}
-	if len(years) != 1 {
-		return movieKey{}
+	var year int
+	if len(years) > 0 {
+		pos := years[0]
+		if numberedTrack.MatchString(base[pos[1]:]) {
+			return movieKey{}, false
+		}
+		if len(years) == 1 {
+			year = validMovieYear(base[pos[0]:pos[1]])
+		}
+		base = base[:pos[0]]
+	} else {
+		folder := strings.ReplaceAll(path.Base(path.Dir(name)), "_", " ")
+		if hints := releaseYear.FindAllString(folder, 2); len(hints) == 1 {
+			year = validMovieYear(hints[0])
+		}
+		// Strip the extension and release metadata, not a numeric movie title.
+		if numericTitle {
+			base = base[:4] + " " + parseMetadata(base[4:]).Title
+		} else {
+			base = parseMetadata(base).Title
+		}
 	}
-	year := years[0]
-	title := cleanMovieTitle(base[:year[0]])
-	y := integer(base[year[0]:year[1]])
-	if title == "" || y < 1888 || y > time.Now().Year()+1 || numberedTrack.MatchString(base[year[1]:]) {
-		return movieKey{}
+	title := cleanMovieTitle(base)
+	if title == "" || title == "movie" || title == "video" || (len(title) <= 2 && digits.MatchString(title)) {
+		return movieKey{}, true
 	}
-	return movieKey{title, y}
+	return movieKey{title, year}, true
 }
 
 func multipleEpisodes(name string) bool {
@@ -164,25 +197,28 @@ func classifyFiles(files []torrentFile, target media, parent movieKey) {
 		files[main[0]].ImdbID = target.ImdbID
 		return
 	}
-	const maxLookupsPerHash = 20
 	groups := map[movieKey][]int{}
 	for _, i := range main {
-		key := movieFromPath(files[i].Path)
-		if key.year != 0 && (groups[key] != nil || len(groups) < maxLookupsPerHash) {
-			groups[key] = append(groups[key], i)
+		key, ok := movieCandidate(files[i].Path)
+		if !ok {
+			continue
 		}
+		groups[key] = append(groups[key], i)
 	}
-	if len(groups) == 1 && len(groups[parent]) == len(main) {
+	// Identical editions of the known parent do not need a lookup.
+	if parent.title != "" && len(groups[parent]) == len(main) {
 		for _, i := range main {
 			files[i].ImdbID = target.ImdbID
 		}
-	}
-	if len(groups) < 2 {
 		return
 	}
-	for _, group := range groups {
+	for key, group := range groups {
 		for _, i := range group {
-			files[i].Pending = true
+			if key.title == "" {
+				files[i].ImdbID, files[i].Lookup = target.ImdbID, lookupFallback
+			} else if len(groups) > 1 {
+				files[i].Lookup = lookupPending
+			}
 		}
 	}
 }

@@ -10,7 +10,7 @@ import (
 // for detection without changing its saved assignments or pending flags.
 func retryableMovieFiles(ctx context.Context, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
-}, hash string, files []torrentFile) (map[int64]bool, error) {
+}, hash string, files []torrentFile) (map[int64]lookupState, error) {
 	if len(files) < 2 {
 		return nil, nil
 	}
@@ -19,7 +19,7 @@ func retryableMovieFiles(ctx context.Context, q interface {
 		if f.Season != nil {
 			return nil, nil
 		}
-		if f.ImdbID == 0 && !f.Pending {
+		if f.ImdbID == 0 && !f.pending() {
 			unassigned = true
 		}
 	}
@@ -37,18 +37,21 @@ func retryableMovieFiles(ctx context.Context, q interface {
 	}
 	candidates := slices.Clone(files)
 	classifyFiles(candidates, media{Kind: movie}, movieKey{})
-	eligible := make(map[int64]bool)
+	eligible := make(map[int64]lookupState)
 	for i, f := range files {
-		if f.ImdbID == 0 && !f.Pending && candidates[i].Pending {
-			eligible[f.ID] = true
+		if f.ImdbID == 0 && !f.pending() && candidates[i].Lookup != lookupNone {
+			eligible[f.ID] = candidates[i].Lookup
 		}
 	}
 	return eligible, nil
 }
 
-func queueMovieRetry(ctx context.Context, tx *sql.Tx, hash string, id int64) error {
-	result, err := tx.ExecContext(ctx, `UPDATE torrent_file SET lookup_pending=1
-		WHERE hash=? AND id=? AND imdb_id IS NULL AND lookup_pending=0`, hash, id)
+func startMovieLookup(ctx context.Context, tx *sql.Tx, hash string, id int64, state lookupState) error {
+	result, err := tx.ExecContext(ctx, `UPDATE torrent_file AS f
+		SET lookup_state=?1, imdb_id=CASE WHEN ?1=2 THEN t.imdb_id END
+		FROM indexed_torrent AS t
+		WHERE f.hash=t.hash AND t.archived=0 AND t.imdb_id>0
+		AND f.hash=? AND f.id=? AND f.imdb_id IS NULL AND f.lookup_state=0`, state, hash, id)
 	if err != nil {
 		return err
 	}

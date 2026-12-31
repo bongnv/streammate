@@ -156,6 +156,7 @@ function Portal({ onError }: { onError: (error: unknown) => string }) {
     query,
     setQuery,
     search,
+    review,
     searchError,
     searching,
     dialog,
@@ -196,9 +197,9 @@ function Portal({ onError }: { onError: (error: unknown) => string }) {
               void search();
             }}
           >
-            <Group align="start" wrap="nowrap" gap="xs">
+            <Group align="start" gap="xs">
               <TextInput
-                flex={1}
+                flex="1 0 165px"
                 miw={0}
                 type="search"
                 size="md"
@@ -212,6 +213,15 @@ function Portal({ onError }: { onError: (error: unknown) => string }) {
               />
               <Button size="md" type="submit" loading={searching}>
                 Search
+              </Button>
+              <Button
+                type="button"
+                variant="light"
+                size="md"
+                disabled={searching}
+                onClick={() => void review()}
+              >
+                Needs review
               </Button>
             </Group>
           </form>

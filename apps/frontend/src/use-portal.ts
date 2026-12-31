@@ -7,6 +7,7 @@ import {
   type CacheTorrentResult,
   getTorrentByHash,
   listTorrentsByImdbCode,
+  listTorrentsForReview,
   type TorrentDto,
 } from "./api/torrents";
 import {
@@ -19,7 +20,7 @@ import {
 type Dialog =
   | { type: "create"; hash?: string }
   | { type: "archive" | "edit"; torrent: TorrentDto };
-type Results = { imdbCode: string; rows: TorrentDto[] };
+type Results = { imdbCode?: string; rows: TorrentDto[] };
 type Lookup = { hash: string; row?: TorrentDto; error?: string };
 type CacheAction = "cache" | "reset";
 export type Actions = {
@@ -43,8 +44,10 @@ function reconcile(results: Results | null, saved: TorrentDto) {
   if (!results) return null;
   const rows = results.rows.filter((row) => row.hash !== saved.hash);
   if (
-    saved.imdbCode === results.imdbCode ||
-    saved.relatedImdbCodes?.includes(results.imdbCode)
+    results.imdbCode === undefined
+      ? saved.fallbackCount
+      : saved.imdbCode === results.imdbCode ||
+        saved.relatedImdbCodes?.includes(results.imdbCode)
   ) {
     const index = results.rows.findIndex((row) => row.hash === saved.hash);
     rows.splice(index < 0 ? 0 : index, 0, saved);
@@ -104,11 +107,18 @@ export function usePortal(onError: (error: unknown) => string) {
       );
       return;
     }
+    await loadResults(canonicalImdb(value));
+  }
+  async function loadResults(imdbCode?: string) {
+    setSearchError("");
     setSearching(true);
     setResults(null);
     try {
-      const rows = await listTorrentsByImdbCode(value);
-      setResults({ rows, imdbCode: canonicalImdb(value) });
+      const rows = imdbCode
+        ? await listTorrentsByImdbCode(imdbCode)
+        : await listTorrentsForReview();
+      if (!imdbCode) setQuery("");
+      setResults({ rows, imdbCode });
       setOptions(defaults);
     } catch (e) {
       setSearchError(onError(e));
@@ -148,6 +158,7 @@ export function usePortal(onError: (error: unknown) => string) {
     query,
     setQuery,
     search,
+    review: () => loadResults(),
     searching,
     searchError,
     results,

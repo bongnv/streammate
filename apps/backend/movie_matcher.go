@@ -63,7 +63,7 @@ func (m *movieMatcher) run(ctx context.Context) {
 
 func (m *movieMatcher) sweep(ctx context.Context) error {
 	store := m.client.store
-	rows, err := store.db.QueryContext(ctx, `SELECT DISTINCT f.hash FROM torrent_file f JOIN indexed_torrent t USING(hash) WHERE f.lookup_pending=1 AND t.archived=0`)
+	rows, err := store.db.QueryContext(ctx, `SELECT DISTINCT f.hash FROM torrent_file f JOIN indexed_torrent t USING(hash) WHERE f.lookup_state=1 AND t.archived=0`)
 	if err != nil {
 		return err
 	}
@@ -87,14 +87,14 @@ func (m *movieMatcher) sweep(ctx context.Context) error {
 		}
 		groups := map[movieKey][]int64{}
 		for _, f := range files {
-			if f.Pending {
+			if f.pending() {
 				k := movieFromPath(f.Path)
 				groups[k] = append(groups[k], f.ID)
 			}
 		}
 		for key, ids := range groups {
 			var active bool
-			if err := store.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM torrent_file f JOIN indexed_torrent t USING(hash) WHERE f.hash=? AND f.lookup_pending=1 AND t.archived=0)`, hash).Scan(&active); err != nil {
+			if err := store.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM torrent_file f JOIN indexed_torrent t USING(hash) WHERE f.hash=? AND f.lookup_state=1 AND t.archived=0)`, hash).Scan(&active); err != nil {
 				return err
 			}
 			if !active {
@@ -129,10 +129,10 @@ func (s *storage) finishLookup(ctx context.Context, ids []int64, imdbID int64) e
 	// in the same write so a portal edit or archive during the lookup wins.
 	for _, id := range ids {
 		_, err := tx.ExecContext(ctx, `UPDATE torrent_file AS f
-			SET imdb_id=coalesce(nullif(?,0),nullif(t.imdb_id,0)), lookup_pending=0
+			SET imdb_id=coalesce(nullif(?1,0),t.imdb_id), lookup_state=CASE WHEN ?1=0 THEN 2 ELSE 0 END
 			FROM indexed_torrent AS t
-			WHERE f.id=? AND f.lookup_pending=1 AND f.imdb_id IS NULL
-			AND t.hash=f.hash AND t.archived=0`, imdbID, id)
+			WHERE f.id=? AND f.lookup_state=1 AND f.imdb_id IS NULL
+			AND t.hash=f.hash AND t.archived=0 AND t.imdb_id>0`, imdbID, id)
 		if err != nil {
 			return err
 		}
@@ -141,7 +141,7 @@ func (s *storage) finishLookup(ctx context.Context, ids []int64, imdbID int64) e
 }
 
 func (t *tmdbClient) matchMovie(ctx context.Context, key movieKey) (int64, error) {
-	if key.year == 0 {
+	if key.title == "" {
 		return 0, nil
 	}
 	// Keep only TMDB's first result. A filename can include a pack number not in the title.
@@ -151,11 +151,15 @@ func (t *tmdbClient) matchMovie(ctx context.Context, key movieKey) (int64, error
 			Date tmdbDate `json:"release_date"`
 		} `json:"results"`
 	}
-	if err := t.list(ctx, "/search/movie", url.Values{"query": {key.title}, "primary_release_year": {strconv.Itoa(key.year)}}, &response); err != nil {
+	params := url.Values{"query": {key.title}}
+	if key.year != 0 {
+		params.Set("primary_release_year", strconv.Itoa(key.year))
+	}
+	if err := t.list(ctx, "/search/movie", params, &response); err != nil {
 		return 0, err
 	}
 	first := response.Results[0]
-	if first.ID <= 0 || int(first.Date.year().Int64) != key.year {
+	if first.ID <= 0 || key.year != 0 && int(first.Date.year().Int64) != key.year {
 		return 0, nil
 	}
 	title, err := t.lookup(ctx, movie, first.ID, false)

@@ -22,7 +22,7 @@ func TestNumberedEpisodeMigration(t *testing.T) {
 		INSERT INTO torrent_file(hash,path,size,imdb_id,season,episode) VALUES
 			('pack','02. Already corrected.mkv',200000000,2345,3,9),
 			('unknown','03. Different parent.mkv',200000000,9999,1,3);
-		INSERT INTO torrent_file(hash,path,size,lookup_pending) VALUES
+		INSERT INTO torrent_file(hash,path,size,lookup_state) VALUES
 			('single','02. Pending.mkv',200000000,1), ('single','03. Small.mkv',10,0),
 			('single','04. Bonus.mkv',200000000,0), ('single','S01E05E06.mkv',200000000,0);
 		CREATE TRIGGER fail_episode BEFORE UPDATE ON torrent_file BEGIN SELECT RAISE(ABORT,'failed'); END;`)
@@ -60,7 +60,7 @@ func TestNumberedEpisodeMigration(t *testing.T) {
 		if tc.hash == "pack" && !files[1].matches(media{Kind: series, ImdbID: 2345, Season: 3, Episode: 9}) {
 			t.Fatal("lost correction")
 		}
-		if tc.hash == "single" && (!files[1].Pending || files[2].ImdbID != 0 || files[3].ImdbID != 0 || files[4].ImdbID != 0) {
+		if tc.hash == "single" && (!files[1].pending() || files[2].ImdbID != 0 || files[3].ImdbID != 0 || files[4].ImdbID != 0) {
 			t.Fatal(files)
 		}
 		row, err := store.findTorrent(ctx, tc.hash)

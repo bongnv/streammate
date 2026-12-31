@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.5.0
+
+### Added
+
+- Choose **Needs review** in the portal to find movie packs with parent fallback assignments. Confirm or correct individual files on the torrent details page.
+
+### Changed
+
+- Movie packs no longer stop matching after 20 distinct movies. Streammate uses the release year from the filename, then the parent folder, or searches by title alone. Files without a useful title use the parent movie and appear for review.
+- On startup, Streammate retries eligible unassigned movie pack files once, including files cleared in the portal. Existing assignments are preserved. Previous fallbacks cannot be distinguished from confirmed assignments and will not be flagged.
+
 ## 3.4.0
 
 ### Added

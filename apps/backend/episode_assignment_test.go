@@ -53,7 +53,7 @@ func TestEpisodeTitlesDoNotChangeSeries(t *testing.T) {
 	}
 	for i, f := range files {
 		target.Episode = i + 1
-		if !f.matches(target) || f.Pending {
+		if !f.matches(target) || f.pending() {
 			t.Errorf("expected parent series episode %d without lookup: %+v", target.Episode, f)
 		}
 	}
@@ -129,7 +129,7 @@ func TestNumberedSeriesFiles(t *testing.T) {
 			store := seedStreamStore(t, []candidate{{torrent: torrent{testHash, tc.torrent, 1 << 30, 1}}})
 			target := media{Kind: series, ImdbID: 1234, Season: tc.requested, Episode: 9}
 			files, err := store.inventory(t.Context(), testHash, target, []cachedFile{{1, tc.file, minFileSize}})
-			if err != nil || len(files) != 1 || files[0].Pending {
+			if err != nil || len(files) != 1 || files[0].pending() {
 				t.Fatal(files, err)
 			}
 			f := files[0]

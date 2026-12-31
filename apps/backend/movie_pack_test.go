@@ -72,9 +72,27 @@ func TestPackPlayback(t *testing.T) {
 	}
 }
 
+func TestLargeMoviePackQueuesEveryTitle(t *testing.T) {
+	files := make([]torrentFile, 25)
+	for i := range files {
+		files[i] = torrentFile{Path: fmt.Sprintf("Film %d (2020).mkv", i+1), Size: minFileSize}
+	}
+	classifyFiles(files, media{Kind: movie, ImdbID: 1234}, movieKey{})
+	for _, file := range files {
+		if !file.pending() {
+			t.Fatalf("%s was not queued", file.Path)
+		}
+	}
+}
+
 func TestLocalFileDecisions(t *testing.T) {
 	for name, want := range map[string]movieKey{
-		"1917.2019.mkv": {"1917", 2019}, "2001.A.Space.Odyssey.1968.mkv": {"2001 a space odyssey", 1968}, "X.2.2003.2160p.mkv": {"x 2", 2003}, "Show.2024.01.mkv": {}, "Film.2008.2012.mkv": {}, "No.Year.mkv": {},
+		"1917.2019.mkv":                 {"1917", 2019},
+		"2001.A.Space.Odyssey.1968.mkv": {"2001 a space odyssey", 1968},
+		"X.2.2003.2160p.mkv":            {"x 2", 2003},
+		"Show.2024.01.mkv":              {},
+		"Film.2008.2012.mkv":            {"film", 0},
+		"No.Year.mkv":                   {"no year", 0},
 	} {
 		if got := movieFromPath(name); got != want {
 			t.Errorf("%s: %v", name, got)
@@ -87,9 +105,10 @@ func TestLocalFileDecisions(t *testing.T) {
 	}{
 		{"boundary", []torrentFile{{Path: "A.2020.mkv", Size: maxFileSize + 1}, {Path: "B.2021.mkv", Size: minFileSize}}, "pp"},
 		{"small", []torrentFile{{Path: "A.2020.mkv", Size: 1 << 30}, {Path: "B.2021.mkv", Size: minFileSize - 1}, {Path: "Extras/Sample.mkv", Size: 150 << 20}}, "m--"},
+		{"possible episodes", []torrentFile{{Path: "Show.2024.01.mkv", Size: minFileSize}, {Path: "Show.2024.02.mkv", Size: minFileSize}}, "--"},
 		{"series", []torrentFile{{Path: "A.2020.S01E01.mkv", Size: minFileSize}, {Path: "B.2021.1x02.mkv", Size: minFileSize}}, "--"},
 		{"discs", []torrentFile{{Path: "A.2020.CD1.mkv", Size: minFileSize}, {Path: "A.2020.CD2.mkv", Size: minFileSize}}, "--"},
-		{"uncertain", []torrentFile{{Path: "A.mkv", Size: minFileSize}, {Path: "B.mkv", Size: minFileSize}}, "--"},
+		{"yearless", []torrentFile{{Path: "A.mkv", Size: minFileSize}, {Path: "B.mkv", Size: minFileSize}}, "pp"},
 		{"editions", []torrentFile{{Path: "A.2020.1080p.mkv", Size: minFileSize}, {Path: "A.2020.2160p.mkv", Size: minFileSize}}, "mm"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -97,7 +116,7 @@ func TestLocalFileDecisions(t *testing.T) {
 			got := ""
 			for _, f := range tc.files {
 				switch {
-				case f.Pending:
+				case f.pending():
 					got += "p"
 				case f.ImdbID == 1234:
 					got += "m"

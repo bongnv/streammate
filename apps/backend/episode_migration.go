@@ -14,7 +14,7 @@ func backfillEpisodes(ctx context.Context, tx *sql.Tx) (int, error) {
 	// use the same convention. Require local evidence for the parent series.
 	rows, err := tx.QueryContext(ctx, `SELECT t.hash, t.imdb_id, t.name FROM indexed_torrent t
 		WHERE t.archived=0 AND t.imdb_id>0
-		AND EXISTS (SELECT 1 FROM torrent_file f WHERE f.hash=t.hash AND f.imdb_id IS NULL AND f.lookup_pending=0)
+		AND EXISTS (SELECT 1 FROM torrent_file f WHERE f.hash=t.hash AND f.imdb_id IS NULL AND f.lookup_state=0)
 		AND (EXISTS (SELECT 1 FROM torrent_file f WHERE f.hash=t.hash AND f.imdb_id=t.imdb_id AND f.season IS NOT NULL)
 			OR EXISTS (SELECT 1 FROM tmdb_title WHERE kind='series' AND imdb_code=printf('tt%07d', t.imdb_id)))`)
 	if err != nil {
@@ -41,11 +41,11 @@ func backfillEpisodes(ctx context.Context, tx *sql.Tx) (int, error) {
 		target := media{Kind: series, ImdbID: t.ImdbID, Season: seasonHint(t.Name, 1)}
 		classifyFiles(files, target, movieKey{})
 		for _, f := range files {
-			if f.Season == nil || f.Pending {
+			if f.Season == nil || f.pending() {
 				continue
 			}
 			result, err := tx.ExecContext(ctx, `UPDATE torrent_file SET imdb_id=?,season=?,episode=?
-				WHERE id=? AND imdb_id IS NULL AND lookup_pending=0`, t.ImdbID, f.Season, f.Episode, f.ID)
+				WHERE id=? AND imdb_id IS NULL AND lookup_state=0`, t.ImdbID, f.Season, f.Episode, f.ID)
 			if err != nil {
 				return 0, err
 			}

@@ -10,13 +10,24 @@ import (
 	"strings"
 )
 
+// These values are persisted in torrent_file.lookup_state.
+type lookupState uint8
+
+const (
+	lookupNone     lookupState = 0
+	lookupPending  lookupState = 1
+	lookupFallback lookupState = 2
+)
+
+func (f torrentFile) pending() bool { return f.Lookup == lookupPending }
+
 type torrentFile struct {
 	ID              int64
 	Path            string
 	Size            int64
 	ImdbID          int64
 	Season, Episode *int
-	Pending         bool
+	Lookup          lookupState
 }
 
 func (f torrentFile) matches(target media) bool {
@@ -34,7 +45,7 @@ type fileReader interface {
 }
 
 func readFiles(ctx context.Context, q fileReader, hash string) ([]torrentFile, error) {
-	rows, err := q.QueryContext(ctx, `SELECT id,path,size,coalesce(imdb_id,0),season,episode,lookup_pending FROM torrent_file WHERE hash=? ORDER BY id`, hash)
+	rows, err := q.QueryContext(ctx, `SELECT id,path,size,coalesce(imdb_id,0),season,episode,lookup_state FROM torrent_file WHERE hash=? ORDER BY id`, hash)
 	if err != nil {
 		return nil, err
 	}
@@ -42,7 +53,7 @@ func readFiles(ctx context.Context, q fileReader, hash string) ([]torrentFile, e
 	var files []torrentFile
 	for rows.Next() {
 		var f torrentFile
-		if err := rows.Scan(&f.ID, &f.Path, &f.Size, &f.ImdbID, &f.Season, &f.Episode, &f.Pending); err != nil {
+		if err := rows.Scan(&f.ID, &f.Path, &f.Size, &f.ImdbID, &f.Season, &f.Episode, &f.Lookup); err != nil {
 			return nil, err
 		}
 		files = append(files, f)
@@ -147,15 +158,15 @@ func (s *storage) inventory(ctx context.Context, hash string, target media, cach
 	}
 	classifyFiles(files, target, parent)
 	for i, f := range saved {
-		if f.ImdbID == 0 && !f.Pending && files[i].Pending {
-			if err := queueMovieRetry(ctx, tx, hash, f.ID); err != nil {
+		if f.ImdbID == 0 && f.Lookup == lookupNone && files[i].Lookup != lookupNone {
+			if err := startMovieLookup(ctx, tx, hash, f.ID, files[i].Lookup); err != nil {
 				return nil, err
 			}
-			f.Pending = true
+			f.Lookup, f.ImdbID = files[i].Lookup, files[i].ImdbID
 		}
 		files[i] = f
 	}
-	stmt, err := tx.PrepareContext(ctx, `INSERT INTO torrent_file(hash,path,size,imdb_id,season,episode,lookup_pending) VALUES(?,?,?,nullif(?,0),?,?,?)`)
+	stmt, err := tx.PrepareContext(ctx, `INSERT INTO torrent_file(hash,path,size,imdb_id,season,episode,lookup_state) VALUES(?,?,?,nullif(?,0),?,?,?)`)
 	if err != nil {
 		return nil, err
 	}
@@ -163,7 +174,7 @@ func (s *storage) inventory(ctx context.Context, hash string, target media, cach
 	pending, mapped := 0, 0
 	for i := len(saved); i < len(files); i++ {
 		f := &files[i]
-		result, err := stmt.ExecContext(ctx, hash, f.Path, f.Size, f.ImdbID, f.Season, f.Episode, f.Pending)
+		result, err := stmt.ExecContext(ctx, hash, f.Path, f.Size, f.ImdbID, f.Season, f.Episode, f.Lookup)
 		if err != nil {
 			return nil, err
 		}
@@ -171,7 +182,7 @@ func (s *storage) inventory(ctx context.Context, hash string, target media, cach
 		if err != nil {
 			return nil, err
 		}
-		if f.Pending {
+		if f.pending() {
 			pending++
 		}
 		if f.ImdbID != 0 {
@@ -243,7 +254,7 @@ func (s *storage) pendingForTitle(ctx context.Context, id int64) (bool, error) {
 	var pending bool
 	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (
 		SELECT 1 FROM indexed_torrent WHERE archived=0 AND `+relatedTitle+`
-		AND hash IN (SELECT hash FROM torrent_file WHERE lookup_pending=1)
+		AND hash IN (SELECT hash FROM torrent_file WHERE lookup_state=1)
 	)`, id).Scan(&pending)
 	return pending, err
 }

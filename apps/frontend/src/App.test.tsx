@@ -23,6 +23,7 @@ import {
   resetCooldown,
   createTorrent,
   listTorrentsByImdbCode,
+  listTorrentsForReview,
   TorrentDto,
 } from "./api/torrents";
 import { clearSecretKey, setSecretKey } from "./auth/secret-key";
@@ -39,6 +40,7 @@ vi.mock("./api/torrents", async () => {
     createTorrent: vi.fn(),
     getTorrentByHash: vi.fn(),
     listTorrentsByImdbCode: vi.fn(),
+    listTorrentsForReview: vi.fn(),
     updateTorrent: vi.fn(),
     archiveTorrent: vi.fn(),
     restoreTorrent: vi.fn(),
@@ -78,6 +80,7 @@ describe("App", () => {
     vi.mocked(resetCooldown).mockReset();
     vi.mocked(createTorrent).mockReset();
     vi.mocked(listTorrentsByImdbCode).mockReset();
+    vi.mocked(listTorrentsForReview).mockReset();
   });
 
   test("shows the bundled portal version and its changelog from the header", async () => {
@@ -412,6 +415,49 @@ describe("App", () => {
     await waitFor(() =>
       expect(cacheTorrent).toHaveBeenCalledWith(torrent.hash),
     );
+  });
+
+  test("reviews fallbacks globally and confirms only in details", async () => {
+    setSecretKey("secret");
+    const row = { ...torrent, fallbackCount: 1 };
+    const file = {
+      id: 7,
+      path: "Video.mkv",
+      size: 800000000,
+      imdbCode: torrent.imdbCode,
+      season: null,
+      episode: null,
+      lookupPending: false,
+      unsupported: false,
+      fallback: true,
+    };
+    vi.mocked(listTorrentsForReview).mockResolvedValue([row]);
+    vi.mocked(getFiles).mockResolvedValue({ torrent: row, files: [file] });
+    vi.mocked(updateFiles).mockResolvedValue({
+      torrent,
+      files: [{ ...file, fallback: false }],
+    });
+    renderApp();
+    await userEvent.click(screen.getByRole("button", { name: "Needs review" }));
+    await screen.findByText("1 file needs review");
+    expect(listTorrentsByImdbCode).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole("button", { name: /Confirm assignment/ }),
+    ).toBeNull();
+    await userEvent.click(screen.getByRole("link", { name: torrent.name }));
+    await screen.findByText("Fallback");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Confirm assignment for Video.mkv" }),
+    );
+    expect(updateFiles).toHaveBeenCalledWith(torrent.hash, {
+      ids: [7],
+      confirmFallback: true,
+    });
+    await waitFor(() => expect(screen.queryByText("Fallback")).toBeNull());
+    await userEvent.click(
+      screen.getByRole("link", { name: "Back to results" }),
+    );
+    await screen.findByText("No files need review.");
   });
 
   test("edits one file and keeps the torrent under its mapped IMDb ID", async () => {
