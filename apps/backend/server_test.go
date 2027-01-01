@@ -27,9 +27,9 @@ func TestAdminReadsAndUpdatesTorrents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stamp, err := store.lastIndexed(t.Context(), "1234")
-	if err != nil || stamp.UnixMilli() != 1700000000000 {
-		t.Fatalf("original index marker = %v, %v", stamp, err)
+	stamps, err := store.indexTimestamps(t.Context(), "1234")
+	if err != nil || stamps["1234"].UnixMilli() != 1700000000000 {
+		t.Fatalf("original index marker = %v, %v", stamps, err)
 	}
 	app := &server{store: store, keys: configSet("secret, second", false), origins: configSet(testOrigin+"/", true)}
 	handler := app.routes()

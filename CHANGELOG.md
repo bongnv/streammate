@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.6.9
+
+### Fixed
+
+- When an episode needs its first index, queue that work ahead of background refreshes from the same request. Check series, season, and episode freshness together in one database query.
+
 ## 3.6.8
 
 ### Fixed

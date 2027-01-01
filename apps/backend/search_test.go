@@ -91,6 +91,78 @@ func TestIndexerCoalescesFirstLoadAndRefreshesStaleData(t *testing.T) {
 	assertRows(testHash, strings.Repeat("e", 40))
 }
 
+func TestEpisodeIndexWaitsForMissingScopeButNotStaleScope(t *testing.T) {
+	ctx := t.Context()
+	store := testStore(t, ":memory:")
+	target := media{Kind: series, ImdbID: 1234, ImdbCode: "tt0001234", Season: 2, Episode: 3}
+	showKey, seasonKey, episodeKey := indexKey(target, wholeTitle), indexKey(target, seasonPack), indexKey(target, episodeSearch)
+	now := time.Now()
+	if err := store.index(ctx, showKey, target.ImdbID, nil, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.index(ctx, seasonKey, target.ImdbID, nil, now.Add(-24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+
+	started := make(chan searchScope, 3)
+	episodeRelease, seasonRelease := make(chan struct{}), make(chan struct{})
+	fixture := func(release <-chan struct{}, rows []torrent) []provider {
+		return []provider{{"fixture", func(ctx context.Context, _ media, scope searchScope) ([]torrent, error) {
+			started <- scope
+			select {
+			case <-release:
+				return rows, nil
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}}}
+	}
+	ix := newIndexer(ctx, store, imdbProviders{
+		wholeTitle:    fixture(nil, nil),
+		seasonPack:    fixture(seasonRelease, nil),
+		episodeSearch: fixture(episodeRelease, []torrent{{testHash, "Example S02E03 1080p", minFileSize, 5}}),
+	})
+	t.Cleanup(ix.close)
+
+	type result struct {
+		fresh bool
+		err   error
+	}
+	first := make(chan result, 1)
+	go func() {
+		fresh, err := ix.ensureIndexed(ctx, target)
+		first <- result{fresh, err}
+	}()
+	if scope := await(t, started); scope != episodeSearch {
+		t.Fatalf("first refresh scope = %v; want missing episode", scope)
+	}
+	select {
+	case got := <-first:
+		t.Fatalf("first request returned before the episode finished: %+v", got)
+	default:
+	}
+	close(episodeRelease)
+	if scope := await(t, started); scope != seasonPack {
+		t.Fatalf("background refresh scope = %v; want stale season", scope)
+	}
+	if got := await(t, first); got.fresh || got.err != nil {
+		t.Fatalf("first request = %+v; want success, not fresh", got)
+	}
+	stamps, err := store.indexTimestamps(ctx, showKey, seasonKey, episodeKey)
+	if err != nil || len(stamps) != 3 || !isFresh(stamps[episodeKey], target) || isFresh(stamps[seasonKey], target) {
+		t.Fatalf("timestamps before season refresh finishes = %v, %v", stamps, err)
+	}
+	if rows, err := store.listTorrents(ctx, target.ImdbID, false); err != nil || len(rows) != 1 || rows[0].Hash != testHash {
+		t.Fatalf("saved episode rows = %v, %v", rows, err)
+	}
+	seasonJob := ix.enqueue(seasonKey, target, seasonPack)
+	close(seasonRelease)
+	await(t, seasonJob.done)
+	if fresh, err := ix.ensureIndexed(ctx, target); err != nil || !fresh {
+		t.Fatalf("index after season refresh = %t, %v; want fresh", fresh, err)
+	}
+}
+
 func TestIndexWritesPreserveExistingOwnership(t *testing.T) {
 	store := testStore(t, ":memory:")
 	ctx := t.Context()
@@ -321,8 +393,8 @@ func TestFailedIndexWriteLeavesSearchRetryable(t *testing.T) {
 	if fresh, err := index.ensureIndexed(ctx, target); err == nil || !strings.Contains(err.Error(), "test marker failure") || fresh {
 		t.Fatalf("index after write failure = %v, %v", fresh, err)
 	}
-	if marker, err := store.lastIndexed(ctx, "1234"); err != nil || !marker.IsZero() {
-		t.Fatalf("failed write published index marker %v, %v", marker, err)
+	if stamps, err := store.indexTimestamps(ctx, "1234"); err != nil || len(stamps) != 0 {
+		t.Fatalf("failed write published index marker %v, %v", stamps, err)
 	}
 	if rows, err := store.listTorrents(ctx, target.ImdbID, false); err != nil || len(rows) != 0 {
 		t.Fatalf("failed write left torrent rows %v, %v", rows, err)

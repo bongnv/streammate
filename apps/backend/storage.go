@@ -281,13 +281,30 @@ func (s *storage) probePriorities(ctx context.Context, target media, hashes []st
 	return priorities, nil
 }
 
-func (s *storage) lastIndexed(ctx context.Context, key string) (time.Time, error) {
-	var ms int64
-	err := s.db.QueryRowContext(ctx, "SELECT last_indexed_at FROM indexed_imdb WHERE index_key = ?", key).Scan(&ms)
-	if errors.Is(err, sql.ErrNoRows) {
-		return time.Time{}, nil
+func (s *storage) indexTimestamps(ctx context.Context, keys ...string) (map[string]time.Time, error) {
+	stamps := make(map[string]time.Time, len(keys))
+	if len(keys) == 0 {
+		return stamps, nil
 	}
-	return time.UnixMilli(ms), err
+	args := make([]any, len(keys))
+	for i, key := range keys {
+		args[i] = key
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT index_key, last_indexed_at FROM indexed_imdb
+		WHERE index_key IN (?`+strings.Repeat(",?", len(keys)-1)+`)`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var key string
+		var ms int64
+		if err := rows.Scan(&key, &ms); err != nil {
+			return nil, err
+		}
+		stamps[key] = time.UnixMilli(ms)
+	}
+	return stamps, rows.Err()
 }
 
 // Latest indexing activity for a title includes season and episode searches.

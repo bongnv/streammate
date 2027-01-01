@@ -62,29 +62,48 @@ func (ix *indexer) close() {
 
 // ensureIndexed waits for the first write in each scope and queues stale scopes for refresh.
 func (ix *indexer) ensureIndexed(ctx context.Context, target media) (bool, error) {
+	scopes := []searchScope{wholeTitle, seasonPack, episodeSearch}
 	if target.Kind == movie {
-		return ix.ensureScope(ctx, target, movieSearch)
+		scopes = []searchScope{movieSearch}
 	}
-	var wg sync.WaitGroup
-	var results [3]struct {
-		fresh bool
-		err   error
+	keys := make([]string, len(scopes))
+	for i, scope := range scopes {
+		keys[i] = indexKey(target, scope)
 	}
-	for scope := wholeTitle; scope <= episodeSearch; scope++ {
-		wg.Go(func() {
-			r := &results[scope]
-			r.fresh, r.err = ix.ensureScope(ctx, target, scope)
-		})
+	lastIndexed, err := ix.store.indexTimestamps(ctx, keys...)
+	if err != nil {
+		return false, err
 	}
-	wg.Wait()
-	fresh := true
-	for _, result := range results {
-		if result.err != nil {
-			return false, result.err
+
+	var waiting []*indexJob
+	var stale []int
+	for i, key := range keys {
+		stamp := lastIndexed[key]
+		switch {
+		case stamp.IsZero():
+			waiting = append(waiting, ix.enqueue(key, target, scopes[i]))
+		case !isFresh(stamp, target):
+			stale = append(stale, i)
 		}
-		fresh = fresh && result.fresh
 	}
-	return fresh, nil
+	// Queue this request's blocking jobs before its background refreshes.
+	for _, i := range stale {
+		ix.enqueue(keys[i], target, scopes[i])
+	}
+	var firstErr error
+	for _, job := range waiting {
+		select {
+		case <-job.done:
+			if firstErr == nil {
+				firstErr = job.err
+			}
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case <-ix.ctx.Done():
+			return false, ix.ctx.Err()
+		}
+	}
+	return len(waiting) == 0 && len(stale) == 0, firstErr
 }
 
 func indexKey(target media, scope searchScope) string {
@@ -104,29 +123,6 @@ func isFresh(stamp time.Time, target media) bool {
 		lifetime = 4 * time.Hour
 	}
 	return time.Since(stamp) < lifetime
-}
-
-func (ix *indexer) ensureScope(ctx context.Context, target media, scope searchScope) (bool, error) {
-	key := indexKey(target, scope)
-	lastIndexed, err := ix.store.lastIndexed(ctx, key)
-	if err != nil {
-		return false, err
-	}
-	if isFresh(lastIndexed, target) {
-		return true, nil
-	}
-	job := ix.enqueue(key, target, scope)
-	if !lastIndexed.IsZero() {
-		return false, nil
-	}
-	select {
-	case <-job.done:
-		return false, job.err
-	case <-ctx.Done():
-		return false, ctx.Err()
-	case <-ix.ctx.Done():
-		return false, ix.ctx.Err()
-	}
 }
 
 func (ix *indexer) enqueue(key string, target media, scope searchScope) *indexJob {
@@ -179,8 +175,8 @@ func (ix *indexer) run() {
 
 func (ix *indexer) refresh(job *indexJob) error {
 	ctx, target := ix.ctx, job.target
-	last, err := ix.store.lastIndexed(ctx, job.key)
-	if err != nil || isFresh(last, target) {
+	lastIndexed, err := ix.store.indexTimestamps(ctx, job.key)
+	if err != nil || isFresh(lastIndexed[job.key], target) {
 		return err
 	}
 	providers := ix.providers[job.scope]
