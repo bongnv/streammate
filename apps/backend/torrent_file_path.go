@@ -49,6 +49,7 @@ type filePathInfo struct {
 	compact                                    episodeNumber
 	track, trailingNumber                      *int
 	extra, split, multipleEpisodes, trackRange bool
+	conflictingSeason                          bool
 }
 
 func parseTorrentFilePath(name string) filePathInfo {
@@ -77,6 +78,7 @@ func parseTorrentFilePath(name string) filePathInfo {
 		trackRange:       trackRange.MatchString(base),
 	}
 	if info.episode.season.present {
+		info.conflictingSeason = info.season.present && info.season.value != info.episode.season.value
 		info.season = info.episode.season
 	} else if !info.season.present {
 		for dir := path.Dir(name); dir != "." && dir != "/"; dir = path.Dir(dir) {

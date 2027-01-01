@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.6.6
+
+### Fixed
+
+- On startup, assign unassigned files in Review when the torrent’s parent IMDb code matches a cached TMDB series record and the filename identifies exactly one season and episode. The repair runs once per database and skips missing or conflicting cache records, existing assignments, and manually cleared files.
+
 ## 3.6.5
 
 ### Added

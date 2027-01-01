@@ -62,6 +62,9 @@ func run() error {
 	if err := store.retryMoviePacks(ctx); err != nil {
 		return fmt.Errorf("queue movie pack retries: %w", err)
 	}
+	if err := store.assignReviewedSeriesEpisodes(ctx); err != nil {
+		return fmt.Errorf("assign reviewed series episodes: %w", err)
+	}
 	if err := store.retryReviewedMovies(ctx); err != nil {
 		return fmt.Errorf("queue reviewed movie retries: %w", err)
 	}

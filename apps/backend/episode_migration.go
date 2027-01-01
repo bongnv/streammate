@@ -58,3 +58,56 @@ func backfillEpisodes(ctx context.Context, tx *sql.Tx) (int, error) {
 	}
 	return updated, nil
 }
+
+const assignReviewedSeriesEpisodesMarker = "b0ad90d5_assign_reviewed_series_episodes"
+
+func (s *storage) assignReviewedSeriesEpisodes(ctx context.Context) error {
+	return s.migrateOnce(ctx, assignReviewedSeriesEpisodesMarker, backfillReviewedSeriesEpisodes)
+}
+
+func backfillReviewedSeriesEpisodes(ctx context.Context, tx *sql.Tx) (int, error) {
+	// An episode tag identifies the episode, not the parent media type.
+	// Require an exact cached series match and skip conflicting movie records.
+	rows, err := tx.QueryContext(ctx, `SELECT f.id,t.imdb_id,f.path
+		FROM torrent_file f JOIN indexed_torrent t USING(hash)
+		WHERE f.imdb_id IS NULL AND f.lookup_state=? AND f.size BETWEEN ? AND ?
+		AND t.archived=0 AND t.imdb_id>0
+		AND EXISTS (SELECT 1 FROM tmdb_title m WHERE m.kind=? AND m.imdb_code=printf('tt%07d',t.imdb_id))
+		AND NOT EXISTS (SELECT 1 FROM tmdb_title m WHERE m.kind=? AND m.imdb_code=printf('tt%07d',t.imdb_id))
+		ORDER BY f.id`, lookupReview, minFileSize, maxFileSize, series, movie)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	type assignment struct {
+		id, imdbID      int64
+		season, episode int
+	}
+	var assignments []assignment
+	for rows.Next() {
+		var a assignment
+		var path string
+		if err := rows.Scan(&a.id, &a.imdbID, &path); err != nil {
+			return 0, err
+		}
+		info := parseTorrentFilePath(path)
+		tag := info.episode
+		// Use only an explicit pair in the filename, never a folder or track number.
+		if !tag.present || !tag.season.present || !isVideoExtension(info.extension) ||
+			info.extra || info.split || info.multipleEpisodes || info.trackRange || info.conflictingSeason {
+			continue
+		}
+		a.season, a.episode = tag.season.value, tag.number
+		assignments = append(assignments, a)
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	for _, a := range assignments {
+		if _, err := tx.ExecContext(ctx, `UPDATE torrent_file SET imdb_id=?,season=?,episode=?,lookup_state=?
+			WHERE id=?`, a.imdbID, a.season, a.episode, lookupNone, a.id); err != nil {
+			return 0, err
+		}
+	}
+	return len(assignments), nil
+}
