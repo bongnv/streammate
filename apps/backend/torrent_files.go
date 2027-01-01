@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"path"
 	"slices"
 	"strings"
 )
@@ -94,7 +95,7 @@ func expandedInventory(saved []torrentFile, cached []cachedFile) []torrentFile {
 	}
 	var files []torrentFile
 	for _, f := range cached {
-		if known[fileKey{f.Name, f.Size}] || !videoExtension.MatchString(f.Name) {
+		if known[fileKey{f.Name, f.Size}] || !isVideoExtension(path.Ext(f.Name)) {
 			continue
 		}
 		if files == nil {
@@ -137,6 +138,7 @@ func (s *storage) inventory(ctx context.Context, hash string, target media, cach
 	if files == nil {
 		return saved, nil
 	}
+	parsedName := parseTorrentName(name)
 	var parent movieKey
 	if target.Kind == movie && len(files) > 1 {
 		var title string
@@ -147,14 +149,14 @@ func (s *storage) inventory(ctx context.Context, hash string, target media, cach
 		}
 		parent = movieKey{cleanMovieTitle(title), int(year.Int64)}
 		if parent.title == "" || parent.year == 0 {
-			parent = movieFromPath(name)
+			parent = movieTorrentKey(parsedName)
 		}
 	}
 	// Run detection on a separate copy so that saved IDs, assignments and
 	// episode corrections always win. Only unassigned files can retry.
 	target.ImdbID = owner
 	if target.Kind == series {
-		target.Season = seasonHint(name, target.Season)
+		target.Season = chooseSeason(parsedName.season, target.Season)
 	}
 	classifyFiles(files, target, parent)
 	for i, f := range saved {

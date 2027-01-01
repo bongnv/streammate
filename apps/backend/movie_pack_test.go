@@ -87,6 +87,9 @@ func TestLargeMoviePackQueuesEveryTitle(t *testing.T) {
 
 func TestLocalFileDecisions(t *testing.T) {
 	for name, want := range map[string]movieKey{
+		"Film Studio Ghibli/(1986) Laputa - Castello Nel Cielo.mkv":     {"laputa castello nel cielo", 1986},
+		"Film Studio Ghibli/Laputa [1986] Castello Nel Cielo 1080p.mkv": {"laputa castello nel cielo", 1986},
+		"Film Studio Ghibli/Laputa - Castello Nel Cielo (1986).mkv":     {"laputa castello nel cielo", 1986},
 		"1917.2019.mkv":                 {"1917", 2019},
 		"2001.A.Space.Odyssey.1968.mkv": {"2001 a space odyssey", 1968},
 		"X.2.2003.2160p.mkv":            {"x 2", 2003},
@@ -94,7 +97,7 @@ func TestLocalFileDecisions(t *testing.T) {
 		"Film.2008.2012.mkv":            {"film", 0},
 		"No.Year.mkv":                   {"no year", 0},
 	} {
-		if got := movieFromPath(name); got != want {
+		if got := movieFileKey(parseTorrentFilePath(name)); got != want {
 			t.Errorf("%s: %v", name, got)
 		}
 	}
@@ -111,6 +114,7 @@ func TestLocalFileDecisions(t *testing.T) {
 		{"single episode", []torrentFile{{Path: "Show.S01E02.mkv", Size: minFileSize}}, "-"},
 		{"multiple episodes", []torrentFile{{Path: "Show.S01E01E02.mkv", Size: minFileSize}, {Path: "Show.S01E03.mkv", Size: minFileSize}}, "--"},
 		{"discs", []torrentFile{{Path: "A.2020.CD1.mkv", Size: minFileSize}, {Path: "A.2020.CD2.mkv", Size: minFileSize}}, "--"},
+		{"year at start of filename", []torrentFile{{Path: "Film Studio Ghibli/(1986) Laputa - Castello Nel Cielo.mkv", Size: minFileSize}, {Path: "Film Studio Ghibli/Totoro (1988).mkv", Size: minFileSize}}, "pp"},
 		{"yearless", []torrentFile{{Path: "A.mkv", Size: minFileSize}, {Path: "B.mkv", Size: minFileSize}}, "pp"},
 		{"editions", []torrentFile{{Path: "A.2020.1080p.mkv", Size: minFileSize}, {Path: "A.2020.2160p.mkv", Size: minFileSize}}, "mm"},
 	} {

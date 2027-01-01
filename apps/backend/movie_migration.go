@@ -62,11 +62,11 @@ func queueMoviePacks(ctx context.Context, tx *sql.Tx) (int, error) {
 }
 
 func episodeLikeMovieFile(f torrentFile) bool {
-	if f.Size < minFileSize || extraVideo.MatchString(f.Path) {
+	if f.Size < minFileSize {
 		return false
 	}
-	_, episodeLike := movieCandidate(f.Path)
-	return episodeLike
+	info := parseTorrentFilePath(f.Path)
+	return !info.extra && episodeLike(info)
 }
 
 const clearUnconfirmedMovieAssignmentsMarker = "b62696cc_clear_unconfirmed_movie_assignments"

@@ -17,7 +17,7 @@ func TestPackMovieYearSources(t *testing.T) {
 		"Movie.mkv":                 {},
 		"Video.1080p.mkv":           {},
 	} {
-		if got := movieFromPath(name); got != want {
+		if got := movieFileKey(parseTorrentFilePath(name)); got != want {
 			t.Errorf("%s got %+v want %+v", name, got, want)
 		}
 	}

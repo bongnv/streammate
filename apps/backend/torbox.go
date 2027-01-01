@@ -552,7 +552,7 @@ func (b *torBox) streams(ctx context.Context, baseURL string, target media, maxR
 
 // Keep each edition independent. File metadata wins over the torrent name.
 func forPlayback(item candidate, file cachedFile) candidate {
-	meta := parseMetadata(path.Base(file.Name))
+	meta := parseTorrentFilePath(file.Name).metadata
 	item.Is3D = item.Is3D || meta.Is3D
 	item.Color = cmp.Or(meta.Color, item.Color)
 	item.Source = cmp.Or(meta.Source, item.Source)

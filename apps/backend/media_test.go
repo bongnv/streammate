@@ -84,10 +84,51 @@ func TestParseReleaseMetadata(t *testing.T) {
 		},
 	} {
 		t.Run(test.want.Title, func(t *testing.T) {
-			if got := parseMetadata(test.name); got != test.want {
+			if got := parseTorrentName(test.name).metadata; got != test.want {
 				t.Fatalf("metadata = %+v, want %+v", got, test.want)
 			}
 		})
+	}
+}
+
+func TestTorrentNameAndFilePathShareReleaseRules(t *testing.T) {
+	for _, tc := range []struct {
+		name, title string
+		year        int
+	}{
+		{"(1986) Laputa - Castello Nel Cielo 1080p", "Laputa - Castello Nel Cielo", 1986},
+		{"Laputa [1986] Castello Nel Cielo 1080p", "Laputa Castello Nel Cielo", 1986},
+		{"Laputa - Castello Nel Cielo (1986) 1080p", "Laputa - Castello Nel Cielo", 1986},
+		{"[2019] 1917 1080p", "1917", 2019},
+		{"1917 1080p", "1917", 0},
+		{"Film (1986) [1990] 1080p", "Film", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			name := parseTorrentName(tc.name).metadata
+			file := parseTorrentFilePath("Movie Pack/" + tc.name + ".MKV")
+			if name.Title != tc.title || name.YearFrom != tc.year || name.YearTo != tc.year || name.Resolution != 1080 || file.metadata != name || file.extension != ".mkv" {
+				t.Fatalf("torrent: %+v; file: %+v", name, file)
+			}
+		})
+	}
+}
+
+func TestTorrentFilePathEvidence(t *testing.T) {
+	file := parseTorrentFilePath("Show/Season 2/Extras/05. Episode Title CD1.mkv")
+	if file.track == nil || *file.track != 5 || file.episode.present || file.season != (seasonNumber{2, true}) || !file.extra || !file.split {
+		t.Fatalf("file evidence: %+v", file)
+	}
+	file = parseTorrentFilePath("Show/Season 2/E05.mkv")
+	if file.season != (seasonNumber{2, true}) || !file.episode.present || file.episode.number != 5 {
+		t.Fatalf("folder season: %+v", file)
+	}
+	file = parseTorrentFilePath("Show/Season 2/Show.S03E01-E03.mkv")
+	if file.season != (seasonNumber{3, true}) || !file.multipleEpisodes || file.EpisodeFrom != 1 || file.EpisodeTo != 3 {
+		t.Fatalf("episode range: %+v", file)
+	}
+	file = parseTorrentFilePath("Show/Season 2/Show.S00E01.mkv")
+	if file.season != (seasonNumber{0, true}) || file.multipleEpisodes {
+		t.Fatalf("special: %+v", file)
 	}
 }
 
@@ -116,7 +157,7 @@ func TestParseReleaseGroup(t *testing.T) {
 		{"Movie 2020 1080p", ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if got := parseMetadata(test.name).Group; got != test.want {
+			if got := parseTorrentName(test.name).metadata.Group; got != test.want {
 				t.Fatalf("group = %q, want %q", got, test.want)
 			}
 		})
@@ -145,7 +186,7 @@ func TestParseAudio(t *testing.T) {
 		{"Movie.2020.1080p.BluRay.x264", audioUnknown, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if got := parseMetadata(test.name); got.Audio != test.audio || got.Atmos != test.atmos {
+			if got := parseTorrentName(test.name).metadata; got.Audio != test.audio || got.Atmos != test.atmos {
 				t.Fatalf("audio = %d, atmos = %v, want %d, %v", got.Audio, got.Atmos, test.audio, test.atmos)
 			}
 		})
@@ -161,7 +202,7 @@ func TestParseTitleWithoutSitePrefix(t *testing.T) {
 		{"www.Site.com Movie 2020 1080p", "www.Site.com Movie"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if got := parseMetadata(test.name).Title; got != test.want {
+			if got := parseTorrentName(test.name).metadata.Title; got != test.want {
 				t.Fatalf("title = %q, want %q", got, test.want)
 			}
 		})
@@ -169,14 +210,14 @@ func TestParseTitleWithoutSitePrefix(t *testing.T) {
 }
 
 func TestAudioDoesNotEndTitle(t *testing.T) {
-	if got := parseMetadata("Magnum Opus 2020 1080p").Title; got != "Magnum Opus" {
+	if got := parseTorrentName("Magnum Opus 2020 1080p").metadata.Title; got != "Magnum Opus" {
 		t.Fatalf("title = %q", got)
 	}
 }
 
 func TestFilterCandidatesForMovieAndEpisode(t *testing.T) {
 	makeCandidate := func(hash, name string, size float64, seeds int64) candidate {
-		return candidate{torrent: torrent{hash, name, size, seeds}, metadata: parseMetadata(name)}
+		return candidate{torrent: torrent{hash, name, size, seeds}, metadata: parseTorrentName(name).metadata}
 	}
 	streamable := makeCandidate("good", "Show S02E03 1080p", minFileSize, 3)
 	items := []candidate{
@@ -220,7 +261,7 @@ func TestMergeCandidatesKeepsBestKnownFields(t *testing.T) {
 
 func TestCompareCandidateOrdersCacheChecks(t *testing.T) {
 	item := func(name string, cachedAt, seeds int64) candidate {
-		return candidate{torrent: torrent{Name: name, Seeds: seeds}, metadata: parseMetadata(name), LastCachedAt: cachedAt}
+		return candidate{torrent: torrent{Name: name, Seeds: seeds}, metadata: parseTorrentName(name).metadata, LastCachedAt: cachedAt}
 	}
 	items := []candidate{
 		item("Example 1080p", 300, 50),

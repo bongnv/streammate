@@ -86,7 +86,7 @@ func (m *metaSearch) search(ctx context.Context, target media, scope searchScope
 	var out []torrent
 	normalized := normalizeTitle(name)
 	for _, item := range parallelSearch(target.ImdbCode, requests) {
-		meta := parseMetadata(item.Name)
+		meta := parseTorrentName(item.Name).metadata
 		if meta.YearFrom > toYear || (meta.YearTo > 0 && meta.YearTo < fromYear) ||
 			normalizeTitle(meta.Title) != normalized || (target.Kind == movie && meta.SeasonFrom > 0) {
 			continue

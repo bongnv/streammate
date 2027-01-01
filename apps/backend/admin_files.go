@@ -62,7 +62,7 @@ func (s *server) files(w http.ResponseWriter, r *http.Request, hash string) erro
 		dto := fileDTO{
 			ID: f.ID, Path: f.Path, Size: f.Size, Season: f.Season, Episode: f.Episode,
 			Pending: f.pending(), Fallback: f.Lookup == lookupReview,
-			Unsupported: multipleEpisodes(f.Path), CanRetry: eligible[f.ID] == lookupPending,
+			Unsupported: parseTorrentFilePath(f.Path).multipleEpisodes, CanRetry: eligible[f.ID] == lookupPending,
 		}
 		if f.ImdbID > 0 {
 			code := fmt.Sprintf("tt%07d", f.ImdbID)
@@ -179,7 +179,7 @@ func (s *storage) editFiles(ctx context.Context, hash string, edit fileEdit) err
 		if !ok {
 			return problem(404, "File not found in this torrent")
 		}
-		if multipleEpisodes(f.Path) {
+		if parseTorrentFilePath(f.Path).multipleEpisodes {
 			return problem(400, "Files containing multiple episodes cannot be assigned")
 		}
 		switch {

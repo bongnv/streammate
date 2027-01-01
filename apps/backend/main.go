@@ -62,6 +62,9 @@ func run() error {
 	if err := store.retryMoviePacks(ctx); err != nil {
 		return fmt.Errorf("queue movie pack retries: %w", err)
 	}
+	if err := store.retryReviewedMovies(ctx); err != nil {
+		return fmt.Errorf("queue reviewed movie retries: %w", err)
+	}
 	client := &upstream{http: &http.Client{}}
 	torbox := &torBox{upstream: client, store: store, token: os.Getenv("TORBOX_API_TOKEN"), lifecycle: ctx}
 	tmdb := newTMDBClient(client, store, tmdbKey)

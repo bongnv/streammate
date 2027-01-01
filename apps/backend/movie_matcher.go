@@ -88,7 +88,7 @@ func (m *movieMatcher) sweep(ctx context.Context) error {
 		groups := map[movieKey][]int64{}
 		for _, f := range files {
 			if f.pending() {
-				k := movieFromPath(f.Path)
+				k := movieFileKey(parseTorrentFilePath(f.Path))
 				groups[k] = append(groups[k], f.ID)
 			}
 		}

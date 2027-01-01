@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.6.3
+
+### Fixed
+
+- Recognize release years in parentheses or brackets anywhere in a torrent name or video filename, so movie pack files like `(1986) Laputa - Castello Nel Cielo.mkv` can be matched without losing the title.
+- On startup, retry unassigned movie files still flagged for review if their names can be searched. This happens once per database and leaves cleared and assigned files alone.
+
 ## 3.6.2
 
 ### Changed

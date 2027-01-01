@@ -141,7 +141,7 @@ func (ix *indexer) search(ctx context.Context, target media, scope searchScope) 
 func enrichIndexed(rows []indexedTorrent, target media) []candidate {
 	out := make([]candidate, 0, len(rows))
 	for _, t := range rows {
-		m := parseMetadata(t.Name)
+		m := parseTorrentName(t.Name).metadata
 		// Once inspected, saved assignments supersede episode hints in the torrent name.
 		if t.HasFiles && !metadataMatches(m, target) {
 			m.SeasonFrom, m.SeasonTo, m.EpisodeFrom, m.EpisodeTo = 0, 0, 0, 0
@@ -221,7 +221,7 @@ func (ix *indexer) refresh(job *indexJob) ([]candidate, error) {
 	for _, result := range results {
 		result.Hash = normalizeHash(result.Hash)
 		if result.Hash != "" && result.Name != "" {
-			items = append(items, candidate{torrent: result, metadata: parseMetadata(result.Name)})
+			items = append(items, candidate{torrent: result, metadata: parseTorrentName(result.Name).metadata})
 		}
 	}
 	items = mergeCandidates(items)

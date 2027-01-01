@@ -290,7 +290,7 @@ func TestTorBoxPrefersReleaseGroupsAndDescribesStreams(t *testing.T) {
 	})
 	box := &torBox{upstream: client, token: "token", lifecycle: t.Context()}
 	item := func(id int, name string, seeds int64) candidate {
-		return candidate{torrent: torrent{hash(id), name, 1 << 30, seeds}, metadata: parseMetadata(name)}
+		return candidate{torrent: torrent{hash(id), name, 1 << 30, seeds}, metadata: parseTorrentName(name).metadata}
 	}
 	items := []candidate{
 		item(1, "Example 2020 1080p BluRay x264", 100),
@@ -361,7 +361,7 @@ func TestTorBoxPrefersReleaseGroupsOverSeriesPacks(t *testing.T) {
 		"Show S01 1080p WEB x264-PACK",
 		"Show S01E02 2160p WEB x264",
 	} {
-		items = append(items, candidate{torrent: torrent{hash(i + 1), name, 1 << 30, 5}, metadata: parseMetadata(name)})
+		items = append(items, candidate{torrent: torrent{hash(i + 1), name, 1 << 30, 5}, metadata: parseTorrentName(name).metadata})
 	}
 	// More seeders must not outweigh pack coverage or a release group.
 	items[0].Seeds = 100

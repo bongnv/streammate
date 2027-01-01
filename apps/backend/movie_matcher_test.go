@@ -67,7 +67,7 @@ func TestMatcherResumesAndRespectsPortal(t *testing.T) {
 }
 
 func TestMatchMovieUsesFirstResult(t *testing.T) {
-	key := movieFromPath("The Hobbit (Extended Edition)/1. The Hobbit An Unexpected Journey (2012).mkv")
+	key := movieFileKey(parseTorrentFilePath("The Hobbit (Extended Edition)/1. The Hobbit An Unexpected Journey (2012).mkv"))
 	for _, tc := range []struct {
 		name, results string
 		want          int64

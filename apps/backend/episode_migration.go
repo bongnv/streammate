@@ -38,7 +38,7 @@ func backfillEpisodes(ctx context.Context, tx *sql.Tx) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		target := media{Kind: series, ImdbID: t.ImdbID, Season: seasonHint(t.Name, 1)}
+		target := media{Kind: series, ImdbID: t.ImdbID, Season: chooseSeason(parseTorrentName(t.Name).season, 1)}
 		classifyFiles(files, target, movieKey{})
 		for _, f := range files {
 			if f.Season == nil || f.pending() {
