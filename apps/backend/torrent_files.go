@@ -141,9 +141,9 @@ func (s *storage) inventory(ctx context.Context, hash string, target media, cach
 	if err := classifyTorrentInventory(ctx, tx, name, target, files); err != nil {
 		return nil, err
 	}
-	// Saved IDs and assignments win over the new classification.
+	// Saved IDs and assignments win. Only movie packs retry older files as the inventory grows.
 	for i, f := range saved {
-		if f.ImdbID == 0 && f.Lookup == lookupNone && files[i].Lookup != lookupNone {
+		if target.Kind == movie && f.ImdbID == 0 && f.Lookup == lookupNone && files[i].Lookup != lookupNone {
 			if err := startMovieLookup(ctx, tx, hash, f.ID, files[i].Lookup); err != nil {
 				return nil, err
 			}

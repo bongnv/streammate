@@ -138,7 +138,7 @@ export function TorrentDetails({
                 )}
               </Field>
               <Field label="File size">{formatFileSize(row.size)}</Field>
-              <Field label="Seeders">{row.seeders}</Field>
+              <Field label="Seeders">{String(row.seeders)}</Field>
             </Stack>
           </Paper>
           <TorrentFiles key={row.hash} torrent={row} {...saveProps} />

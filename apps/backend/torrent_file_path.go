@@ -20,6 +20,9 @@ var (
 	episodeTag    = regexp.MustCompile(`(?i)(?:\b|_)E(\d{1,3})(?:\b|_)`)
 	seasonTag     = regexp.MustCompile(`(?i)(?:\b|_)(?:S|Season[ ._-]+)(\d{1,2})(?:\b|_|E\d)`)
 
+	seriesFolder    = regexp.MustCompile(`(?i)^Series[ ._-]+(\d{1,2})(?:[ ._]*(?:-|to)[ ._]*(\d{1,2}))?$`)
+	episodeFileName = regexp.MustCompile(`(?i)^Episode[ ._-]+(\d{1,3})(?:\b|_)`)
+
 	compactEpisode   = regexp.MustCompile(`(?:^|[ ._-])(\d{1,2})(\d{2})(?:[ ._-]|$)`)
 	looseEpisode     = regexp.MustCompile(`(?:^|[ ._-])(\d{1,2})\.[a-zA-Z0-9]+$`)
 	combinedEpisodes = regexp.MustCompile(`(?i)(?:s\d{1,2}[ ._-]*e|\d{1,2}x|\bepisode[ ._-]*|\be)\d{1,3}(?:[ .,_+&-]*(?:s\d{1,2})?(?:e(?:pisode)?|x)[ ._-]*\d{1,3}|[ ._]*(?:-|,|&|\+|to|and)[ ._]*(?:(?:s?\d{1,2}[xe]|e(?:pisode)?)[ ._-]*)?\d{1,3}\b)`)
@@ -49,7 +52,7 @@ type filePathInfo struct {
 	compact                                    episodeNumber
 	track, trailingNumber                      *int
 	extra, split, multipleEpisodes, trackRange bool
-	conflictingSeason                          bool
+	conflictingSeason, wordedEpisodePath       bool
 }
 
 func parseTorrentFilePath(name string) filePathInfo {
@@ -80,12 +83,26 @@ func parseTorrentFilePath(name string) filePathInfo {
 	if info.episode.season.present {
 		info.conflictingSeason = info.season.present && info.season.value != info.episode.season.value
 		info.season = info.episode.season
-	} else if !info.season.present {
+	} else {
 		for dir := path.Dir(name); dir != "." && dir != "/"; dir = path.Dir(dir) {
-			if season := readSeasonTag(path.Base(dir)); season.present {
-				info.season = season
-				break
+			season, worded := readFolderSeason(path.Base(dir))
+			if !season.present {
+				continue
 			}
+			if !info.season.present {
+				info.season, info.wordedEpisodePath = season, worded
+			} else if season.value != ambiguousSeason && info.season.value != season.value {
+				info.conflictingSeason = true
+			}
+		}
+	}
+	// Treat a spelled-out episode prefix as a tag only with season evidence from the path.
+	if !info.episode.present && info.season.present {
+		if match := episodeFileName.FindStringSubmatch(releaseName); match != nil {
+			episode := integer(match[1])
+			info.episode = episodeNumber{number: episode, present: true}
+			info.EpisodeFrom, info.EpisodeTo = episode, episode
+			info.wordedEpisodePath = true
 		}
 	}
 	if !facts.yearToken {
@@ -125,6 +142,16 @@ func readEpisodeTag(name string) (episodeNumber, int) {
 		return episodeNumber{number: integer(name[match[2]:match[3]]), present: true}, match[0]
 	}
 	return episodeNumber{}, -1
+}
+
+func readFolderSeason(name string) (season seasonNumber, worded bool) {
+	if match := seriesFolder.FindStringSubmatch(name); match != nil {
+		if match[2] != "" {
+			return seasonNumber{ambiguousSeason, true}, true
+		}
+		return seasonNumber{integer(match[1]), true}, true
+	}
+	return readSeasonTag(name), false
 }
 
 func readSeasonTag(name string) seasonNumber {

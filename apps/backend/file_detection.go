@@ -69,6 +69,10 @@ func seriesEpisode(info filePathInfo, fallback int) (season, episode int, format
 		return season, *info.track, numberedEpisode
 	}
 	if info.dashed.present {
+		// A bare pair such as 6-8 is not enough to override a different season in the path.
+		if info.conflictingSeason || (info.season.present && season != ambiguousSeason && season != info.dashed.season.value) {
+			return ambiguousSeason, 0, taggedEpisode
+		}
 		return info.dashed.season.value, info.dashed.number, taggedEpisode
 	}
 	return 0, 0, noEpisode
@@ -98,7 +102,7 @@ func classifyFiles(files []torrentFile, target media, parent movieKey) {
 			s, e, format := seriesEpisode(info, target.Season)
 			// Track numbers can coexist with compact or bare numbered files.
 			tagged = tagged || format == taggedEpisode
-			if s == ambiguousSeason {
+			if s == ambiguousSeason || (info.wordedEpisodePath && info.conflictingSeason) {
 				ambiguous = true
 			} else if format != noEpisode {
 				f.ImdbID, f.Season, f.Episode = target.ImdbID, &s, &e
@@ -110,8 +114,17 @@ func classifyFiles(files []torrentFile, target media, parent movieKey) {
 		}
 		main = append(main, i)
 	}
-	if target.Kind == series && !tagged && !ambiguous {
-		assignNumberedEpisodes(files, parsed, target)
+	if target.Kind == series {
+		if !tagged && !ambiguous {
+			assignNumberedEpisodes(files, parsed, target)
+		}
+		for i := range files {
+			f, info := &files[i], parsed[i]
+			if f.ImdbID == 0 && f.Size >= minFileSize && f.Size <= maxFileSize && isVideoExtension(info.extension) &&
+				!info.extra && !info.split && !info.multipleEpisodes && !info.trackRange {
+				f.Lookup = lookupReview
+			}
+		}
 		return
 	}
 	if ambiguous || len(main) == 0 {

@@ -284,7 +284,7 @@ func TestStreamUsesStoredTorrentOnFirstAndFreshRequests(t *testing.T) {
 	ctx := t.Context()
 	store := testStore(t, ":memory:")
 	if _, err := store.createTorrent(ctx, indexedTorrent{
-		torrent: torrent{testHash, "Example 1080p", 700000000, 5}, ImdbID: 1234,
+		torrent: torrent{testHash, "Example 1080p", 700000000, 0}, ImdbID: 1234, UpdatedAt: time.Now().UnixMilli(),
 	}); err != nil {
 		t.Fatal(err)
 	}

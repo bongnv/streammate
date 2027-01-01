@@ -11,7 +11,8 @@ func TestAdminReprocessFilesUsesSeriesInventoryRules(t *testing.T) {
 			(?,'06. Unknown season.mkv',200000000,2), (?,'Season 2/07. Numbered.mkv',200000000,2),
 			(?,'Show.S02E08.mkv',200000000,0), (?,'Show.S02E09.mkv',200000000,1);
 		INSERT INTO torrent_file(hash,path,size,imdb_id,season,episode) VALUES (?,'Show.S02E10.mkv',200000000,2222,3,7);
-	`, testHash, testHash, testHash, testHash, testHash, testHash, testHash, testHash); err != nil {
+		INSERT INTO torrent_file(hash,path,size,lookup_state) VALUES (?,'Series 2/Episode 01 - All Present If Not Correct.avi',200000000,2);
+	`, testHash, testHash, testHash, testHash, testHash, testHash, testHash, testHash, testHash); err != nil {
 		t.Fatal(err)
 	}
 	h := (&server{store: store, keys: configSet("secret", false)}).routes()
@@ -33,7 +34,7 @@ func TestAdminReprocessFilesUsesSeriesInventoryRules(t *testing.T) {
 		Report fileReprocessReport
 	}
 	got := decode[response](t, request(t, h, "POST", url, auth, "", 200))
-	if got.Report != (fileReprocessReport{Assigned: 2, NeedsReview: 2}) || len(got.Files) != 7 {
+	if got.Report != (fileReprocessReport{Assigned: 3, NeedsReview: 2}) || len(got.Files) != 8 {
 		t.Fatalf("result: %+v", got)
 	}
 	check := func(index, season, episode int, code string) {
@@ -46,6 +47,7 @@ func TestAdminReprocessFilesUsesSeriesInventoryRules(t *testing.T) {
 	check(0, 2, 3, "tt0001234")
 	check(3, 2, 7, "tt0001234")
 	check(6, 3, 7, "tt0002222")
+	check(7, 2, 1, "tt0001234")
 	if !got.Files[1].Fallback || !got.Files[2].Fallback || got.Files[4].ImdbCode != nil || got.Files[4].Fallback || !got.Files[5].Pending {
 		t.Fatalf("changed ineligible files: %+v", got.Files)
 	}

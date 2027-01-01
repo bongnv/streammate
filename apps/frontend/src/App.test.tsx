@@ -412,6 +412,29 @@ describe("App", () => {
     expect(screen.getByDisplayValue("movie")).toBeTruthy();
     expect(getTorrentByHash).not.toHaveBeenCalled();
   });
+  test("opens the torrent details after editing from IMDb results", async () => {
+    await searchRows([torrent]);
+    const updated = { ...torrent, name: "Movie renamed" };
+    vi.mocked(updateTorrent).mockResolvedValue(updated);
+    vi.mocked(getFiles).mockResolvedValue({ files: [], torrent: updated });
+    await rowAction("Edit");
+    const name = within(screen.getByRole("dialog")).getByLabelText(/name/i);
+    await userEvent.clear(name);
+    await userEvent.type(name, updated.name);
+    await confirm("Save");
+
+    expect(
+      await screen.findByRole("heading", { name: updated.name }),
+    ).toBeTruthy();
+    expect(window.location.hash).toBe(`#/hash/${torrent.hash}?from=imdb`);
+    expect(getTorrentByHash).not.toHaveBeenCalled();
+    await userEvent.click(
+      screen.getByRole("link", { name: "Back to results" }),
+    );
+    expect(
+      await screen.findByRole("link", { name: updated.name }),
+    ).toBeTruthy();
+  });
   test("clicking a torrent IMDb ID opens its search in the portal", async () => {
     setSecretKey("secret");
     window.history.replaceState(null, "", `/#/hash/${torrent.hash}`);
@@ -496,6 +519,18 @@ describe("App", () => {
     await waitFor(() =>
       expect(cacheTorrent).toHaveBeenCalledWith(torrent.hash),
     );
+  });
+
+  test("shows zero seeders on the torrent details page", async () => {
+    setSecretKey("secret");
+    const row = { ...torrent, seeders: 0 };
+    window.history.replaceState(null, "", `/#/hash/${row.hash}`);
+    vi.mocked(getTorrentByHash).mockResolvedValue(row);
+    vi.mocked(getFiles).mockResolvedValue({ files: [], torrent: row });
+    renderApp();
+
+    const label = await screen.findByText("Seeders");
+    expect(label.nextElementSibling?.textContent).toBe("0");
   });
 
   test("reprocesses all review files and reports counts without a cache request", async () => {

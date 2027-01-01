@@ -65,6 +65,9 @@ func run() error {
 	if err := store.assignReviewedSeriesEpisodes(ctx); err != nil {
 		return fmt.Errorf("assign reviewed series episodes: %w", err)
 	}
+	if err := store.assignWordedEpisodes(ctx); err != nil {
+		return fmt.Errorf("assign worded episodes: %w", err)
+	}
 	if err := store.retryReviewedMovies(ctx); err != nil {
 		return fmt.Errorf("queue reviewed movie retries: %w", err)
 	}

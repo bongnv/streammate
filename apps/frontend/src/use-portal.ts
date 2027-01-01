@@ -206,6 +206,10 @@ export function usePortal(onError: (error: unknown) => string) {
     if (saved.hash === hash) setLookup({ hash, row: saved });
     open(null);
   }
+  function onEdited(saved: TorrentDto) {
+    onSaved(saved);
+    if (page !== "hash") window.location.hash = detailUrl(saved.hash, page);
+  }
   return {
     page,
     imdb: {
@@ -246,6 +250,7 @@ export function usePortal(onError: (error: unknown) => string) {
     dialog,
     actions: { open, runCacheAction, busy },
     saveProps: { onSaved, onClose: () => open(null), onError },
+    onEdited,
   };
 }
 function getCacheSuccessMessage(result: CacheTorrentResult): string {

@@ -331,15 +331,13 @@ func (s *storage) index(ctx context.Context, key string, imdbID int64, torrents 
 		ON CONFLICT(hash) DO UPDATE SET seeders = excluded.seeders, updated_at = excluded.updated_at
 		WHERE indexed_torrent.imdb_id = excluded.imdb_id AND indexed_torrent.archived = 0
 		AND indexed_torrent.seeders >= 0 AND indexed_torrent.seeders < excluded.seeders
-		AND indexed_torrent.updated_at < ?
 	`)
 	if err != nil {
 		return err
 	}
 	defer stmt.Close()
-	cutoff := now.Add(-90 * 24 * time.Hour).UnixMilli()
 	for _, t := range torrents {
-		if _, err := stmt.ExecContext(ctx, t.Hash, imdbID, t.Name, t.Size, t.Seeds, now.UnixMilli(), cutoff); err != nil {
+		if _, err := stmt.ExecContext(ctx, t.Hash, imdbID, t.Name, t.Size, t.Seeds, now.UnixMilli()); err != nil {
 			return err
 		}
 	}

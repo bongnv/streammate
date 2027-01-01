@@ -184,6 +184,9 @@ func TestIndexWritesPreserveExistingOwnership(t *testing.T) {
 	if err := store.index(ctx, "1234", 1234, newRows, now); err != nil {
 		t.Fatal(err)
 	}
+	if err := store.index(ctx, "1234", 1234, []torrent{{own, "New", 500000000, 1}}, now.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
 	for _, want := range []struct {
 		hash          string
 		imdbID, seeds int64

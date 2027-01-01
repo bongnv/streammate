@@ -113,7 +113,7 @@ function ImdbSummary({ details, lastIndexedAt }: ImdbLookup) {
 }
 
 export function Portal({ onError }: { onError: (error: unknown) => string }) {
-  const { page, imdb, torrent, review, dialog, actions, saveProps } =
+  const { page, imdb, torrent, review, dialog, actions, saveProps, onEdited } =
     usePortal(onError);
   return (
     <Stack gap="lg">
@@ -218,7 +218,11 @@ export function Portal({ onError }: { onError: (error: unknown) => string }) {
         <ArchiveDialog {...saveProps} torrent={dialog.torrent} />
       )}
       {dialog?.type === "edit" && (
-        <TorrentEditor {...saveProps} torrent={dialog.torrent} />
+        <TorrentEditor
+          {...saveProps}
+          onSaved={onEdited}
+          torrent={dialog.torrent}
+        />
       )}
       {dialog?.type === "create" && (
         <TorrentEditor

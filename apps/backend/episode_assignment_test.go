@@ -119,6 +119,12 @@ func TestNumberedSeriesFiles(t *testing.T) {
 		{"Show", "01. Show.S02E03.mkv", 1, 2, 3},
 		{"Show.S01-S03", "01. Pilot.mkv", 1, 0, 0},
 		{"Show.S01-S03", "Season 3/01. Pilot.mkv", 1, 3, 1},
+		{"Mind Your Language", "Mind Your Language/Series 2/Episode 01 - All Present If Not Correct.avi", 1, 2, 1},
+		{"Show", "Season 2/Episode 03 - Return.mkv", 1, 2, 3},
+		{"Show", "Series 2/E03 - Return.mkv", 1, 2, 3},
+		{"Show", "Season 1/Series 2-3/Episode 01 - Unknown season.mkv", 1, 0, 0},
+		{"Show", "Series 2/Episode 01 and Episode 02 - Double.avi", 1, 0, 0},
+		{"Show", "Episode 01 - Unknown season.mkv", 1, 0, 0},
 		{"Show", "01. Pilot.S01E01E02.mkv", 1, 0, 0},
 		{"Show", "01 - 02 - Double.mkv", 1, 0, 0},
 		{"Show", "Extras/01. Preview.mkv", 1, 0, 0},
@@ -158,5 +164,44 @@ func TestNumberedTitlesDoNotHideOtherEpisodes(t *testing.T) {
 				t.Errorf("with %s: missing episode %d", other, target.Episode)
 			}
 		}
+	}
+}
+
+func TestUnassignedSeriesVideosEnterReview(t *testing.T) {
+	ctx := t.Context()
+	store := seedStreamStore(t, []candidate{{torrent: torrent{testHash, "Show", 1 << 30, 1}}})
+	target := media{Kind: series, ImdbID: 1234, Season: 2, Episode: 1}
+	cached := []cachedFile{
+		{1, "Pilot.avi", minFileSize},
+		{2, "Show.S02E02.mkv", minFileSize},
+		{3, "Extras/Interview.mkv", minFileSize},
+		{4, "Show.S02E03E04.mkv", minFileSize},
+		{5, "Small.mkv", minFileSize - 1},
+		{6, "Oversize.mkv", maxFileSize + 1},
+		{7, "Season 3/Series 2/Episode 05.mkv", minFileSize},
+		{8, "Mind your Language Season 4/Mind Your Language 2 2 6-8 3 1 _PocketPC.avi", minFileSize},
+		{9, "Season 4/Show 4-08.avi", minFileSize},
+	}
+	files, err := store.inventory(ctx, testHash, target, cached)
+	if err != nil || len(files) != len(cached) {
+		t.Fatalf("inventory = %v, %v", files, err)
+	}
+	for i, want := range []lookupState{lookupReview, lookupNone, lookupNone, lookupNone, lookupNone, lookupNone, lookupReview, lookupReview, lookupNone} {
+		if f := files[i]; f.Lookup != want || (f.ImdbID != 0) != (i == 1 || i == 8) {
+			t.Errorf("file %q assigned to %d with lookup state %d; want state %d and only unambiguous episodes assigned", f.Path, f.ImdbID, f.Lookup, want)
+		}
+	}
+	if !files[8].matches(media{Kind: series, ImdbID: target.ImdbID, Season: 4, Episode: 8}) {
+		t.Errorf("matching season and dashed episode should be assigned: %+v", files[8])
+	}
+	if rows, err := store.reviewTorrents(ctx); err != nil || len(rows) != 1 || rows[0].FallbackCount != 3 {
+		t.Fatalf("review queue = %v, %v; want three unassigned series videos", rows, err)
+	}
+	if err := store.editFiles(ctx, testHash, fileEdit{ids: []int64{files[0].ID}}); err != nil {
+		t.Fatal(err)
+	}
+	files, err = store.inventory(ctx, testHash, target, append(cached, cachedFile{10, "Another title.avi", minFileSize}))
+	if err != nil || len(files) != 10 || files[0].Lookup != lookupNone || files[9].Lookup != lookupReview {
+		t.Fatalf("cache expansion should flag new videos only and preserve the clear: %v, %v", files, err)
 	}
 }

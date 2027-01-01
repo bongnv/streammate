@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.7.0
+
+### Added
+
+- Show newly discovered series videos in Needs review when Streammate cannot determine their episode. Conflicting season hints are not assigned automatically, and manually cleared files stay cleared when more files are discovered.
+
+### Fixed
+
+- Recognize paths such as `Series 2/Episode 01.avi`. A one time startup migration assigns matching files already in the database when the parent series is known and the numbering is unambiguous. Existing assignments are preserved.
+- Save a higher seeder count during indexing without waiting for the torrent record to age. Zero seeders still disqualify a torrent from stream results.
+- Display zero seeders in the portal. Saving an edit from torrent results now opens the edited torrent’s details.
+
 ## 3.6.9
 
 ### Fixed
