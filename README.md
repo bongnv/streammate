@@ -135,9 +135,9 @@ The portal stores your admin key in `localStorage` on this browser. Tabs on the 
 
 On **IMDb**, enter a code to see saved title details, the last index time, and all matching torrents, including matches on individual files. For a series, the last index time includes season and episode searches. This lookup reads SQLite only and skips details that are not stored. Filter by name or archive status and sort by size, seeders or last cached. The portal applies these controls to all results before pagination.
 
-Select a torrent name from a list or enter its hash on **Hash** to open it. You can copy the hash, request caching, edit, archive or restore from the detail page or the row menu. If a hash is not indexed, you can still request caching or create a record.
+Select a torrent name from a list or enter its hash on **Hash** to open it. Select the torrent’s IMDb ID to look it up on the portal’s **IMDb** page. You can copy the hash, request caching, edit, archive or restore from the detail page or the row menu. If a hash is not indexed, you can still request caching or create a record.
 
-**Review** lists torrents with file assignments that need review. Select a torrent to review its files.
+**Review** lists torrents with file assignments that need review. Select a torrent to review its files. In **Files**, select **Reprocess files** to run the initial classification rules on the saved list. Only unassigned files in Review can change. Matching movies are queued for the usual TMDB lookup, and series episodes can be assigned from the available season and episode clues. The parent IMDb ID must match an unambiguous cached movie or series record. This action does not check TorBox or request a download.
 
 **Files** shows all videos Streammate has seen for the torrent across TorBox cache checks. Only files present in the current TorBox response can be offered for playback. When a check reveals a new video, Streammate keeps saved assignments and retries matching eligible unassigned movies, including files cleared in the portal.
 

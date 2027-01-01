@@ -11,7 +11,7 @@ import {
   type ImdbLookup,
   type TorrentDto,
 } from "./api/torrents";
-import { detailUrl, usePortalRoute } from "./portal-route";
+import { detailUrl, imdbUrl, usePortalRoute } from "./portal-route";
 import {
   canonicalImdb,
   defaults,
@@ -24,6 +24,10 @@ type Dialog =
   | { type: "archive" | "edit"; torrent: TorrentDto };
 type Review = { rows: TorrentDto[] } | { error: string };
 type Lookup = { hash: string; row?: TorrentDto; error?: string };
+type ImdbSearch = { code: string } & (
+  | { result: ImdbLookup }
+  | { error: string }
+);
 type CacheAction = "cache" | "reset";
 export type Actions = {
   runCacheAction: (hash: string, action: CacheAction) => void;
@@ -43,11 +47,17 @@ export function usePortal(onError: (error: unknown) => string) {
   const route = usePortalRoute();
   const { page } = route;
   const { hash, from } = route.page === "hash" ? route : {};
-  const [imdbQuery, setImdbQuery] = useState("");
-  const [imdbResult, setImdbResult] = useState<ImdbLookup | null>(null);
+  const imdbCode = route.page === "imdb" ? route.imdbCode : undefined;
+  const [imdbQuery, setImdbQuery] = useState(imdbCode ?? "");
+  const [imdbSearch, setImdbSearch] = useState<ImdbSearch | null>(null);
   const [imdbOptions, setImdbOptions] = useState(defaults);
-  const [imdbError, setImdbError] = useState("");
-  const [searchingImdb, setSearchingImdb] = useState(false);
+  const [imdbValidation, setImdbValidation] = useState("");
+  const [imdbRefresh, refreshImdb] = useState(0);
+  const savedImdbResult =
+    imdbSearch && "result" in imdbSearch ? imdbSearch.result : null;
+  const currentImdbSearch =
+    !imdbCode || imdbSearch?.code === imdbCode ? imdbSearch : null;
+  const searchingImdb = Boolean(imdbCode && !currentImdbSearch);
   const [hashQuery, setHashQuery] = useState("");
   const [hashError, setHashError] = useState("");
   const [review, setReview] = useState<Review | null>(null);
@@ -58,7 +68,7 @@ export function usePortal(onError: (error: unknown) => string) {
   const reviewRows = review && "rows" in review ? review.rows : undefined;
   const sourceRows =
     from === "imdb"
-      ? imdbResult?.torrents
+      ? savedImdbResult?.torrents
       : from === "review"
         ? reviewRows
         : undefined;
@@ -104,24 +114,39 @@ export function usePortal(onError: (error: unknown) => string) {
     };
   }, [page, review, onError]);
 
-  async function searchImdb() {
+  useEffect(() => {
+    if (!imdbCode) return;
+    let cancelled = false;
+    setImdbQuery(imdbCode);
+    setImdbValidation("");
+    lookupImdb(imdbCode).then(
+      (result) => {
+        if (cancelled) return;
+        setImdbSearch({ code: imdbCode, result });
+        setImdbOptions(defaults);
+      },
+      (error: unknown) => {
+        if (!cancelled)
+          setImdbSearch({ code: imdbCode, error: onError(error) });
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [imdbCode, imdbRefresh, onError]);
+
+  function searchImdb() {
     if (searchingImdb) return;
     const value = imdbQuery.trim().toLowerCase();
     if (!isImdb(value)) {
-      setImdbError("Enter an IMDb code or 0 for legacy archives.");
+      setImdbValidation("Enter an IMDb code or 0 for legacy archives.");
       return;
     }
-    setImdbError("");
-    setSearchingImdb(true);
-    setImdbResult(null);
-    try {
-      setImdbResult(await lookupImdb(canonicalImdb(value)));
-      setImdbOptions(defaults);
-    } catch (e) {
-      setImdbError(onError(e));
-    } finally {
-      setSearchingImdb(false);
-    }
+    const code = canonicalImdb(value);
+    setImdbValidation("");
+    setImdbSearch(null);
+    if (code === imdbCode) refreshImdb((current) => current + 1);
+    else window.location.hash = imdbUrl(code);
   }
 
   function searchHash() {
@@ -157,18 +182,22 @@ export function usePortal(onError: (error: unknown) => string) {
     }
   }
   function onSaved(saved: TorrentDto) {
-    setImdbResult(
-      (current) =>
-        current && {
-          ...current,
+    setImdbSearch((current) => {
+      if (!current || !("result" in current)) return current;
+      const { result } = current;
+      return {
+        ...current,
+        result: {
+          ...result,
           torrents: reconcile(
-            current.torrents,
+            result.torrents,
             saved,
-            saved.imdbCode === current.imdbCode ||
-              saved.relatedImdbCodes?.includes(current.imdbCode) === true,
+            saved.imdbCode === result.imdbCode ||
+              saved.relatedImdbCodes?.includes(result.imdbCode) === true,
           ),
         },
-    );
+      };
+    });
     setReview((current) =>
       current && "rows" in current
         ? { rows: reconcile(current.rows, saved, Boolean(saved.fallbackCount)) }
@@ -183,8 +212,15 @@ export function usePortal(onError: (error: unknown) => string) {
       query: imdbQuery,
       setQuery: setImdbQuery,
       search: searchImdb,
-      result: imdbResult,
-      error: imdbError,
+      result:
+        currentImdbSearch && "result" in currentImdbSearch
+          ? currentImdbSearch.result
+          : null,
+      error:
+        imdbValidation ||
+        (currentImdbSearch && "error" in currentImdbSearch
+          ? currentImdbSearch.error
+          : ""),
       loading: searchingImdb,
       options: imdbOptions,
       setOptions: setImdbOptions,

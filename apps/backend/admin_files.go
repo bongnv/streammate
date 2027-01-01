@@ -45,6 +45,10 @@ func (s *server) writeTorrent(w http.ResponseWriter, r *http.Request, status int
 }
 
 func (s *server) files(w http.ResponseWriter, r *http.Request, hash string) error {
+	return s.writeFiles(w, r, hash, nil)
+}
+
+func (s *server) writeFiles(w http.ResponseWriter, r *http.Request, hash string, report *fileReprocessReport) error {
 	t, err := s.store.findTorrent(r.Context(), hash)
 	if err != nil {
 		return err
@@ -70,7 +74,11 @@ func (s *server) files(w http.ResponseWriter, r *http.Request, hash string) erro
 		}
 		out = append(out, dto)
 	}
-	writeJSON(w, 200, map[string]any{"files": out, "torrent": relatedDTO(t, files)})
+	writeJSON(w, 200, struct {
+		Files   []fileDTO            `json:"files"`
+		Torrent torrentDTO           `json:"torrent"`
+		Report  *fileReprocessReport `json:"report,omitempty"`
+	}{out, relatedDTO(t, files), report})
 	return nil
 }
 

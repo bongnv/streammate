@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { canonicalImdb, isImdb } from "./utils/torrent-results";
 
 export const pageUrls = {
   imdb: "#/imdb",
@@ -8,8 +9,13 @@ export const pageUrls = {
 
 export type ListPage = "imdb" | "review";
 type PortalRoute =
-  | { page: ListPage }
+  | { page: "imdb"; imdbCode?: string }
+  | { page: "review" }
   | { page: "hash"; hash?: string; from?: ListPage };
+
+export function imdbUrl(code: string) {
+  return `${pageUrls.imdb}/${code}`;
+}
 
 export function detailUrl(hash: string, from?: ListPage) {
   return `${pageUrls.hash}/${hash}${from ? `?from=${from}` : ""}`;
@@ -27,7 +33,15 @@ export function usePortalRoute(): PortalRoute {
   const detail = location.match(
     /^#\/(?:hash|torrents)\/([0-9a-f]{40})(?:\?from=(imdb|review))?$/i,
   );
-  if (!detail) return { page: "imdb" };
+  if (!detail) {
+    const code = location.startsWith(`${pageUrls.imdb}/`)
+      ? location.slice(pageUrls.imdb.length + 1).toLowerCase()
+      : "";
+    return {
+      page: "imdb",
+      imdbCode: isImdb(code) ? canonicalImdb(code) : undefined,
+    };
+  }
   const from = detail[2]?.toLowerCase();
   return {
     page: "hash",

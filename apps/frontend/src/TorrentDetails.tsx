@@ -20,7 +20,7 @@ import type { SaveProps } from "./use-save-torrent";
 import { Icon } from "./Icon";
 import { CopyHash, TorrentActions } from "./TorrentActions";
 import { Timestamp, useMinute } from "./Timestamp";
-import { pageUrls, type ListPage } from "./portal-route";
+import { imdbUrl, pageUrls, type ListPage } from "./portal-route";
 import type { Actions } from "./use-portal";
 import { formatFileSize } from "./utils/file-size";
 
@@ -134,13 +134,7 @@ export function TorrentDetails({
                 {row.imdbCode === "0" ? (
                   "Unknown"
                 ) : (
-                  <Anchor
-                    href={`https://www.imdb.com/title/${row.imdbCode}/`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    {row.imdbCode} ↗
-                  </Anchor>
+                  <Anchor href={imdbUrl(row.imdbCode)}>{row.imdbCode}</Anchor>
                 )}
               </Field>
               <Field label="File size">{formatFileSize(row.size)}</Field>

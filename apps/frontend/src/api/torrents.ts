@@ -449,3 +449,29 @@ export function updateFiles(hash: string, body: FileEdit) {
     { method: "PUT", body },
   ).then(normalizeFiles);
 }
+
+export function reprocessFiles(hash: string) {
+  return apiRequest<unknown>(
+    `/api/torrents/${encodeURIComponent(hash)}/files/reprocess`,
+    { method: "POST" },
+  ).then((raw) => {
+    const result = normalizeFiles(raw);
+    const report = isRecord(raw) ? raw.report : undefined;
+    if (
+      !isRecord(report) ||
+      !nonnegative(report.assigned) ||
+      !nonnegative(report.queued) ||
+      !nonnegative(report.needsReview)
+    ) {
+      throw new ApiError(500, "Invalid file reprocessing report", raw);
+    }
+    return {
+      ...result,
+      report: {
+        assigned: report.assigned,
+        queued: report.queued,
+        needsReview: report.needsReview,
+      },
+    };
+  });
+}

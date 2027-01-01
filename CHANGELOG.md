@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.6.7
+
+### Added
+
+- Reprocess a torrent’s unassigned files in Review using the same rules as first indexing. Existing assignments, cleared files, and pending lookups are not changed.
+
+### Changed
+
+- Selecting a torrent’s IMDb ID opens the portal’s IMDb results for that code instead of going to IMDb.com.
+
 ## 3.6.6
 
 ### Fixed

@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"log"
 	"path"
 	"slices"
@@ -138,27 +137,11 @@ func (s *storage) inventory(ctx context.Context, hash string, target media, cach
 	if files == nil {
 		return saved, nil
 	}
-	parsedName := parseTorrentName(name)
-	var parent movieKey
-	if target.Kind == movie && len(files) > 1 {
-		var title string
-		var year sql.NullInt64
-		err = tx.QueryRowContext(ctx, `SELECT title,first_year FROM tmdb_title WHERE kind='movie' AND imdb_code=? ORDER BY checked_at DESC LIMIT 1`, fmt.Sprintf("tt%07d", owner)).Scan(&title, &year)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return nil, err
-		}
-		parent = movieKey{cleanMovieTitle(title), int(year.Int64)}
-		if parent.title == "" || parent.year == 0 {
-			parent = movieTorrentKey(parsedName)
-		}
-	}
-	// Run detection on a separate copy so that saved IDs, assignments and
-	// episode corrections always win. Only unassigned files can retry.
 	target.ImdbID = owner
-	if target.Kind == series {
-		target.Season = chooseSeason(parsedName.season, target.Season)
+	if err := classifyTorrentInventory(ctx, tx, name, target, files); err != nil {
+		return nil, err
 	}
-	classifyFiles(files, target, parent)
+	// Saved IDs and assignments win over the new classification.
 	for i, f := range saved {
 		if f.ImdbID == 0 && f.Lookup == lookupNone && files[i].Lookup != lookupNone {
 			if err := startMovieLookup(ctx, tx, hash, f.ID, files[i].Lookup); err != nil {
@@ -196,6 +179,28 @@ func (s *storage) inventory(ctx context.Context, hash string, target media, cach
 	}
 	log.Printf("new torrent videos: mapped=%d pending=%d unassigned=%d", mapped, pending, len(files)-len(saved)-mapped-pending)
 	return files, nil
+}
+
+func classifyTorrentInventory(ctx context.Context, tx *sql.Tx, name string, target media, files []torrentFile) error {
+	parsedName := parseTorrentName(name)
+	var parent movieKey
+	if target.Kind == movie && len(files) > 1 {
+		var title string
+		var year sql.NullInt64
+		err := tx.QueryRowContext(ctx, `SELECT title,first_year FROM tmdb_title WHERE kind='movie' AND imdb_code=? ORDER BY checked_at DESC LIMIT 1`, adminImdbCode(target.ImdbID)).Scan(&title, &year)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		parent = movieKey{cleanMovieTitle(title), int(year.Int64)}
+		if parent.title == "" || parent.year == 0 {
+			parent = movieTorrentKey(parsedName)
+		}
+	}
+	if target.Kind == series {
+		target.Season = chooseSeason(parsedName.season, target.Season)
+	}
+	classifyFiles(files, target, parent)
+	return nil
 }
 
 func (m media) episodePair() (*int, *int) {

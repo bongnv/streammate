@@ -12,12 +12,19 @@ export function useSaveTorrent({
 }: Pick<SaveProps, "onSaved" | "onError">) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  async function save(action: () => Promise<TorrentDto>, message: string) {
+  async function save<T extends TorrentDto>(
+    action: () => Promise<T>,
+    message: string | ((result: T) => string),
+  ) {
     setSaving(true);
     setError("");
     try {
-      onSaved(await action());
-      notifications.show({ message, color: "teal" });
+      const result = await action();
+      onSaved(result);
+      notifications.show({
+        message: typeof message === "string" ? message : message(result),
+        color: "teal",
+      });
     } catch (e) {
       setError(onError(e));
     } finally {

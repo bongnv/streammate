@@ -55,6 +55,7 @@ func (s *server) routes() http.Handler {
 		api.Post("/torrents", send(s.create))
 		api.Get("/torrents/{hash}/files", send(s.adminHash(s.files)))
 		api.Put("/torrents/{hash}/files", send(s.adminHash(s.editFiles)))
+		api.Post("/torrents/{hash}/files/reprocess", send(s.adminHash(s.reprocessFiles)))
 		api.Get("/torrents/{hash}", send(s.adminHash(s.get)))
 		api.Put("/torrents/{hash}", send(s.adminHash(s.update)))
 		api.Post("/torrents/{hash}/archive", send(s.adminHash(s.archive)))

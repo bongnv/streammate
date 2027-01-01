@@ -16,6 +16,7 @@ import {
 import { useEffect, useState } from "react";
 import {
   getFiles,
+  reprocessFiles,
   updateFiles,
   type FileEdit,
   type TorrentDto,
@@ -89,6 +90,29 @@ export function TorrentFiles({
         : "File assignments saved",
     );
   }
+  function reprocess() {
+    void save(
+      async () => {
+        const {
+          files,
+          torrent: saved,
+          report,
+        } = await reprocessFiles(torrent.hash);
+        setFiles(files);
+        setSelected([]);
+        setEditing(undefined);
+        return { ...saved, report };
+      },
+      ({ report }) =>
+        `${report.assigned} assigned, ${report.queued} queued, ${report.needsReview} still in Review.`,
+    );
+  }
+  const canReprocess =
+    !loading &&
+    !error &&
+    !torrent.archived &&
+    torrent.imdbCode !== "0" &&
+    files?.some((file) => file.fallback && !file.imdbCode);
   const retryIds =
     files?.filter((file) => file.canRetry).map((file) => file.id) ?? [];
   const canRetry =
@@ -101,6 +125,17 @@ export function TorrentFiles({
             Files
           </Title>
           <Group gap={6}>
+            {canReprocess && (
+              <Button
+                size="xs"
+                px={8}
+                variant="light"
+                disabled={saving}
+                onClick={reprocess}
+              >
+                Reprocess files
+              </Button>
+            )}
             {canRetry && (
               <Button
                 size="xs"

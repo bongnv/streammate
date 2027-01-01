@@ -14,6 +14,7 @@ import versionFile from "../../backend/VERSION?raw";
 import { App } from "./App";
 import {
   getFiles,
+  reprocessFiles,
   updateFiles,
   archiveTorrent,
   getTorrentByHash,
@@ -36,6 +37,7 @@ vi.mock("./api/torrents", async () => {
   return {
     ...actual,
     getFiles: vi.fn(),
+    reprocessFiles: vi.fn(),
     updateFiles: vi.fn(),
     createTorrent: vi.fn(),
     getTorrentByHash: vi.fn(),
@@ -72,6 +74,7 @@ describe("App", () => {
     window.localStorage.clear();
     vi.mocked(getFiles).mockReset().mockResolvedValue({ files: [], torrent });
     vi.mocked(updateFiles).mockReset();
+    vi.mocked(reprocessFiles).mockReset();
     vi.mocked(getTorrentByHash).mockReset();
     vi.mocked(restoreTorrent).mockReset();
     vi.mocked(updateTorrent).mockReset();
@@ -409,6 +412,42 @@ describe("App", () => {
     expect(screen.getByDisplayValue("movie")).toBeTruthy();
     expect(getTorrentByHash).not.toHaveBeenCalled();
   });
+  test("clicking a torrent IMDb ID opens its search in the portal", async () => {
+    setSecretKey("secret");
+    window.history.replaceState(null, "", `/#/hash/${torrent.hash}`);
+    vi.mocked(getTorrentByHash).mockResolvedValue(torrent);
+    mockImdb([torrent]);
+    renderApp();
+
+    const imdbLink = await screen.findByRole("link", {
+      name: torrent.imdbCode,
+    });
+    expect(imdbLink.getAttribute("href")).toBe(`#/imdb/${torrent.imdbCode}`);
+    expect(imdbLink.getAttribute("target")).toBeNull();
+    expect(lookupImdb).not.toHaveBeenCalled();
+    await userEvent.click(imdbLink);
+    expect(
+      await screen.findByRole("heading", { name: "IMDb lookup" }),
+    ).toBeTruthy();
+    expect(
+      await screen.findByRole("link", { name: torrent.name }),
+    ).toBeTruthy();
+    expect(screen.getByDisplayValue(torrent.imdbCode)).toBeTruthy();
+    expect(lookupImdb).toHaveBeenCalledTimes(1);
+    expect(lookupImdb).toHaveBeenCalledWith(torrent.imdbCode);
+  });
+
+  test("an IMDb lookup link works on direct load", async () => {
+    setSecretKey("secret");
+    window.history.replaceState(null, "", `/#/imdb/${torrent.imdbCode}`);
+    mockImdb([torrent]);
+    renderApp();
+    expect(
+      await screen.findByRole("link", { name: torrent.name }),
+    ).toBeTruthy();
+    expect(lookupImdb).toHaveBeenCalledWith(torrent.imdbCode);
+  });
+
   test("a direct link can retry a failure and invalid credentials return to login", async () => {
     setSecretKey("secret");
     window.history.replaceState(null, "", `/#/torrents/${torrent.hash}`);
@@ -457,6 +496,51 @@ describe("App", () => {
     await waitFor(() =>
       expect(cacheTorrent).toHaveBeenCalledWith(torrent.hash),
     );
+  });
+
+  test("reprocesses all review files and reports counts without a cache request", async () => {
+    setSecretKey("secret");
+    window.history.replaceState(null, "", `/#/hash/${torrent.hash}`);
+    vi.mocked(getTorrentByHash).mockResolvedValue(torrent);
+    const file = {
+      id: 1,
+      path: "Show.S01E02.mkv",
+      size: 200000000,
+      imdbCode: null,
+      season: null,
+      episode: null,
+      fallback: true,
+      lookupPending: false,
+      unsupported: false,
+      canRetry: false,
+    };
+    vi.mocked(getFiles).mockResolvedValue({ torrent, files: [file] });
+    vi.mocked(reprocessFiles).mockResolvedValue({
+      torrent,
+      files: [
+        {
+          ...file,
+          imdbCode: torrent.imdbCode,
+          season: 1,
+          episode: 2,
+          fallback: false,
+        },
+      ],
+      report: { assigned: 1, queued: 0, needsReview: 0 },
+    });
+    renderApp();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Reprocess files" }),
+    );
+    expect(
+      await screen.findByText("1 assigned, 0 queued, 0 still in Review."),
+    ).toBeTruthy();
+    expect(screen.getByText(`${torrent.imdbCode} · S1 E2`)).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Reprocess files" }),
+    ).toBeNull();
+    expect(reprocessFiles).toHaveBeenCalledWith(torrent.hash);
+    expect(cacheTorrent).not.toHaveBeenCalled();
   });
 
   test("reviews unassigned files and applies the torrent IMDb code from details", async () => {
