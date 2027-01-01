@@ -173,3 +173,46 @@ func TestReviewedMovieRetryAfterTrackPrefixFix(t *testing.T) {
 		t.Fatalf("retry after migration: %+v, %v", files, err)
 	}
 }
+
+func TestReviewedMovieRetryAfterBracketFix(t *testing.T) {
+	ctx := t.Context()
+	store := testStore(t, ":memory:")
+	if _, err := store.db.Exec(`
+		INSERT INTO streammate_migration(name) VALUES (?), (?);
+		INSERT INTO indexed_torrent(hash,imdb_id,name,size,seeders,updated_at) VALUES ('pack',1234,'Studio Ghibli',1000000000,1,1);
+		INSERT INTO torrent_file(id,hash,path,size,imdb_id,lookup_state) VALUES
+			(1,'pack','[AnimeRG] The Wind Rises (2013) [MULTI-AUDIO] [1080p] [x265] [pseudo].mkv',200000000,NULL,2),
+			(2,'pack','[AnimeRG] Cleared (1995).mkv',200000000,NULL,0),
+			(3,'pack','[AnimeRG] Confirmed (1996).mkv',200000000,1234,0);
+	`, retryReviewedMoviesMarker, retryAfterTrackPrefixFixMarker); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.retryReviewedMovies(ctx); err != nil {
+		t.Fatal(err)
+	}
+	files, err := readFiles(ctx, store.db, "pack")
+	if err != nil || len(files) != 3 || !files[0].pending() || files[0].ImdbID != 0 ||
+		files[1].Lookup != lookupNone || files[1].ImdbID != 0 ||
+		files[2].Lookup != lookupNone || files[2].ImdbID != 1234 {
+		t.Fatalf("after requeue: %+v, %v", files, err)
+	}
+	var searches int
+	client := newTMDBClient(testUpstream(func(r *http.Request) (int, string) {
+		searches++
+		query := r.URL.Query()
+		if r.URL.Path != "/3/search/movie" || query.Get("query") != "the wind rises" || query.Get("primary_release_year") != "2013" {
+			t.Errorf("unexpected search %s %v", r.URL.Path, query)
+		}
+		return 200, `{"results":[]}`
+	}), store, "token")
+	matcher := &movieMatcher{client: *client}
+	if err := matcher.sweep(ctx); err != nil || searches != 1 {
+		t.Fatalf("searches=%d, error=%v", searches, err)
+	}
+	if err := store.retryReviewedMovies(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := matcher.sweep(ctx); err != nil || searches != 1 {
+		t.Fatalf("migration requeued a second time: searches=%d, error=%v", searches, err)
+	}
+}

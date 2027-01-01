@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.6.5
+
+### Added
+
+- Recognize known release groups and encoders such as `AnimeRG`, `pseudo`, and `WeSLeY` in square brackets or parentheses when no explicit group suffix is present.
+
+### Fixed
+
+- Preserve movie titles between bracketed release tags so files such as The Wind Rises can be matched.
+- On startup, retry eligible unassigned movie files still in Review once with the updated parser. Confirmed and manually cleared files stay unchanged.
+
 ## 3.6.4
 
 ### Fixed

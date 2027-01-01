@@ -63,8 +63,8 @@ var (
 	// sitePrefix matches a site name before the title, as in
 	// "www.UIndex.org - Title" or "[ www.Site.com ] - Title".
 	sitePrefix    = regexp.MustCompile(`(?i)^\s*(?:www\.\S+|\[\s*www\.[^\]]+\])\s+-\s+`)
-	titleBrackets = regexp.MustCompile(`[[(].*[\])]`)
-	siteTag       = regexp.MustCompile(`\s*\[[^\[\]]*\]$`)
+	titleBrackets = regexp.MustCompile(`\[[^\[\]]*\]|\([^()]*\)`)
+	trailingTag   = regexp.MustCompile(`(?:` + titleBrackets.String() + `)$`)
 	bracketGroup  = regexp.MustCompile(`([A-Za-z0-9+]*)-\[([^\[\]]+)\]$`)
 	dashGroup     = regexp.MustCompile(`([A-Za-z0-9+]*)-([A-Za-z0-9]+)$`)
 )
@@ -201,16 +201,46 @@ func (r metadataRule) applyTo(m *metadata, name string) (int, bool) {
 	return match[0], true
 }
 
-// releaseGroup returns the group a name ends with, as in "...x264-FLUX" or
-// "...AAC5.1-[YTS.MX]". A trailing site tag such as "[eztv]" is ignored. The
-// group must come after the release details that start at offset, so a title
-// like "Ant-Man" is not a group. Format words such as "WEB-DL" or "DTS-HD"
-// that a metadata rule matches are not groups either.
+var knownReleaseGroups = [...]string{"AnimeRG", "pseudo", "WeSLeY"}
+
 func releaseGroup(name string, offset int) string {
-	name = strings.TrimSpace(trimVideoExtension(name))
+	// Explicit credits win, including when a site or another tag follows them.
+	for suffix := name; len(suffix) > offset; {
+		if group := explicitReleaseGroup(suffix, offset); group != "" {
+			return group
+		}
+		tag := trailingTag.FindStringIndex(suffix)
+		if tag == nil {
+			break
+		}
+		suffix = strings.TrimSpace(suffix[:tag[0]])
+	}
+	// A delimited tag can be anything. Only known names count as implicit credits.
+	for _, tag := range slices.Backward(titleBrackets.FindAllString(name, -1)) {
+		credit := strings.TrimSpace(tag[1 : len(tag)-1])
+		for _, group := range knownReleaseGroups {
+			if strings.EqualFold(credit, group) && !isFormatTag(credit) {
+				return group
+			}
+		}
+	}
+	return ""
+}
+
+func isFormatTag(tag string) bool {
+	for _, r := range slices.Concat(metadataRules, audioRules) {
+		if match := r.pattern.FindStringIndex(tag); match != nil && match[0] == 0 && match[1] == len(tag) {
+			return true
+		}
+	}
+	return false
+}
+
+// Only accept an explicit credit after the release details, so a title like
+// Ant-Man is not split. Also reject formats such as WEB-DL and DTS-HD.
+func explicitReleaseGroup(name string, offset int) string {
 	match := bracketGroup.FindStringSubmatchIndex(name)
 	if match == nil {
-		name = strings.TrimSpace(siteTag.ReplaceAllString(name, ""))
 		match = dashGroup.FindStringSubmatchIndex(name)
 	}
 	if match == nil || match[3] < offset {

@@ -8,10 +8,11 @@ import (
 const (
 	retryReviewedMoviesMarker      = "3269c79b_retry_reviewed_movies"
 	retryAfterTrackPrefixFixMarker = "c205c2ac_retry_reviewed_movies_after_track_prefix_fix"
+	retryAfterBracketFixMarker     = "7c06af7c_retry_reviewed_movies_after_title_bracket_fix"
 )
 
 func (s *storage) retryReviewedMovies(ctx context.Context) error {
-	for _, marker := range []string{retryReviewedMoviesMarker, retryAfterTrackPrefixFixMarker} {
+	for _, marker := range []string{retryReviewedMoviesMarker, retryAfterTrackPrefixFixMarker, retryAfterBracketFixMarker} {
 		if err := s.migrateOnce(ctx, marker, queueReviewedMovies); err != nil {
 			return err
 		}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -102,6 +103,8 @@ func TestTorrentNameAndFilePathShareReleaseRules(t *testing.T) {
 		{"[2019] 1917 1080p", "1917", 2019},
 		{"Pom Poko (1994) (1080p BluRay x265)", "Pom Poko", 1994},
 		{"Pom Poko (1994) [ 1080p BluRay x265 ]", "Pom Poko", 1994},
+		{"[AnimeRG] The Wind Rises (2013) [MULTI-AUDIO] [1080p] [x265] [pseudo]", "The Wind Rises", 2013},
+		{"[AnimeRG] Whisper of the Heart (1995) If You Listen Closely [MULTI-AUDIO] [1080p] [x265] [pseudo]", "Whisper of the Heart If You Listen Closely", 1995},
 		{"1917 1080p", "1917", 0},
 		{"Film (1986) [1990] 1080p", "Film", 0},
 	} {
@@ -186,6 +189,39 @@ func TestParseReleaseGroup(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			if got := parseTorrentName(test.name).metadata.Group; got != test.want {
 				t.Fatalf("group = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+func TestKnownReleaseGroupCredits(t *testing.T) {
+	for _, tc := range []struct{ name, want string }{
+		{"Studio Ghibli Complete Collection (1984-2023) (1080p BluRay x265 10-bit AAC) [WeSLeY]/9. Pom Poko (1994) (1080p BluRay x265 10-bit Eng 2.0 FLAC + Jap 2.0 FLAC) [WeSLeY].mkv", "WeSLeY"},
+		{"[AnimeRG] Studio Ghibli Film Collection (Movies From 1984-2016) [1080p] [BD] [Multi-Audio] [Multi-Sub] [HEVC] [x265] [Batch] [pseudo]/[AnimeRG] The Wind Rises (2013) [MULTI-AUDIO] [1080p] [x265] [pseudo].mkv", "pseudo"},
+		{"[AnimeRG] Movie [x265] [Multi-Audio] [Batch] [eztv]", "AnimeRG"},
+		{"(wesley) Movie 1080p", "WeSLeY"},
+		{"Movie ( PSEUDO )", "pseudo"},
+		{"[AnimeRG] Movie (PSEUDO) 1080p-FLUX", "FLUX"},
+		{"[AnimeRG] Movie 1080p-[NEWGROUP] [pseudo]", "NEWGROUP"},
+		{"Movie 1080p [SomeoneElse] [x265] [Batch] [eztv]", ""},
+		{"Movie pseudo (pseudo encoding) [notAnimeRG]", ""},
+		{"(pseudo] Movie 1080p", ""},
+		{"[AnimeRG] Pack/Movie 1080p.mkv", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := parseTorrentFilePath(tc.name).Group; got != tc.want {
+				t.Errorf("file group = %q, want %q", got, tc.want)
+			}
+			if torrent, _, hasFolder := strings.Cut(tc.name, "/"); hasFolder {
+				want := tc.want
+				if want == "" {
+					want = "AnimeRG"
+				}
+				if got := parseTorrentName(torrent).Group; got != want {
+					t.Errorf("torrent group = %q, want %q", got, want)
+				}
+			} else if got := parseTorrentName(tc.name).Group; got != tc.want {
+				t.Errorf("torrent group = %q, want %q", got, tc.want)
 			}
 		})
 	}
