@@ -101,7 +101,7 @@ func TestPartialSeasonRecheck(t *testing.T) {
 	check(2, 3, 1)
 }
 
-func TestPartialRechecksFollowNormalProbes(t *testing.T) {
+func TestProbeBatchKeepsRankForPartialInventories(t *testing.T) {
 	ctx := t.Context()
 	items := make([]candidate, cacheBatchSize+3)
 	for i := range items {
@@ -117,7 +117,7 @@ func TestPartialRechecksFollowNormalProbes(t *testing.T) {
 		t.Fatal(err)
 	}
 	batch, rest, err := store.nextProbeBatch(ctx, media{Kind: series, ImdbID: 1234, Season: 1, Episode: 2}, items)
-	if err != nil || len(batch) != cacheBatchSize || batch[0].Hash != wanted || len(rest) != 1 || batch[1].Hash != items[2].Hash {
+	if err != nil || len(batch) != cacheBatchSize || batch[0].Hash != items[2].Hash || batch[len(batch)-1].Hash != items[len(items)-2].Hash || len(rest) != 1 || rest[0].Hash != wanted {
 		t.Fatalf("unexpected probe order: %v, remaining %v, err=%v", batch, rest, err)
 	}
 }
@@ -145,9 +145,9 @@ func TestMissAndMissingAssignmentShareCooldown(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		at   time.Time
-		want probePriority
-	}{{now.Add(-time.Millisecond), probeSkip}, {now, probeRecheck}} {
-		got, err := store.probePriorities(ctx, target, hashes, tc.at)
+		want bool
+	}{{now.Add(-time.Millisecond), true}, {now, false}} {
+		got, err := store.skippedProbes(ctx, target, hashes, tc.at)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -197,7 +197,7 @@ func TestTorBoxMissRestartsCooldown(t *testing.T) {
 	check(4, 1)
 }
 
-func TestRechecksKeepQualityOrderAcrossBatches(t *testing.T) {
+func TestProbeBatchKeepsRankForMisses(t *testing.T) {
 	ctx := t.Context()
 	target := media{Kind: movie, ImdbID: 1234}
 	items := make([]candidate, cacheBatchSize+2)
@@ -205,7 +205,7 @@ func TestRechecksKeepQualityOrderAcrossBatches(t *testing.T) {
 		items[i].Hash = fmt.Sprintf("%040x", i+1)
 	}
 	store := seedStreamStore(t, items)
-	// A high quality miss, a full batch of normal checks, then a lower quality partial hit.
+	// The best candidate previously missed. The last candidate has a partial inventory.
 	miss, partial := items[0].Hash, items[len(items)-1].Hash
 	if _, err := store.db.Exec(`UPDATE indexed_torrent SET last_checked_at=1, last_cached_at=CASE WHEN hash=?1 THEN 1 END WHERE hash IN (?1,?2)`, partial, miss); err != nil {
 		t.Fatal(err)
@@ -214,8 +214,8 @@ func TestRechecksKeepQualityOrderAcrossBatches(t *testing.T) {
 		t.Fatal(err)
 	}
 	batch, rest, err := store.nextProbeBatch(ctx, target, items)
-	if err != nil || len(batch) != cacheBatchSize || len(rest) != 2 || rest[0].Hash != miss || rest[1].Hash != partial {
-		t.Fatalf("normal probes=%d, remaining=%v, err=%v", len(batch), rest, err)
+	if err != nil || len(batch) != cacheBatchSize || batch[0].Hash != miss || len(rest) != 2 || rest[0].Hash != items[cacheBatchSize].Hash || rest[1].Hash != partial {
+		t.Fatalf("unexpected probe order: %v, remaining %v, err=%v", batch, rest, err)
 	}
 }
 
@@ -231,9 +231,9 @@ func TestPortalResetsCooldownWithoutCheckingTorBox(t *testing.T) {
 	request(t, handler, "POST", "/api/torrents/"+strings.Repeat("a", 40)+"/reset-cooldown", auth, "", 404)
 	target := media{Kind: series, ImdbID: 1234, Season: 1, Episode: 1}
 	hashes := []string{testHash}
-	assertPriority := func(want probePriority) {
+	assertSkipped := func(want bool) {
 		t.Helper()
-		got, err := store.probePriorities(ctx, target, hashes, time.Now())
+		got, err := store.skippedProbes(ctx, target, hashes, time.Now())
 		if err != nil || got[testHash] != want {
 			t.Fatalf("got %v, want %v: %v", got, want, err)
 		}
@@ -241,9 +241,9 @@ func TestPortalResetsCooldownWithoutCheckingTorBox(t *testing.T) {
 	if err := store.markChecked(ctx, hashes, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	assertPriority(probeSkip)
+	assertSkipped(true)
 	request(t, handler, "POST", path, auth, "", 200)
-	assertPriority(probeNormal)
+	assertSkipped(false)
 	files, err := store.inventory(ctx, testHash, target, []cachedFile{{1, "Show.S01E01.mkv", minFileSize}})
 	if err != nil || len(files) != 1 {
 		t.Fatal(files, err)
@@ -256,9 +256,9 @@ func TestPortalResetsCooldownWithoutCheckingTorBox(t *testing.T) {
 		t.Fatal(err)
 	}
 	target.Episode = 2
-	assertPriority(probeSkip)
+	assertSkipped(true)
 	request(t, handler, "POST", path, auth, "", 200)
-	assertPriority(probeRecheck)
+	assertSkipped(false)
 	after, err := store.findTorrent(ctx, testHash)
 	if err != nil || after.LastCheckedAt.Valid || after.LastCachedAt != before.LastCachedAt || after.UpdatedAt != before.UpdatedAt {
 		t.Fatal(after, err)
@@ -272,7 +272,7 @@ func TestPortalResetsCooldownWithoutCheckingTorBox(t *testing.T) {
 		t.Fatal(err)
 	}
 	request(t, handler, "POST", path, auth, "", 200)
-	assertPriority(probeSkip)
+	assertSkipped(true)
 }
 
 func TestPortalCacheClearsCooldownOnlyOnSuccess(t *testing.T) {

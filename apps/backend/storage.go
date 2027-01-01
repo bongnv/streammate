@@ -227,20 +227,12 @@ func (s *storage) resetCooldown(ctx context.Context, hash string) error {
 
 const cacheRecheckInterval = 30 * 24 * time.Hour
 
-type probePriority int
-
-const (
-	probeNormal probePriority = iota
-	probeRecheck
-	probeSkip
-)
-
-// A TorBox miss and a missing assignment share one cooldown and priority.
-// Use the stored check times even for fresh provider results without history.
-func (s *storage) probePriorities(ctx context.Context, target media, hashes []string, now time.Time) (map[string]probePriority, error) {
+// A TorBox miss and a missing assignment share one cooldown. Read the latest
+// stored check times and assignments before deciding which candidates to skip.
+func (s *storage) skippedProbes(ctx context.Context, target media, hashes []string, now time.Time) (map[string]bool, error) {
 	season, episode := target.episodePair()
 	cutoff := now.Add(-cacheRecheckInterval).UnixMilli()
-	priorities := make(map[string]probePriority)
+	skip := make(map[string]bool)
 	for batch := range slices.Chunk(hashes, 900) {
 		args := []any{target.ImdbID, season, episode}
 		for _, hash := range batch {
@@ -263,22 +255,16 @@ func (s *storage) probePriorities(ctx context.Context, target media, hashes []st
 				rows.Close()
 				return nil, err
 			}
-			switch {
-			case archived || (!owner && !matches):
-				priorities[hash] = probeSkip
-			case checked > cached || (hasFiles && !matches):
-				if checked <= cutoff {
-					priorities[hash] = probeRecheck
-				} else {
-					priorities[hash] = probeSkip
-				}
+			onCooldown := checked > cutoff && (checked > cached || (hasFiles && !matches))
+			if archived || (!owner && !matches) || onCooldown {
+				skip[hash] = true
 			}
 		}
 		if err := rows.Err(); err != nil {
 			return nil, err
 		}
 	}
-	return priorities, nil
+	return skip, nil
 }
 
 func (s *storage) indexTimestamps(ctx context.Context, keys ...string) (map[string]time.Time, error) {

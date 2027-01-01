@@ -391,40 +391,29 @@ const (
 	cacheBatchRounds = 3
 )
 
-// Recheck assignments after each network call. Use spare probe capacity for
-// misses and partial inventories only after all normal candidates have had a turn.
+// Fill the next batch in rank order, using current assignments and cooldowns.
 func (s *storage) nextProbeBatch(ctx context.Context, target media, remaining []candidate) ([]candidate, []candidate, error) {
 	now := time.Now()
 	batch := make([]candidate, 0, cacheBatchSize)
-	var rechecks []candidate
 	for len(remaining) > 0 && len(batch) < cacheBatchSize {
 		chunk := remaining[:min(len(remaining), cacheBatchSize)]
 		hashes := make([]string, len(chunk))
 		for i, c := range chunk {
 			hashes[i] = c.Hash
 		}
-		priorities, err := s.probePriorities(ctx, target, hashes, now)
+		skip, err := s.skippedProbes(ctx, target, hashes, now)
 		if err != nil {
 			return nil, nil, err
 		}
 		for _, c := range chunk {
 			remaining = remaining[1:]
-			switch priorities[c.Hash] {
-			case probeRecheck:
-				rechecks = append(rechecks, c)
-			case probeNormal:
+			if !skip[c.Hash] {
 				batch = append(batch, c)
-			}
-			if len(batch) == cacheBatchSize {
-				break
+				if len(batch) == cacheBatchSize {
+					break
+				}
 			}
 		}
-	}
-	n := min(cacheBatchSize-len(batch), len(rechecks))
-	batch = append(batch, rechecks[:n]...)
-	// Deferred candidates ranked ahead of the unscanned tail.
-	if n < len(rechecks) {
-		remaining = append(rechecks[n:], remaining...)
 	}
 	return batch, remaining, nil
 }

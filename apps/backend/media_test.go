@@ -326,6 +326,7 @@ func TestCompareCandidateOrdersCacheChecks(t *testing.T) {
 		item("Example 2160p HDR", 0, 1),
 		item("Example 2160p", 100, 40),
 		item("Example 2160p HDR", 50, 1),
+		item("Example 2160p HDR", 100, 1),
 		item("Example 2160p", 150, 1),
 		item("Example 2160p HDR", 0, 99),
 		item("Example 1080p", 300, 99),
@@ -336,12 +337,13 @@ func TestCompareCandidateOrdersCacheChecks(t *testing.T) {
 		got = append(got, fmt.Sprintf("%s/%d/%d", c.Name, c.LastCachedAt, c.Seeds))
 	}
 	want := []string{
-		// Seen cached: best quality, then most recently cached, then most seeds.
-		"Example 2160p HDR/50/1",
+		// At the same resolution, recency wins before quality and seeds.
 		"Example 2160p/150/1",
+		"Example 2160p HDR/100/1",
 		"Example 2160p/100/40",
 		"Example 2160p/100/10",
-		// Never checked at the same resolution.
+		"Example 2160p HDR/50/1",
+		// Without a known cache hit, quality and seeds break ties.
 		"Example 2160p HDR/0/99",
 		"Example 2160p HDR/0/1",
 		"Example 2160p/0/90",

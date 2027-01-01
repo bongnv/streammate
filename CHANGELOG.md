@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.7.1
+
+### Changed
+
+- Rank TorBox cache checks by resolution, then the most recent cache hit, before quality and seeder count. After the 30 day cooldown, previously missed torrents can be checked in the same order as new torrents. Playback ranking is unchanged.
+
 ## 3.7.0
 
 ### Added

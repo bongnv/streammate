@@ -179,23 +179,13 @@ func unknown(value int) int {
 	return 0
 }
 
-// Rank by quality within each probe priority. nextProbeBatch applies the
-// current cooldown and defers both kinds of recheck after this sort.
+// Rank candidates for TorBox checks. A zero cache timestamp means no known hit.
 func compareCandidate(a, b candidate, kind string) int {
-	if a.Resolution != b.Resolution {
-		return cmp.Compare(b.Resolution, a.Resolution)
-	}
-	if seenA, seenB := a.LastCachedAt > 0, b.LastCachedAt > 0; seenA != seenB {
-		if seenA {
-			return -1
-		}
-		return 1
-	}
-	if quality := cmp.Or(compareHDRAndCodec(a.metadata, b.metadata), comparePack(a.metadata, b.metadata, kind)); quality != 0 {
-		return quality
-	}
-	if a.LastCachedAt != b.LastCachedAt {
-		return cmp.Compare(b.LastCachedAt, a.LastCachedAt)
-	}
-	return cmp.Compare(b.Seeds, a.Seeds)
+	return cmp.Or(
+		cmp.Compare(b.Resolution, a.Resolution),
+		cmp.Compare(b.LastCachedAt, a.LastCachedAt),
+		compareHDRAndCodec(a.metadata, b.metadata),
+		comparePack(a.metadata, b.metadata, kind),
+		cmp.Compare(b.Seeds, a.Seeds),
+	)
 }
