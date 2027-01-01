@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.6.2
+
+### Changed
+
+- Streams are grouped by resolution: above 1440p first, then above 1080p through 1440p, then above 720p through 1080p, then 720p and below or unknown. Within each tier, streams already in your TorBox library appear first, followed by HDR, codec, and the remaining tie breakers. Exact resolution is not a tie breaker.
+
 ## 3.6.1
 
 ### Fixed

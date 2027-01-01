@@ -429,6 +429,19 @@ func (s *storage) nextProbeBatch(ctx context.Context, target media, remaining []
 	return batch, remaining, nil
 }
 
+func resolutionTier(resolution int) int {
+	switch {
+	case resolution > 1440:
+		return 3
+	case resolution > 1080:
+		return 2
+	case resolution > 720:
+		return 1
+	default:
+		return 0
+	}
+}
+
 // streams checks the best candidates at or below maxResolution against the
 // TorBox cache and returns every cached hit from the checked batches.
 func (b *torBox) streams(ctx context.Context, baseURL string, target media, maxResolution int, items []candidate) ([]streamItem, bool, error) {
@@ -498,8 +511,8 @@ func (b *torBox) streams(ctx context.Context, baseURL string, target media, maxR
 		}
 	}
 	slices.SortStableFunc(streams, func(a, b streamCandidate) int {
-		if a.Resolution != b.Resolution {
-			return cmp.Compare(b.Resolution, a.Resolution)
+		if tier := cmp.Compare(resolutionTier(b.Resolution), resolutionTier(a.Resolution)); tier != 0 {
+			return tier
 		}
 		if a.downloaded != b.downloaded {
 			if a.downloaded {

@@ -127,8 +127,8 @@ func TestTorBoxChecksBestCandidatesAndKeepsAllHits(t *testing.T) {
 	client := testUpstream(func(r *http.Request) (int, string) {
 		switch r.URL.Path {
 		case "/v1/api/torrents/mylist":
-			// The account has a 4K SDR stream and a 1080p stream.
-			return 200, fmt.Sprintf(`{"success":true,"data":[{"hash":"%040x"},{"hash":"%040x"}]}`, 35, 60)
+			// The account has 4K SDR, 1440p, 900p, and 720p streams.
+			return 200, fmt.Sprintf(`{"success":true,"data":[{"hash":"%040x"},{"hash":"%040x"},{"hash":"%040x"},{"hash":"%040x"}]}`, 33, 57, 56, 60)
 		case "/v1/api/torrents/checkcached":
 			hashes := r.URL.Query()["hash"]
 			batches = append(batches, hashes)
@@ -145,11 +145,21 @@ func TestTorBoxChecksBestCandidatesAndKeepsAllHits(t *testing.T) {
 	box := &torBox{upstream: client, token: "token", lifecycle: t.Context()}
 	var candidates []candidate
 	for i := 1; i <= 60; i++ {
-		meta := metadata{Resolution: 1080}
+		meta := metadata{Resolution: 720}
 		if i <= 25 {
 			meta.Resolution, meta.Color = 2160, 1
-		} else if i <= 35 {
+		} else if i <= 33 {
 			meta.Resolution = 2160
+		} else if i == 57 {
+			meta.Resolution = 1440
+		} else if i == 58 {
+			meta.Resolution = 1200
+		} else if i == 55 {
+			meta.Resolution, meta.Color = 900, 1
+		} else if i == 56 {
+			meta.Resolution = 900
+		} else if i == 59 {
+			meta.Resolution = 1080
 		}
 		candidates = append(candidates, candidate{torrent: torrent{fmt.Sprintf("%040x", i), "Example", 700000000, 1}, metadata: meta})
 	}
@@ -159,13 +169,19 @@ func TestTorBoxChecksBestCandidatesAndKeepsAllHits(t *testing.T) {
 	if err != nil || len(batches) != 1 || len(batches[0]) != 40 || len(streams) != 40 {
 		t.Fatalf("got %d streams in %v, err = %v", len(streams), batches, err)
 	}
-	// Resolution wins over account status, which wins over HDR.
+	// Tiers win over account status. Within a tier, account status wins
+	// over HDR, and HDR wins even at a lower resolution.
 	for index, want := range map[int]string{
 		0:  "[⭐] 4K",
 		1:  "[⚡] 4K HDR",
 		26: "[⚡] 4K",
-		35: "[⭐] 1080p",
-		36: "[⚡] 1080p",
+		33: "[⭐] 1440p",
+		34: "[⚡] 1200p",
+		35: "[⭐] 900p",
+		36: "[⚡] 900p HDR",
+		37: "[⚡] 1080p",
+		38: "[⭐] 720p",
+		39: "[⚡] 720p",
 	} {
 		if got := streams[index].Name; got != want {
 			t.Errorf("stream %d = %q, want %q", index, got, want)

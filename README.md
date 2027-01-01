@@ -119,6 +119,8 @@ For example, `http://localhost:3001/YOUR_SECRET_KEY/c=au&q=fhd/manifest.json` ad
 
 ## Test Streams
 
+Streams are grouped by resolution: above 1440p first, then above 1080p through 1440p, then above 720p through 1080p, then 720p and below or unknown. Within each tier, streams already in your TorBox library appear first, followed by HDR, codec, and the remaining tie breakers. Exact resolution is not a tie breaker.
+
 ```
 # Movie by IMDb
 http://localhost:3001/YOUR_SECRET_KEY/stream/movie/tt0133093.json
