@@ -123,3 +123,53 @@ func TestReviewedMovieRetryRollback(t *testing.T) {
 		t.Fatal(queued, err)
 	}
 }
+
+func TestReviewedMovieRetryAfterTrackPrefixFix(t *testing.T) {
+	ctx := t.Context()
+	store := testStore(t, ":memory:")
+	if _, err := store.db.Exec(`
+		INSERT INTO streammate_migration(name) VALUES (?);
+		INSERT INTO indexed_torrent(hash,imdb_id,name,size,seeders,updated_at) VALUES ('pack',1234,'Studio Ghibli',1000000000,1,1);
+		INSERT INTO torrent_file(id,hash,path,size,imdb_id,lookup_state) VALUES
+			(1,'pack','9. Pom Poko (1994) (1080p BluRay x265).mkv',200000000,NULL,2),
+			(2,'pack','10. Cleared (1995).mkv',200000000,NULL,0),
+			(3,'pack','11. Confirmed (1996).mkv',200000000,1234,0);
+	`, retryReviewedMoviesMarker); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.retryReviewedMovies(ctx); err != nil {
+		t.Fatal(err)
+	}
+	files, err := readFiles(ctx, store.db, "pack")
+	if err != nil || len(files) != 3 || !files[0].pending() || files[0].ImdbID != 0 ||
+		files[1].Lookup != lookupNone || files[1].ImdbID != 0 ||
+		files[2].Lookup != lookupNone || files[2].ImdbID != 1234 {
+		t.Fatalf("after requeue: %+v, %v", files, err)
+	}
+
+	var searches int
+	client := newTMDBClient(testUpstream(func(r *http.Request) (int, string) {
+		switch r.URL.Path {
+		case "/3/search/movie":
+			searches++
+			query := r.URL.Query()
+			if query.Get("query") != "pom poko" || query.Get("primary_release_year") != "1994" {
+				t.Errorf("unexpected search %v", query)
+			}
+			return 200, `{"results":[]}`
+		default:
+			t.Errorf("unexpected request %s", r.URL.Path)
+			return 500, `{}`
+		}
+	}), store, "token")
+	if err := (&movieMatcher{client: *client}).sweep(ctx); err != nil || searches != 1 {
+		t.Fatalf("searches=%d, error=%v", searches, err)
+	}
+	if err := store.retryReviewedMovies(ctx); err != nil {
+		t.Fatal(err)
+	}
+	files, err = readFiles(ctx, store.db, "pack")
+	if err != nil || len(files) != 3 || files[0].Lookup != lookupReview {
+		t.Fatalf("retry after migration: %+v, %v", files, err)
+	}
+}

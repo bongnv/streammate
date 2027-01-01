@@ -13,7 +13,7 @@ var (
 		regexp.MustCompile(`(?i)\bSeason[ ._-]+(\d{1,2})[ ./_-]+Episode[ ._-]+(\d{1,3})\b`),
 	}
 	dashedEpisode = regexp.MustCompile(`\b(\d{1,2})-(\d{1,3})\b`)
-	trackPrefix   = regexp.MustCompile(`^(\d{1,2})(?:[._ ]|$)`)
+	trackPrefix   = regexp.MustCompile(`^(\d{1,2})(?:(\.[ \t]+)|[._ ]|$)`)
 	trackInTitle  = regexp.MustCompile(`\s+-\s+(\d{1,2})\s+-\s+`)
 	trackRange    = regexp.MustCompile(`(?i)^\d{1,2}\s*(?:&|\+|,|to|and|\s+-)\s*\d{1,2}\b`)
 	seasonRange   = regexp.MustCompile(`(?i)\b(?:s|seasons?[ ._-]+)\d{1,2}\s*(?:-|to)\s*s?\d{1,2}\b`)
@@ -53,10 +53,24 @@ type filePathInfo struct {
 
 func parseTorrentFilePath(name string) filePathInfo {
 	base := path.Base(name)
-	facts := scanReleaseName(base)
+	releaseName := base
+	var track *int
+	if prefix := trackPrefix.FindStringSubmatch(base); prefix != nil {
+		number := integer(prefix[1])
+		track = &number
+		// Only a dot followed by whitespace separates a track number from a title.
+		if prefix[2] != "" {
+			releaseName = base[len(prefix[0]):]
+		}
+	} else if match := trackInTitle.FindStringSubmatch(base); match != nil {
+		number := integer(match[1])
+		track = &number
+	}
+	facts := scanReleaseName(releaseName)
 	info := filePathInfo{
 		torrentNameInfo:  facts.torrentNameInfo,
 		extension:        strings.ToLower(path.Ext(base)),
+		track:            track,
 		extra:            extraVideo.MatchString(name),
 		split:            splitDisc.MatchString(name),
 		multipleEpisodes: combinedEpisodes.MatchString(base) || len(episodeMarker.FindAllStringIndex(base, 2)) > 1 || facts.EpisodeFrom != facts.EpisodeTo,
@@ -77,13 +91,6 @@ func parseTorrentFilePath(name string) filePathInfo {
 		if years := bareYear.FindAllString(folder, 2); len(years) == 1 {
 			info.YearFrom = integer(years[0])
 			info.YearTo = info.YearFrom
-		}
-	}
-	for _, pattern := range []*regexp.Regexp{trackPrefix, trackInTitle} {
-		if match := pattern.FindStringSubmatch(base); match != nil {
-			number := integer(match[1])
-			info.track = &number
-			break
 		}
 	}
 	if match := compactEpisode.FindStringSubmatch(base); match != nil {

@@ -144,7 +144,12 @@ func scanReleaseName(name string) releaseFacts {
 			facts.season = facts.episode.season
 		}
 	}
-	m.Title = strings.Trim(strings.TrimSpace(titleBrackets.ReplaceAllString(name[:offset], "")), "-. ")
+	title := name[:offset]
+	if offset < len(name) {
+		// The first release tag may be inside brackets that start before it.
+		title = strings.TrimRight(title, "([ \t")
+	}
+	m.Title = strings.Trim(strings.TrimSpace(titleBrackets.ReplaceAllString(title, "")), "-. ")
 	m.Group = releaseGroup(name, offset)
 	return facts
 }

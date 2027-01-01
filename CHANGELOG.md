@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.6.4
+
+### Fixed
+
+- Leave numbered filename prefixes such as `9. ` out of movie pack title searches. The file number remains available for episode matching. Opening brackets from quality tags no longer appear at the end of parsed titles.
+- On startup, retry eligible unassigned movie files still in Review once with the updated parser. Confirmed and manually cleared files stay unchanged.
+
 ## 3.6.3
 
 ### Fixed

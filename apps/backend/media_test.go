@@ -100,6 +100,8 @@ func TestTorrentNameAndFilePathShareReleaseRules(t *testing.T) {
 		{"Laputa [1986] Castello Nel Cielo 1080p", "Laputa Castello Nel Cielo", 1986},
 		{"Laputa - Castello Nel Cielo (1986) 1080p", "Laputa - Castello Nel Cielo", 1986},
 		{"[2019] 1917 1080p", "1917", 2019},
+		{"Pom Poko (1994) (1080p BluRay x265)", "Pom Poko", 1994},
+		{"Pom Poko (1994) [ 1080p BluRay x265 ]", "Pom Poko", 1994},
 		{"1917 1080p", "1917", 0},
 		{"Film (1986) [1990] 1080p", "Film", 0},
 	} {
@@ -108,6 +110,31 @@ func TestTorrentNameAndFilePathShareReleaseRules(t *testing.T) {
 			file := parseTorrentFilePath("Movie Pack/" + tc.name + ".MKV")
 			if name.Title != tc.title || name.YearFrom != tc.year || name.YearTo != tc.year || name.Resolution != 1080 || file.metadata != name || file.extension != ".mkv" {
 				t.Fatalf("torrent: %+v; file: %+v", name, file)
+			}
+		})
+	}
+}
+
+func TestTorrentFilePathSeparatesDottedTrackFromTitle(t *testing.T) {
+	for _, tc := range []struct {
+		name, title string
+		track, year int
+	}{
+		{"Studio Ghibli Complete Collection (1984-2023) (1080p BluRay x265 10-bit AAC) [WeSLeY]/9. Pom Poko (1994) (1080p BluRay x265 10-bit Eng 2.0 FLAC + Jap 2.0 FLAC) [WeSLeY].mkv", "Pom Poko", 9, 1994},
+		{"Pack/09. Pom Poko (1994).mkv", "Pom Poko", 9, 1994},
+		{"Pack/9.Pom Poko (1994).mkv", "9.Pom Poko", 9, 1994},
+		{"Pack/9.mkv", "9", 9, 0},
+		{"Pack/1917 (2019).mkv", "1917", -1, 2019},
+		{"Pack/12 Angry Men (1957).mkv", "12 Angry Men", 12, 1957},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			file := parseTorrentFilePath(tc.name)
+			track := -1
+			if file.track != nil {
+				track = *file.track
+			}
+			if file.Title != tc.title || track != tc.track || file.YearFrom != tc.year || file.YearTo != tc.year {
+				t.Fatalf("title=%q, track=%d, years=%d–%d; want title=%q, track=%d, year=%d", file.Title, track, file.YearFrom, file.YearTo, tc.title, tc.track, tc.year)
 			}
 		})
 	}

@@ -5,10 +5,18 @@ import (
 	"database/sql"
 )
 
-const retryReviewedMoviesMarker = "3269c79b_retry_reviewed_movies"
+const (
+	retryReviewedMoviesMarker      = "3269c79b_retry_reviewed_movies"
+	retryAfterTrackPrefixFixMarker = "c205c2ac_retry_reviewed_movies_after_track_prefix_fix"
+)
 
 func (s *storage) retryReviewedMovies(ctx context.Context) error {
-	return s.migrateOnce(ctx, retryReviewedMoviesMarker, queueReviewedMovies)
+	for _, marker := range []string{retryReviewedMoviesMarker, retryAfterTrackPrefixFixMarker} {
+		if err := s.migrateOnce(ctx, marker, queueReviewedMovies); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Retry review rows with a searchable movie title. A cleared file has no review
