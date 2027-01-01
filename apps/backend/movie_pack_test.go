@@ -195,7 +195,7 @@ func TestEpisodeAssignmentSurvivesRestart(t *testing.T) {
 		t.Fatal("episode edit lost")
 	}
 	rows, err := store.listTorrents(ctx, target.ImdbID, false)
-	if err != nil || len(filterCandidates(enrichIndexed(rows, target), target)) != 1 {
+	if err != nil || len(candidatesFromIndex(rows, target)) != 1 {
 		t.Fatal("parent metadata overrode edit", err)
 	}
 	if err := store.editFiles(ctx, testHash, fileEdit{ids: []int64{1, 4}, parent: true}); err != nil {

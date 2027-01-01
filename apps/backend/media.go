@@ -3,7 +3,6 @@ package main
 import (
 	"cmp"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 )
@@ -121,18 +120,25 @@ func metadataMatches(m metadata, target media) bool {
 		(m.EpisodeTo == 0 || m.EpisodeTo >= target.Episode))
 }
 
-func filterCandidates(items []candidate, target media) []candidate {
-	seen := make(map[string]bool, len(items))
-	out := make([]candidate, 0, len(items))
-	for _, item := range items {
-		if seen[item.Hash] {
+// candidatesFromIndex takes saved rows, which already contain at most one torrent per hash.
+func candidatesFromIndex(rows []indexedTorrent, target media) []candidate {
+	out := make([]candidate, 0, len(rows))
+	for _, t := range rows {
+		if t.Seeds < 1 || !(t.Size >= minFileSize && t.Size <= maxTorrentSize) {
 			continue
 		}
-		if item.Seeds >= 1 && item.Size >= minFileSize && item.Size <= maxTorrentSize &&
-			metadataMatches(item.metadata, target) {
-			seen[item.Hash] = true
-			out = append(out, item)
+		m := parseTorrentName(t.Name).metadata
+		if !metadataMatches(m, target) {
+			if !t.HasFiles {
+				continue
+			}
+			// With saved files, exact assignments are checked later. Ignore only the name's episode hints.
+			m.SeasonFrom, m.SeasonTo, m.EpisodeFrom, m.EpisodeTo = 0, 0, 0, 0
+			if !metadataMatches(m, target) {
+				continue
+			}
 		}
+		out = append(out, candidate{t.torrent, m, t.LastCachedAt.Int64})
 	}
 	return out
 }
@@ -192,23 +198,4 @@ func compareCandidate(a, b candidate, kind string) int {
 		return cmp.Compare(b.LastCachedAt, a.LastCachedAt)
 	}
 	return cmp.Compare(b.Seeds, a.Seeds)
-}
-
-func mergeCandidates(torrents []candidate) []candidate {
-	positions := make(map[string]int, len(torrents))
-	out := make([]candidate, 0, len(torrents))
-	for _, item := range torrents {
-		if index, found := positions[item.Hash]; found {
-			old := &out[index]
-			old.Seeds = min(max(old.Seeds, item.Seeds), 999)
-			old.Size = max(old.Size, item.Size)
-			if len(item.Name) >= len(old.Name) {
-				old.Name, old.metadata = item.Name, item.metadata
-			}
-			continue
-		}
-		positions[item.Hash] = len(out)
-		out = append(out, item)
-	}
-	return slices.DeleteFunc(out, func(c candidate) bool { return c.Size < minFileSize })
 }

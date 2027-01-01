@@ -87,7 +87,7 @@ func TestKnownEpisodeFilteringBeforeProbeBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	candidates := filterCandidates(enrichIndexed(rows, target), target)
+	candidates := candidatesFromIndex(rows, target)
 	var checked []string
 	box := torBox{store: store, token: "box", upstream: testUpstream(func(r *http.Request) (int, string) {
 		if strings.HasSuffix(r.URL.Path, "mylist") {

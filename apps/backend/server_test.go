@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -276,5 +277,44 @@ func TestRestoreLegacyArchive(t *testing.T) {
 	got, err := reopened.findTorrent(t.Context(), testHash)
 	if err != nil || got.ImdbID != 9876543 || toDTO(got).Archived {
 		t.Fatalf("reopened: %+v, %v", got, err)
+	}
+}
+
+func TestStreamUsesStoredTorrentOnFirstAndFreshRequests(t *testing.T) {
+	ctx := t.Context()
+	store := testStore(t, ":memory:")
+	if _, err := store.createTorrent(ctx, indexedTorrent{
+		torrent: torrent{testHash, "Example 1080p", 700000000, 5}, ImdbID: 1234,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	index := newIndexer(ctx, store, imdbProviders{movieSearch: {{"fixture", func(context.Context, media, searchScope) ([]torrent, error) {
+		return []torrent{{testHash, "Example 2160p", 700000000, 5}}, nil
+	}}}})
+	t.Cleanup(index.close)
+	upstream := testUpstream(func(r *http.Request) (int, string) {
+		switch r.URL.Path {
+		case "/v1/api/torrents/checkcached":
+			return 200, fmt.Sprintf(`{"success":true,"data":[{"hash":%q,"files":[{"id":1,"name":"Example.mkv","size":700000000}]}]}`, testHash)
+		case "/v1/api/torrents/mylist":
+			return 200, `{"success":true,"data":[]}`
+		default:
+			t.Errorf("unexpected TorBox request: %s", r.URL.Path)
+			return 500, "{}"
+		}
+	})
+	app := &server{
+		store: store, index: index, torbox: &torBox{upstream: upstream, store: store, token: "box"},
+		keys: configSet("secret", false), baseURL: "https://addon.example",
+	}
+	handler := app.routes()
+	for _, wantCache := range []bool{false, true} {
+		result := decode[struct {
+			Streams     []streamItem
+			ShouldCache bool
+		}](t, request(t, handler, "GET", "/secret/q=fhd/stream/movie/tt0001234.json", "", "", 200))
+		if result.ShouldCache != wantCache || len(result.Streams) != 1 || result.Streams[0].Name != "[⚡] 1080p" {
+			t.Fatalf("streams (want cache %t) = %+v", wantCache, result)
+		}
 	}
 }

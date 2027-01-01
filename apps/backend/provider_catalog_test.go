@@ -83,22 +83,21 @@ func TestZileanInstancesContributeToOneIndex(t *testing.T) {
 	t.Cleanup(index.close)
 
 	target := media{Kind: movie, ImdbCode: "tt0001234", ImdbID: 1234}
-	results, fresh, err := index.candidates(t.Context(), target)
-	if err != nil || fresh || len(results) != 2 {
-		t.Fatalf("first index request = %+v, %t, %v", results, fresh, err)
+	if fresh, err := index.ensureIndexed(t.Context(), target); err != nil || fresh {
+		t.Fatalf("first index request = %t, %v", fresh, err)
 	}
-	want := []torrent{
-		{testHash, "Example 1080p Web", 800000000, 1},
-		{mirrorHash, "Example 2160p", 900000000, 1},
-	}
-	for i, result := range results {
-		if result.torrent != want[i] {
-			t.Errorf("result %d = %+v, want %+v", i, result.torrent, want[i])
-		}
+	want := map[string]torrent{
+		testHash:   {testHash, "Example 1080p Web", 800000000, 1},
+		mirrorHash: {mirrorHash, "Example 2160p", 900000000, 1},
 	}
 	rows, err := store.listTorrents(t.Context(), target.ImdbID, false)
 	if err != nil || len(rows) != len(want) {
 		t.Fatalf("indexed rows = %+v, %v", rows, err)
+	}
+	for _, row := range rows {
+		if row.torrent != want[row.Hash] {
+			t.Errorf("stored torrent = %+v, want %+v", row.torrent, want[row.Hash])
+		}
 	}
 }
 

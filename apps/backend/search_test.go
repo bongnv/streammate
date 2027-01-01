@@ -37,44 +37,58 @@ func TestIndexerCoalescesFirstLoadAndRefreshesStaleData(t *testing.T) {
 	t.Cleanup(index.close)
 	target := media{Kind: movie, ImdbID: 1234, ImdbCode: "tt0001234"}
 	type result struct {
-		items []candidate
 		fresh bool
 		err   error
 	}
 	first := make(chan result, 1)
 	go func() {
-		items, fresh, err := index.candidates(t.Context(), target)
-		first <- result{items, fresh, err}
+		fresh, err := index.ensureIndexed(t.Context(), target)
+		first <- result{fresh, err}
 	}()
 	await(t, started)
 	shared := index.enqueue("1234", target, movieSearch)
 	release <- struct{}{}
 	firstResult := await(t, first)
 	await(t, shared.done)
-	if got := calls.Load(); got != 1 || firstResult.err != nil || firstResult.fresh || len(firstResult.items) != 1 {
+	if got := calls.Load(); got != 1 || firstResult.err != nil || firstResult.fresh {
 		t.Fatalf("first search = %+v, provider calls = %d", firstResult, got)
 	}
 
-	items, fresh, err := index.candidates(t.Context(), target)
-	if err != nil || !fresh || len(items) != 1 || items[0].Hash != testHash {
-		t.Fatalf("fresh search = %v, %v, %v", items, fresh, err)
+	assertRows := func(want ...string) {
+		t.Helper()
+		rows, err := store.listTorrents(t.Context(), target.ImdbID, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var hashes []string
+		for _, row := range rows {
+			hashes = append(hashes, row.Hash)
+		}
+		slices.Sort(hashes)
+		if !slices.Equal(hashes, want) {
+			t.Fatalf("indexed hashes = %v, want %v", hashes, want)
+		}
 	}
-	_, err = store.db.Exec("UPDATE indexed_imdb SET last_indexed_at = ? WHERE index_key = '1234'", time.Now().Add(-48*time.Hour).UnixMilli())
+	assertRows(testHash)
+	if fresh, err := index.ensureIndexed(t.Context(), target); err != nil || !fresh {
+		t.Fatalf("fresh index = %v, %v", fresh, err)
+	}
+	_, err := store.db.Exec("UPDATE indexed_imdb SET last_indexed_at = ? WHERE index_key = '1234'", time.Now().Add(-48*time.Hour).UnixMilli())
 	if err != nil {
 		t.Fatal(err)
 	}
-	items, fresh, err = index.candidates(t.Context(), target)
-	if err != nil || fresh || len(items) != 1 || items[0].Hash != testHash {
-		t.Fatalf("stale search = %v, %v, %v", items, fresh, err)
+	if fresh, err := index.ensureIndexed(t.Context(), target); err != nil || fresh {
+		t.Fatalf("stale index = %v, %v", fresh, err)
 	}
+	assertRows(testHash)
 	await(t, started)
 	refresh := index.enqueue("1234", target, movieSearch)
 	release <- struct{}{}
 	await(t, refresh.done)
-	items, fresh, err = index.candidates(t.Context(), target)
-	if err != nil || !fresh || len(items) != 2 || calls.Load() != 2 {
-		t.Fatalf("refreshed search = %v, %v, %v (calls: %d)", items, fresh, err, calls.Load())
+	if fresh, err := index.ensureIndexed(t.Context(), target); err != nil || !fresh || calls.Load() != 2 {
+		t.Fatalf("refreshed index = %v, %v (calls: %d)", fresh, err, calls.Load())
 	}
+	assertRows(testHash, strings.Repeat("e", 40))
 }
 
 func TestIndexWritesPreserveExistingOwnership(t *testing.T) {
@@ -304,9 +318,8 @@ func TestFailedIndexWriteLeavesSearchRetryable(t *testing.T) {
 	index := newIndexer(ctx, store, providers)
 	t.Cleanup(index.close)
 	target := media{Kind: movie, ImdbID: 1234, ImdbCode: "tt0001234"}
-	items, fresh, err := index.candidates(ctx, target)
-	if err != nil || fresh || len(items) != 1 {
-		t.Fatalf("search after partial write failure = %v, %v, %v", items, fresh, err)
+	if fresh, err := index.ensureIndexed(ctx, target); err == nil || !strings.Contains(err.Error(), "test marker failure") || fresh {
+		t.Fatalf("index after write failure = %v, %v", fresh, err)
 	}
 	if marker, err := store.lastIndexed(ctx, "1234"); err != nil || !marker.IsZero() {
 		t.Fatalf("failed write published index marker %v, %v", marker, err)
@@ -317,13 +330,14 @@ func TestFailedIndexWriteLeavesSearchRetryable(t *testing.T) {
 	if _, err := store.db.Exec("DROP TRIGGER reject_marker"); err != nil {
 		t.Fatal(err)
 	}
-	_, _, err = index.candidates(ctx, target)
-	if err != nil {
-		t.Fatal(err)
+	if fresh, err := index.ensureIndexed(ctx, target); err != nil || fresh {
+		t.Fatalf("index retry = %v, %v", fresh, err)
 	}
-	items, fresh, err = index.candidates(ctx, target)
-	if err != nil || !fresh || len(items) != 1 {
-		t.Fatalf("search after retry = %v, %v, %v", items, fresh, err)
+	if fresh, err := index.ensureIndexed(ctx, target); err != nil || !fresh {
+		t.Fatalf("index after retry = %v, %v", fresh, err)
+	}
+	if rows, err := store.listTorrents(ctx, target.ImdbID, false); err != nil || len(rows) != 1 || rows[0].Hash != testHash {
+		t.Fatalf("rows after retry = %v, %v", rows, err)
 	}
 }
 
@@ -516,7 +530,7 @@ func TestEZTVReturnsFirstPageWhenNextPageFails(t *testing.T) {
 	}
 }
 
-func TestArchivedAndOtherTitleHashesExcludedFromFirstAndFreshSearch(t *testing.T) {
+func TestArchivedAndOtherTitleHashesExcludedFromIndexReads(t *testing.T) {
 	ctx := t.Context()
 	store := testStore(t, ":memory:")
 	target := media{Kind: movie, ImdbID: 1234, ImdbCode: "tt0001234"}
@@ -541,9 +555,58 @@ func TestArchivedAndOtherTitleHashesExcludedFromFirstAndFreshSearch(t *testing.T
 	idx := newIndexer(ctx, store, imdbProviders{movieSearch: {source}})
 	defer idx.close()
 	for _, wantFresh := range []bool{false, true} {
-		got, fresh, err := idx.candidates(ctx, target)
-		if err != nil || fresh != wantFresh || len(got) != 1 || got[0].Hash != active {
-			t.Fatalf("fresh %v candidates: %+v, %v", fresh, got, err)
+		if fresh, err := idx.ensureIndexed(ctx, target); err != nil || fresh != wantFresh {
+			t.Fatalf("index = %v, %v; want fresh %v", fresh, err, wantFresh)
 		}
+		got, err := store.listTorrents(ctx, target.ImdbID, false)
+		if err != nil || len(got) != 1 || got[0].Hash != active {
+			t.Fatalf("index candidates (fresh %v) = %+v, %v", wantFresh, got, err)
+		}
+	}
+}
+
+func TestIndexKeepsTorrentsOnTorBoxCooldown(t *testing.T) {
+	ctx := t.Context()
+	target := media{Kind: movie, ImdbID: 1234, ImdbCode: "tt0001234"}
+	active, miss, partial := strings.Repeat("a", 40), strings.Repeat("b", 40), strings.Repeat("c", 40)
+	rows := []torrent{{active, "Movie 1080p", minFileSize, 5}, {miss, "Movie 1080p", minFileSize, 5}, {partial, "Movie 1080p", minFileSize, 5}}
+	store := testStore(t, ":memory:")
+	for _, row := range rows[1:] {
+		if _, err := store.createTorrent(ctx, indexedTorrent{torrent: row, ImdbID: target.ImdbID}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := store.db.Exec(`INSERT INTO torrent_file(hash,path,size,imdb_id) VALUES (?, 'Other.mkv', ?, 5678)`, partial, minFileSize); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.markChecked(ctx, []string{miss, partial}, []string{partial}, nil); err != nil {
+		t.Fatal(err)
+	}
+	source := provider{"fixture", func(context.Context, media, searchScope) ([]torrent, error) { return rows, nil }}
+	idx := indexer{ctx: ctx, store: store, providers: imdbProviders{movieSearch: {source}}}
+	if err := idx.refresh(&indexJob{key: indexKey(target, movieSearch), target: target, scope: movieSearch}); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := store.listTorrents(ctx, target.ImdbID, false)
+	if err != nil || len(stored) != len(rows) {
+		t.Fatalf("stored torrents = %+v, err = %v; want all three hashes", stored, err)
+	}
+	batch, rest, err := store.nextProbeBatch(ctx, target, candidatesFromIndex(stored, target))
+	if err != nil || len(batch) != 1 || batch[0].Hash != active || len(rest) != 0 {
+		t.Fatalf("probe batch = %+v, remaining = %+v, err = %v; want only %s", batch, rest, err, active)
+	}
+}
+
+func TestMergeDiscoveredTorrentsKeepsBestKnownFields(t *testing.T) {
+	merged := mergeDiscoveredTorrents([]torrent{
+		{testHash, "Show", minFileSize + 42, 8},
+		{strings.ToUpper(testHash), "Show 2160p", minFileSize, 1001},
+		{strings.Repeat("a", 40), "Tiny release", minFileSize - 1, 50},
+		{strings.Repeat("b", 40), "", minFileSize, 1},
+		{"invalid", "Bad hash", minFileSize, 1},
+	})
+	want := []torrent{{testHash, "Show 2160p", minFileSize + 42, 999}}
+	if !slices.Equal(merged, want) {
+		t.Fatalf("merged torrents = %+v, want %+v", merged, want)
 	}
 }

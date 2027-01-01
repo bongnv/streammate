@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.6.8
+
+### Fixed
+
+- Use saved torrent data to build streams even on the first request for a title, so provider results cannot override stored details. If the first index write fails, the request reports an error and can be retried.
+
 ## 3.6.7
 
 ### Added

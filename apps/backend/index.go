@@ -42,7 +42,6 @@ type indexJob struct {
 	scope   searchScope
 	done    chan struct{}
 	running bool
-	result  []candidate
 	err     error
 }
 
@@ -61,33 +60,31 @@ func (ix *indexer) close() {
 	<-ix.stopped
 }
 
-func (ix *indexer) candidates(ctx context.Context, target media) ([]candidate, bool, error) {
+// ensureIndexed waits for the first write in each scope and queues stale scopes for refresh.
+func (ix *indexer) ensureIndexed(ctx context.Context, target media) (bool, error) {
 	if target.Kind == movie {
-		return ix.search(ctx, target, movieSearch)
+		return ix.ensureScope(ctx, target, movieSearch)
 	}
 	var wg sync.WaitGroup
 	var results [3]struct {
-		items []candidate
 		fresh bool
 		err   error
 	}
 	for scope := wholeTitle; scope <= episodeSearch; scope++ {
 		wg.Go(func() {
 			r := &results[scope]
-			r.items, r.fresh, r.err = ix.search(ctx, target, scope)
+			r.fresh, r.err = ix.ensureScope(ctx, target, scope)
 		})
 	}
 	wg.Wait()
-	var all []candidate
 	fresh := true
 	for _, result := range results {
 		if result.err != nil {
-			return nil, false, result.err
+			return false, result.err
 		}
-		all = append(all, result.items...)
 		fresh = fresh && result.fresh
 	}
-	return all, fresh, nil
+	return fresh, nil
 }
 
 func indexKey(target media, scope searchScope) string {
@@ -109,46 +106,27 @@ func isFresh(stamp time.Time, target media) bool {
 	return time.Since(stamp) < lifetime
 }
 
-func (ix *indexer) search(ctx context.Context, target media, scope searchScope) ([]candidate, bool, error) {
+func (ix *indexer) ensureScope(ctx context.Context, target media, scope searchScope) (bool, error) {
 	key := indexKey(target, scope)
 	lastIndexed, err := ix.store.lastIndexed(ctx, key)
 	if err != nil {
-		return nil, false, err
+		return false, err
 	}
-	rows, err := ix.store.listTorrents(ctx, target.ImdbID, false)
-	if err != nil {
-		return nil, false, err
-	}
-	existing := enrichIndexed(rows, target)
 	if isFresh(lastIndexed, target) {
-		return existing, true, nil
+		return true, nil
 	}
 	job := ix.enqueue(key, target, scope)
 	if !lastIndexed.IsZero() {
-		return existing, false, nil
+		return false, nil
 	}
 	select {
 	case <-job.done:
-		// Each waiter owns its result slice. The completed job is read-only.
-		return append(append([]candidate(nil), job.result...), existing...), false, job.err
+		return false, job.err
 	case <-ctx.Done():
-		return nil, false, ctx.Err()
+		return false, ctx.Err()
 	case <-ix.ctx.Done():
-		return nil, false, ix.ctx.Err()
+		return false, ix.ctx.Err()
 	}
-}
-
-func enrichIndexed(rows []indexedTorrent, target media) []candidate {
-	out := make([]candidate, 0, len(rows))
-	for _, t := range rows {
-		m := parseTorrentName(t.Name).metadata
-		// Once inspected, saved assignments supersede episode hints in the torrent name.
-		if t.HasFiles && !metadataMatches(m, target) {
-			m.SeasonFrom, m.SeasonTo, m.EpisodeFrom, m.EpisodeTo = 0, 0, 0, 0
-		}
-		out = append(out, candidate{t.torrent, m, t.LastCachedAt.Int64})
-	}
-	return out
 }
 
 func (ix *indexer) enqueue(key string, target media, scope searchScope) *indexJob {
@@ -188,7 +166,7 @@ func (ix *indexer) run() {
 		job.running = true
 		ix.mu.Unlock()
 
-		job.result, job.err = ix.refresh(job)
+		job.err = ix.refresh(job)
 		if job.err != nil && ix.ctx.Err() == nil {
 			log.Printf("refresh index %s: %v", job.key, job.err)
 		}
@@ -199,15 +177,11 @@ func (ix *indexer) run() {
 	}
 }
 
-func (ix *indexer) refresh(job *indexJob) ([]candidate, error) {
+func (ix *indexer) refresh(job *indexJob) error {
 	ctx, target := ix.ctx, job.target
 	last, err := ix.store.lastIndexed(ctx, job.key)
-	if err != nil {
-		return nil, err
-	}
-	if isFresh(last, target) {
-		rows, err := ix.store.listTorrents(ctx, target.ImdbID, false)
-		return enrichIndexed(rows, target), err
+	if err != nil || isFresh(last, target) {
+		return err
 	}
 	providers := ix.providers[job.scope]
 	tasks := make([]searchTask, 0, len(providers))
@@ -216,31 +190,34 @@ func (ix *indexer) refresh(job *indexJob) ([]candidate, error) {
 			return p.fetch(ctx, target, job.scope)
 		}})
 	}
-	results := parallelSearch(target.ImdbCode, tasks)
-	items := make([]candidate, 0, len(results))
-	for _, result := range results {
-		result.Hash = normalizeHash(result.Hash)
-		if result.Hash != "" && result.Name != "" {
-			items = append(items, candidate{torrent: result, metadata: parseTorrentName(result.Name).metadata})
+	results := mergeDiscoveredTorrents(parallelSearch(target.ImdbCode, tasks))
+	if err := ix.store.index(ctx, job.key, target.ImdbID, results, time.Now()); err != nil {
+		return fmt.Errorf("persist index: %w", err)
+	}
+	return nil
+}
+
+func mergeDiscoveredTorrents(results []torrent) []torrent {
+	positions := make(map[string]int, len(results))
+	out := make([]torrent, 0, len(results))
+	for _, item := range results {
+		item.Hash = normalizeHash(item.Hash)
+		if item.Hash == "" || item.Name == "" {
+			continue
 		}
+		if index, found := positions[item.Hash]; found {
+			old := &out[index]
+			old.Seeds = min(max(old.Seeds, item.Seeds), 999)
+			old.Size = max(old.Size, item.Size)
+			if len(item.Name) >= len(old.Name) {
+				old.Name = item.Name
+			}
+			continue
+		}
+		positions[item.Hash] = len(out)
+		out = append(out, item)
 	}
-	items = mergeCandidates(items)
-	torrents := make([]torrent, 0, len(items))
-	for _, item := range items {
-		torrents = append(torrents, item.torrent)
-	}
-	if err := ix.store.index(ctx, job.key, target.ImdbID, torrents, time.Now()); err != nil {
-		log.Printf("persist index %s: %v", job.key, err)
-	}
-	hashes := make([]string, len(items))
-	for i, item := range items {
-		hashes[i] = item.Hash
-	}
-	priorities, err := ix.store.probePriorities(ctx, target, hashes, time.Now())
-	if err != nil {
-		return nil, err
-	}
-	return slices.DeleteFunc(items, func(item candidate) bool { return priorities[item.Hash] == probeSkip }), nil
+	return slices.DeleteFunc(out, func(t torrent) bool { return t.Size < minFileSize })
 }
 
 type searchTask struct {

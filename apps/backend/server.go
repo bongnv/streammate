@@ -247,12 +247,17 @@ func (s *server) stream(w http.ResponseWriter, r *http.Request, config addonConf
 	if err != nil {
 		return err
 	}
-	candidates, fresh, err := s.index.candidates(ctx, target)
+	fresh, err := s.index.ensureIndexed(ctx, target)
 	if err != nil {
 		return err
 	}
+	rows, err := s.store.listTorrents(ctx, target.ImdbID, false)
+	if err != nil {
+		return err
+	}
+	candidates := candidatesFromIndex(rows, target)
 	baseURL := s.baseURL + "/" + url.PathEscape(routeParam(r, "key"))
-	streams, pending, err := s.torbox.streams(ctx, baseURL, target, config.maxResolution, filterCandidates(candidates, target))
+	streams, pending, err := s.torbox.streams(ctx, baseURL, target, config.maxResolution, candidates)
 	if err != nil {
 		return err
 	}

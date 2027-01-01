@@ -278,47 +278,40 @@ func TestAudioDoesNotEndTitle(t *testing.T) {
 	}
 }
 
-func TestFilterCandidatesForMovieAndEpisode(t *testing.T) {
-	makeCandidate := func(hash, name string, size float64, seeds int64) candidate {
-		return candidate{torrent: torrent{hash, name, size, seeds}, metadata: parseTorrentName(name).metadata}
+func TestCandidatesFromIndexForMovieAndEpisode(t *testing.T) {
+	row := func(hash, name string, size float64, seeds int64, hasFiles bool) indexedTorrent {
+		return indexedTorrent{torrent: torrent{hash, name, size, seeds}, HasFiles: hasFiles}
 	}
-	streamable := makeCandidate("good", "Show S02E03 1080p", minFileSize, 3)
-	items := []candidate{
-		streamable,
-		makeCandidate("good", "Duplicate S02E03 2160p", maxFileSize, 100),
-		makeCandidate("wrong-season", "Show S03E03 2160p", minFileSize, 3),
-		makeCandidate("wrong-episode", "Show S02E20 2160p", minFileSize, 3),
-		makeCandidate("pack", "Show S01-S03 1080p", maxTorrentSize, 3),
-		makeCandidate("cam", "Show S02E03 HDCAM 2160p", minFileSize, 3),
-		makeCandidate("3d", "Show S02E03 3D 2160p", minFileSize, 3),
-		makeCandidate("tiny", "Show S02E03 1080p", minFileSize-1, 3),
-		makeCandidate("huge", "Show S02E03 1080p", maxTorrentSize+1, 3),
-		makeCandidate("dead", "Show S02E03 1080p", minFileSize, 0),
+	rows := []indexedTorrent{
+		row("good", "Show S02E03 1080p", minFileSize, 3, true),
+		row("wrong-season", "Show S03E03 2160p", minFileSize, 3, false),
+		row("wrong-episode", "Show S02E20 2160p", minFileSize, 3, false),
+		row("inspected", "Show S02E20 2160p", minFileSize, 3, true),
+		row("pack", "Show S01-S03 1080p", maxTorrentSize, 3, false),
+		row("cam", "Show S02E03 HDCAM 2160p", minFileSize, 3, true),
+		row("3d", "Show S02E03 3D 2160p", minFileSize, 3, true),
+		row("tiny", "Show S02E03 1080p", minFileSize-1, 3, false),
+		row("huge", "Show S02E03 1080p", maxTorrentSize+1, 3, false),
+		row("dead", "Show S02E03 1080p", minFileSize, 0, false),
 	}
-	got := filterCandidates(items, media{Kind: series, Season: 2, Episode: 3})
-	if len(got) != 2 || got[0] != streamable || got[1].Hash != "pack" {
+	got := candidatesFromIndex(rows, media{Kind: series, Season: 2, Episode: 3})
+	if len(got) != 3 || got[0].Hash != "good" || got[1].Hash != "inspected" || got[2].Hash != "pack" {
 		t.Fatalf("episode candidates = %+v", got)
 	}
-
-	movies := []candidate{
-		makeCandidate("maximum", "Movie 2024 2160p", maxFileSize, 5),
-		makeCandidate("oversize", "Movie 2024 2160p", maxFileSize+1, 5),
+	if got[0].SeasonFrom != 2 || got[0].SeasonTo != 2 || got[0].EpisodeFrom != 3 || got[0].EpisodeTo != 3 {
+		t.Errorf("matching hints should be kept: %+v", got[0].metadata)
 	}
-	got = filterCandidates(movies, media{Kind: movie})
-	if !slices.Equal(got, movies) {
+	if got[1].SeasonFrom != 0 || got[1].SeasonTo != 0 || got[1].EpisodeFrom != 0 || got[1].EpisodeTo != 0 || got[1].Resolution != 2160 {
+		t.Errorf("only conflicting episode hints should be cleared: %+v", got[1].metadata)
+	}
+
+	movies := []indexedTorrent{
+		row("maximum-file", "Movie 2024 2160p", maxFileSize, 5, false),
+		row("larger-torrent", "Movie 2024 2160p", maxFileSize+1, 5, false),
+	}
+	got = candidatesFromIndex(movies, media{Kind: movie})
+	if len(got) != 2 || got[0].torrent != movies[0].torrent || got[1].torrent != movies[1].torrent {
 		t.Fatalf("movie candidates = %+v", got)
-	}
-}
-
-func TestMergeCandidatesKeepsBestKnownFields(t *testing.T) {
-	merged := mergeCandidates([]candidate{
-		{torrent: torrent{"example", "Show", minFileSize + 42, 8}, metadata: metadata{Title: "Show"}},
-		{torrent: torrent{"example", "Show 2160p", minFileSize, 1001}, metadata: metadata{Title: "Show", Resolution: 2160}},
-		{torrent: torrent{"tiny", "Tiny release", minFileSize - 1, 50}},
-	})
-	if len(merged) != 1 || merged[0].Name != "Show 2160p" || merged[0].Resolution != 2160 ||
-		merged[0].Size != minFileSize+42 || merged[0].Seeds != 999 {
-		t.Fatalf("merged candidates = %+v", merged)
 	}
 }
 
