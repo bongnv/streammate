@@ -42,10 +42,17 @@ export type CacheTorrentResult = {
   alreadyAdded: boolean;
 };
 
-export function getTorrentByHash(hash: string): Promise<TorrentDto> {
-  return apiRequest<unknown>(`/api/torrents/${encodeURIComponent(hash)}`).then(
-    normalizeTorrent,
+export type TorrentDetail = TorrentDto & { inTorBox?: boolean };
+
+export async function getTorrentByHash(hash: string): Promise<TorrentDetail> {
+  const response = await apiRequest<unknown>(
+    `/api/torrents/${encodeURIComponent(hash)}`,
   );
+  const torrent = normalizeTorrent(response);
+  const inTorBox = isRecord(response)
+    ? getBooleanProperty(response, "inTorBox")
+    : undefined;
+  return inTorBox === undefined ? torrent : { ...torrent, inTorBox };
 }
 
 export function listTorrentsForReview(): Promise<TorrentDto[]> {
@@ -158,6 +165,19 @@ export function cacheTorrent(hash: string): Promise<CacheTorrentResult> {
       method: "POST",
     },
   ).then(normalizeCacheTorrentResult);
+}
+
+export async function removeTorrentFromTorBox(hash: string): Promise<void> {
+  const response = await apiRequest<unknown>(
+    `/api/torrents/${encodeURIComponent(hash)}/cache`,
+    { method: "DELETE" },
+  );
+  if (
+    !isRecord(response) ||
+    getBooleanProperty(response, "inTorBox") !== false
+  ) {
+    throw new ApiError(500, "TorBox removal could not be verified", response);
+  }
 }
 
 function normalizeTorrentList(response: unknown): TorrentDto[] {

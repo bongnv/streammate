@@ -4,6 +4,7 @@ import {
   Button,
   Group,
   Loader,
+  Modal,
   Paper,
   Stack,
   Text,
@@ -213,6 +214,44 @@ export function Portal({ onError }: { onError: (error: unknown) => string }) {
             </>
           )}
         </>
+      )}
+      {dialog?.type === "remove" && (
+        <Modal
+          opened
+          title="Remove from TorBox?"
+          onClose={() => {
+            if (actions.busy !== "remove") actions.open(null);
+          }}
+        >
+          <Stack>
+            <Text fw={600} lineClamp={3}>
+              {dialog.torrent.name}
+            </Text>
+            <Text size="sm">
+              This removes the torrent from your TorBox account and stops any
+              download in progress. Streammate keeps the torrent and its file
+              assignments. It may still be available through the shared cache.
+            </Text>
+            <Group justify="end">
+              <Button
+                variant="default"
+                disabled={actions.busy === "remove"}
+                onClick={() => actions.open(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                color="red"
+                loading={actions.busy === "remove"}
+                onClick={() =>
+                  actions.runCacheAction(dialog.torrent.hash, "remove")
+                }
+              >
+                Remove from TorBox
+              </Button>
+            </Group>
+          </Stack>
+        </Modal>
       )}
       {dialog?.type === "archive" && (
         <ArchiveDialog {...saveProps} torrent={dialog.torrent} />

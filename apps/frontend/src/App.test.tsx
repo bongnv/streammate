@@ -21,6 +21,7 @@ import {
   restoreTorrent,
   updateTorrent,
   cacheTorrent,
+  removeTorrentFromTorBox,
   resetCooldown,
   createTorrent,
   lookupImdb,
@@ -48,6 +49,7 @@ vi.mock("./api/torrents", async () => {
     restoreTorrent: vi.fn(),
     cacheTorrent: vi.fn(),
     resetCooldown: vi.fn(),
+    removeTorrentFromTorBox: vi.fn(),
   };
 });
 
@@ -75,12 +77,13 @@ describe("App", () => {
     vi.mocked(getFiles).mockReset().mockResolvedValue({ files: [], torrent });
     vi.mocked(updateFiles).mockReset();
     vi.mocked(reprocessFiles).mockReset();
-    vi.mocked(getTorrentByHash).mockReset();
+    vi.mocked(getTorrentByHash).mockReset().mockResolvedValue(torrent);
     vi.mocked(restoreTorrent).mockReset();
     vi.mocked(updateTorrent).mockReset();
     vi.mocked(archiveTorrent).mockReset();
     vi.mocked(cacheTorrent).mockReset();
     vi.mocked(resetCooldown).mockReset();
+    vi.mocked(removeTorrentFromTorBox).mockReset();
     vi.mocked(createTorrent).mockReset();
     vi.mocked(lookupImdb).mockReset();
     vi.mocked(listTorrentsForReview).mockReset();
@@ -410,7 +413,7 @@ describe("App", () => {
     );
     expect(await screen.findByText("Movie renamed")).toBeTruthy();
     expect(screen.getByDisplayValue("movie")).toBeTruthy();
-    expect(getTorrentByHash).not.toHaveBeenCalled();
+    expect(getTorrentByHash).toHaveBeenCalledWith(torrent.hash);
   });
   test("opens the torrent details after editing from IMDb results", async () => {
     await searchRows([torrent]);
@@ -427,7 +430,7 @@ describe("App", () => {
       await screen.findByRole("heading", { name: updated.name }),
     ).toBeTruthy();
     expect(window.location.hash).toBe(`#/hash/${torrent.hash}?from=imdb`);
-    expect(getTorrentByHash).not.toHaveBeenCalled();
+    expect(getTorrentByHash).toHaveBeenCalledWith(torrent.hash);
     await userEvent.click(
       screen.getByRole("link", { name: "Back to results" }),
     );
@@ -519,6 +522,78 @@ describe("App", () => {
     await waitFor(() =>
       expect(cacheTorrent).toHaveBeenCalledWith(torrent.hash),
     );
+  });
+
+  test("offers only one cache action and confirms removal from the torrent header", async () => {
+    vi.mocked(getTorrentByHash).mockResolvedValue({
+      ...torrent,
+      inTorBox: true,
+    });
+    vi.mocked(removeTorrentFromTorBox)
+      .mockRejectedValueOnce(
+        new ApiError(502, "Could not remove torrent from TorBox"),
+      )
+      .mockResolvedValueOnce(undefined);
+    vi.mocked(cacheTorrent).mockResolvedValue({
+      hash: torrent.hash,
+      torrentId: 7,
+      name: torrent.name,
+      size: torrent.size,
+      downloadState: "downloading",
+      downloadFinished: false,
+      downloadPresent: false,
+      alreadyAdded: false,
+    });
+    await searchRows([torrent]);
+    await userEvent.click(screen.getByRole("link", { name: torrent.name }));
+    const remove = await screen.findByRole("button", {
+      name: "Remove from TorBox",
+    });
+    expect(screen.queryByRole("button", { name: "Cache" })).toBeNull();
+    await userEvent.click(remove);
+    expect(removeTorrentFromTorBox).not.toHaveBeenCalled();
+    await userEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Cancel",
+      }),
+    );
+    expect(removeTorrentFromTorBox).not.toHaveBeenCalled();
+    await userEvent.click(remove);
+    await confirm("Remove from TorBox");
+    expect(
+      await screen.findByText("Could not remove torrent from TorBox"),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Cache" })).toBeNull();
+    await confirm("Remove from TorBox");
+    const cache = await screen.findByRole("button", {
+      name: "Cache",
+    });
+    expect(removeTorrentFromTorBox).toHaveBeenCalledTimes(2);
+    expect(removeTorrentFromTorBox).toHaveBeenLastCalledWith(torrent.hash);
+    expect(
+      screen.queryByRole("button", { name: "Remove from TorBox" }),
+    ).toBeNull();
+    await userEvent.click(cache);
+    expect(
+      await screen.findByRole("button", { name: "Remove from TorBox" }),
+    ).toBeTruthy();
+    expect(cacheTorrent).toHaveBeenCalledWith(torrent.hash);
+  });
+
+  test("shows details without cache actions when TorBox status is unknown", async () => {
+    setSecretKey("secret");
+    window.history.replaceState(null, "", `/#/hash/${torrent.hash}`);
+    renderApp();
+    expect(
+      await screen.findByRole("heading", { name: torrent.name }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Cache" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Remove from TorBox" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /check torbox status/i }),
+    ).toBeNull();
   });
 
   test("shows zero seeders on the torrent details page", async () => {
@@ -822,41 +897,37 @@ describe("App", () => {
     expect(cacheTorrent).not.toHaveBeenCalled();
   });
 
-  test("caches torrents from search result rows", async () => {
-    setSecretKey("secret");
-    mockImdb([torrent]);
-    vi.mocked(cacheTorrent).mockResolvedValue({
-      hash: torrent.hash,
-      torrentId: 42,
-      name: torrent.name,
-      size: torrent.size,
-      downloadState: "cached",
-      downloadFinished: true,
-      downloadPresent: true,
-      alreadyAdded: true,
-    });
+  test.each(["IMDb", "Review"])(
+    "keeps TorBox cache actions out of the %s row menu",
+    async (page) => {
+      if (page === "IMDb") {
+        await searchRows([torrent]);
+      } else {
+        setSecretKey("secret");
+        vi.mocked(listTorrentsForReview).mockResolvedValue([
+          { ...torrent, fallbackCount: 1 },
+        ]);
+        window.history.replaceState(null, "", "/#/review");
+        renderApp();
+      }
 
-    renderApp();
-
-    const imdbSearch = screen.getByRole("search");
-    await userEvent.type(
-      within(imdbSearch).getByLabelText(/imdb code/i),
-      "tt1234567",
-    );
-    await userEvent.click(
-      within(imdbSearch).getByRole("button", { name: "Search" }),
-    );
-
-    const row = (await screen.findByText(torrent.name)).closest("tr");
-    if (!row) {
-      throw new Error("Torrent row was not rendered");
-    }
-    await rowAction("Cache");
-
-    await waitFor(() =>
-      expect(cacheTorrent).toHaveBeenCalledWith(torrent.hash),
-    );
-  });
+      await userEvent.click(
+        await screen.findByRole("button", {
+          name: `Actions for ${torrent.name}`,
+        }),
+      );
+      const menu = within(await screen.findByRole("menu"));
+      expect(menu.queryByRole("menuitem", { name: "Cache" })).toBeNull();
+      expect(
+        menu.queryByRole("menuitem", { name: "Remove from TorBox" }),
+      ).toBeNull();
+      expect(
+        menu.getByRole("menuitem", { name: "Reset cooldown" }),
+      ).toBeTruthy();
+      expect(menu.getByRole("menuitem", { name: "View details" })).toBeTruthy();
+      expect(getTorrentByHash).not.toHaveBeenCalled();
+    },
+  );
 });
 
 function renderApp() {

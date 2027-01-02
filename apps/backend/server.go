@@ -62,6 +62,7 @@ func (s *server) routes() http.Handler {
 		api.Post("/torrents/{hash}/restore", send(s.adminHash(s.restore)))
 		api.Post("/torrents/{hash}/reset-cooldown", send(s.adminHash(s.resetCooldown)))
 		api.Post("/torrents/{hash}/cache", send(s.adminHash(s.cache)))
+		api.Delete("/torrents/{hash}/cache", send(s.adminHash(s.removeCache)))
 	})
 	router.Route("/{key}", func(addon chi.Router) {
 		addon.Use(addonCORS)
@@ -123,7 +124,7 @@ func (s *server) adminMiddleware(next http.Handler) http.Handler {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 		}
 		if r.Method == http.MethodOptions {
-			w.Header().Set("Access-Control-Allow-Methods", "GET,POST,PUT,OPTIONS")
+			w.Header().Set("Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,OPTIONS")
 			w.Header().Set("Access-Control-Allow-Headers", "Authorization,Content-Type")
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -412,7 +413,15 @@ func (s *server) get(w http.ResponseWriter, r *http.Request, hash string) error 
 	if err != nil {
 		return err
 	}
-	return s.writeTorrent(w, r, 200, t)
+	files, err := readFiles(r.Context(), s.store.db, hash)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, 200, struct {
+		torrentDTO
+		InTorBox *bool `json:"inTorBox,omitempty"`
+	}{relatedDTO(t, files), s.accountStatus(r.Context(), hash)})
+	return nil
 }
 
 func readPayload(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -535,32 +544,4 @@ func (s *server) restore(w http.ResponseWriter, r *http.Request, hash string) er
 		s.torbox.matcher.wake()
 	}
 	return s.writeTorrent(w, r, 200, t)
-}
-
-func (s *server) resetCooldown(w http.ResponseWriter, r *http.Request, hash string) error {
-	if err := s.store.resetCooldown(r.Context(), hash); err != nil {
-		return err
-	}
-	return s.get(w, r, hash)
-}
-
-func (s *server) cache(w http.ResponseWriter, r *http.Request, hash string) error {
-	t, exists, err := s.torbox.ensureTorrent(r.Context(), hash)
-	if err != nil {
-		return err
-	}
-	if err := s.store.resetCooldown(r.Context(), hash); err != nil {
-		return err
-	}
-	writeJSON(w, 200, struct {
-		Hash         string  `json:"hash"`
-		ID           int64   `json:"torrentId"`
-		Name         string  `json:"name"`
-		Size         float64 `json:"size"`
-		State        string  `json:"downloadState"`
-		Finished     bool    `json:"downloadFinished"`
-		Present      bool    `json:"downloadPresent"`
-		AlreadyAdded bool    `json:"alreadyAdded"`
-	}{strings.ToLower(t.Hash), t.ID, t.Name, t.Size, t.State, t.Finished, t.Present, exists})
-	return nil
 }

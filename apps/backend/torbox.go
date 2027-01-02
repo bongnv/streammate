@@ -30,7 +30,7 @@ type torBox struct {
 	lifecycle context.Context
 
 	accountMu      sync.Mutex
-	account        []accountTorrent
+	account        *accountLoad
 	accountTime    time.Time
 	accountLoading *accountLoad
 
@@ -42,6 +42,8 @@ type accountLoad struct {
 	done     chan struct{}
 	torrents []accountTorrent
 	err      error
+	expired  []int64
+	cleanup  sync.Once
 }
 
 type cachedFile struct {
@@ -86,27 +88,42 @@ func torBoxRequest[T any](ctx context.Context, box *torBox, method, endpoint str
 }
 
 func (b *torBox) myTorrents(ctx context.Context) ([]accountTorrent, error) {
+	load, err := b.accountSnapshot(ctx)
+	if load != nil && len(load.expired) != 0 {
+		load.cleanup.Do(func() { go b.cleanupExpired(b.accountContext(ctx), load.expired) })
+	}
+	if err != nil {
+		return nil, err
+	}
+	return load.torrents, nil
+}
+
+func (b *torBox) accountContext(ctx context.Context) context.Context {
+	if b.lifecycle != nil {
+		return b.lifecycle
+	}
+	return context.WithoutCancel(ctx)
+}
+
+// Reading a snapshot does not run the playback and download cleanup.
+func (b *torBox) accountSnapshot(ctx context.Context) (*accountLoad, error) {
 	b.accountMu.Lock()
 	if time.Since(b.accountTime) < 24*time.Hour {
-		torrents := b.account
+		load := b.account
 		b.accountMu.Unlock()
-		return torrents, nil
+		return load, nil
 	}
 	load := b.accountLoading
 	if load == nil {
 		load = &accountLoad{done: make(chan struct{})}
 		b.accountLoading = load
-		lifecycle := b.lifecycle
-		if lifecycle == nil {
-			lifecycle = context.WithoutCancel(ctx)
-		}
-		go b.refreshAccount(lifecycle, load)
+		go b.refreshAccount(b.accountContext(ctx), load)
 	}
 	b.accountMu.Unlock()
 
 	select {
 	case <-load.done:
-		return load.torrents, load.err
+		return load, load.err
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
@@ -124,25 +141,25 @@ func (b *torBox) cachedTorrents(ctx context.Context) ([]torrent, error) {
 func (b *torBox) refreshAccount(ctx context.Context, load *accountLoad) {
 	torrents, expired, err := b.fetchAccount(ctx)
 	b.accountMu.Lock()
-	load.torrents, load.err = torrents, err
+	load.torrents, load.expired, load.err = torrents, expired, err
 	if b.accountLoading == load {
 		b.accountLoading = nil
 		if err == nil {
-			b.account, b.accountTime = torrents, time.Now()
+			b.account, b.accountTime = load, time.Now()
 		}
 	}
 	close(load.done)
 	b.accountMu.Unlock()
+}
 
-	if len(expired) > 0 {
-		cleanup, cancel := context.WithTimeout(ctx, 30*time.Second)
-		defer cancel()
-		for _, id := range expired {
-			if cleanup.Err() != nil {
-				break
-			}
-			b.deleteTorrent(cleanup, id)
+func (b *torBox) cleanupExpired(ctx context.Context, expired []int64) {
+	cleanup, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	for _, id := range expired {
+		if cleanup.Err() != nil {
+			return
 		}
+		b.deleteExpiredTorrent(cleanup, id)
 	}
 }
 
@@ -177,9 +194,17 @@ func (b *torBox) invalidateAccount() {
 	b.accountMu.Unlock()
 }
 
-func (b *torBox) deleteTorrent(ctx context.Context, id int64) {
+func (b *torBox) deleteTorrent(ctx context.Context, id int64) error {
+	if id <= 0 {
+		return errors.New("TorBox returned an invalid torrent ID")
+	}
 	body := strings.NewReader(fmt.Sprintf(`{"torrent_id":%d,"operation":"delete"}`, id))
-	if _, err := torBoxRequest[any](ctx, b, http.MethodPost, "controltorrent", nil, body, "application/json"); err != nil {
+	_, err := torBoxRequest[any](ctx, b, http.MethodPost, "controltorrent", nil, body, "application/json")
+	return err
+}
+
+func (b *torBox) deleteExpiredTorrent(ctx context.Context, id int64) {
+	if err := b.deleteTorrent(ctx, id); err != nil {
 		log.Printf("delete expired TorBox torrent %d: %v", id, err)
 	}
 }
@@ -193,7 +218,7 @@ func (b *torBox) torrentInfo(ctx context.Context, id int64) (accountTorrent, err
 	return item, err
 }
 
-// Only one request can look up and add a particular hash at a time.
+// Serialize account changes for a particular hash.
 func (b *torBox) lockTorrent(ctx context.Context, hash string) (func(), error) {
 	for ctx.Err() == nil {
 		b.addMu.Lock()
@@ -219,6 +244,26 @@ func (b *torBox) lockTorrent(ctx context.Context, hash string) (func(), error) {
 		}
 	}
 	return nil, ctx.Err()
+}
+
+func (b *torBox) removeTorrent(ctx context.Context, hash string) error {
+	release, err := b.lockTorrent(ctx, hash)
+	if err != nil {
+		return err
+	}
+	defer release()
+	// Use a fresh account list before a destructive action. Expired and missing entries count as absent.
+	defer b.invalidateAccount()
+	torrents, _, err := b.fetchAccount(ctx)
+	if err != nil {
+		return err
+	}
+	for _, item := range torrents {
+		if item.Hash == hash {
+			return b.deleteTorrent(ctx, item.ID)
+		}
+	}
+	return nil
 }
 
 func (b *torBox) ensureTorrent(ctx context.Context, hash string) (accountTorrent, bool, error) {
@@ -273,7 +318,7 @@ func (b *torBox) download(ctx context.Context, hash string, id int64, target med
 		return "", errDownloading
 	}
 	if !item.Present {
-		b.deleteTorrent(ctx, item.ID)
+		b.deleteExpiredTorrent(ctx, item.ID)
 		b.invalidateAccount()
 		return "", errors.New("torrent isn't ready for downloading")
 	}

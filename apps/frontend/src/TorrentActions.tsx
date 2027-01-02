@@ -35,10 +35,12 @@ export function TorrentActions({
   torrent,
   actions,
   from,
+  inTorBox,
 }: {
   torrent: TorrentDto;
   actions: Actions;
   from?: ListPage;
+  inTorBox?: boolean;
 }) {
   const { hash, archived } = torrent;
   const archive = () => actions.open({ type: "archive", torrent });
@@ -50,14 +52,25 @@ export function TorrentActions({
   if (!from)
     return (
       <Group gap="xs">
-        <Button
-          leftSection={<Icon name="cache" />}
-          loading={actions.busy === "cache"}
-          disabled={actions.busy !== null}
-          onClick={cache}
-        >
-          Cache
-        </Button>
+        {inTorBox === false && (
+          <Button
+            leftSection={<Icon name="cache" />}
+            loading={actions.busy === "cache"}
+            disabled={actions.busy !== null}
+            onClick={cache}
+          >
+            Cache
+          </Button>
+        )}
+        {inTorBox === true && (
+          <Button
+            variant="default"
+            disabled={actions.busy !== null}
+            onClick={() => actions.open({ type: "remove", torrent })}
+          >
+            Remove from TorBox
+          </Button>
+        )}
         <Button
           variant="default"
           leftSection={<Icon name="cooldown" />}
@@ -118,13 +131,6 @@ export function TorrentActions({
           }}
         >
           Copy hash
-        </Menu.Item>
-        <Menu.Item
-          disabled={actions.busy !== null}
-          onClick={cache}
-          leftSection={<Icon name="cache" />}
-        >
-          Cache
         </Menu.Item>
         <Menu.Item
           disabled={actions.busy !== null}

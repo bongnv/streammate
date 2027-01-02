@@ -1,5 +1,15 @@
 # Changelog
 
+## 4.1.0
+
+### Added
+
+- Remove a torrent from your TorBox account from its detail page. Streammate keeps the saved torrent, file assignments and cooldown. Removing the torrent does not clear TorBox’s shared cache.
+
+### Changed
+
+- Move **Cache** out of the IMDb and Review row menus. The detail page shows **Cache** or **Remove from TorBox** based on account status. Opening details refreshes the TorBox account list only when needed. If status is unknown, neither action appears.
+
 ## 4.0.0
 
 ### Added

@@ -3,6 +3,7 @@ import { notifications } from "@mantine/notifications";
 import { ApiError } from "./api/errors";
 import {
   cacheTorrent,
+  removeTorrentFromTorBox,
   resetCooldown,
   type CacheTorrentResult,
   getTorrentByHash,
@@ -21,14 +22,19 @@ import {
 
 type Dialog =
   | { type: "create"; hash?: string }
-  | { type: "archive" | "edit"; torrent: TorrentDto };
+  | { type: "archive" | "edit" | "remove"; torrent: TorrentDto };
 type Review = { rows: TorrentDto[] } | { error: string };
-type Lookup = { hash: string; row?: TorrentDto; error?: string };
+type Lookup = {
+  hash: string;
+  row?: TorrentDto;
+  inTorBox?: boolean;
+  error?: string;
+};
 type ImdbSearch = { code: string } & (
   | { result: ImdbLookup }
   | { error: string }
 );
-type CacheAction = "cache" | "reset";
+type CacheAction = "cache" | "reset" | "remove";
 export type Actions = {
   runCacheAction: (hash: string, action: CacheAction) => void;
   busy: CacheAction | null;
@@ -65,6 +71,7 @@ export function usePortal(onError: (error: unknown) => string) {
   const [busy, setBusy] = useState<CacheAction | null>(null);
   const [dialog, open] = useState<Dialog | null>(null);
   const [lookup, setLookup] = useState<Lookup | null>(null);
+  const [lookupAttempt, retryLookup] = useState(0);
   const reviewRows = review && "rows" in review ? review.rows : undefined;
   const sourceRows =
     from === "imdb"
@@ -73,21 +80,20 @@ export function usePortal(onError: (error: unknown) => string) {
         ? reviewRows
         : undefined;
   const listed = sourceRows?.find((row) => row.hash === hash);
+  const currentLookup = lookup?.hash === hash ? lookup : null;
   const detail = listed
-    ? { hash: listed.hash, row: listed }
-    : lookup?.hash === hash
-      ? lookup
-      : null;
+    ? { hash: listed.hash, row: listed, inTorBox: currentLookup?.inTorBox }
+    : currentLookup;
   useEffect(() => {
     open(null);
     setLookup(null);
   }, [page, hash, from]);
   useEffect(() => {
-    if (!hash || listed || lookup?.hash === hash) return;
+    if (!hash) return;
     let cancelled = false;
     getTorrentByHash(hash)
-      .then((row) => {
-        if (!cancelled) setLookup({ hash, row });
+      .then(({ inTorBox, ...row }) => {
+        if (!cancelled) setLookup({ hash, row, inTorBox });
       })
       .catch((e) => {
         if (cancelled) return;
@@ -97,7 +103,7 @@ export function usePortal(onError: (error: unknown) => string) {
     return () => {
       cancelled = true;
     };
-  }, [hash, listed, lookup, onError]);
+  }, [hash, from, lookupAttempt, onError]);
   useEffect(() => {
     if (page !== "review" || review) return;
     let cancelled = false;
@@ -168,8 +174,25 @@ export function usePortal(onError: (error: unknown) => string) {
           message:
             "Cooldown reset. Streammate can check this torrent on the next stream request.",
         });
+      } else if (action === "remove") {
+        await removeTorrentFromTorBox(hash);
+        setLookup((current) =>
+          current?.hash === hash ? { ...current, inTorBox: false } : current,
+        );
+        open((current) =>
+          current?.type === "remove" && current.torrent.hash === hash
+            ? null
+            : current,
+        );
+        notifications.show({
+          color: "teal",
+          message: "Torrent removed from TorBox",
+        });
       } else {
         const result = await cacheTorrent(hash);
+        setLookup((current) =>
+          current?.hash === hash ? { ...current, inTorBox: true } : current,
+        );
         notifications.show({
           color: "teal",
           message: getCacheSuccessMessage(result),
@@ -203,7 +226,13 @@ export function usePortal(onError: (error: unknown) => string) {
         ? { rows: reconcile(current.rows, saved, Boolean(saved.fallbackCount)) }
         : current,
     );
-    if (saved.hash === hash) setLookup({ hash, row: saved });
+    if (saved.hash === hash) {
+      setLookup((current) => ({
+        hash,
+        row: saved,
+        inTorBox: current?.hash === hash ? current.inTorBox : undefined,
+      }));
+    }
     open(null);
   }
   function onEdited(saved: TorrentDto) {
@@ -237,7 +266,10 @@ export function usePortal(onError: (error: unknown) => string) {
       hash,
       from,
       detail,
-      retry: () => setLookup(null),
+      retry: () => {
+        setLookup(null);
+        retryLookup((attempt) => attempt + 1);
+      },
     },
     review: {
       rows: reviewRows,

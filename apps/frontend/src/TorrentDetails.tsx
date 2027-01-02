@@ -46,7 +46,7 @@ export function TorrentDetails({
 }: {
   hash: string;
   from?: ListPage;
-  detail?: { row?: TorrentDto; error?: string } | null;
+  detail?: { row?: TorrentDto; inTorBox?: boolean; error?: string } | null;
   actions: Actions;
   saveProps: SaveProps;
   retry: () => void;
@@ -119,7 +119,11 @@ export function TorrentDetails({
                 ))}
               </Title>
             </Stack>
-            <TorrentActions torrent={row} actions={actions} />
+            <TorrentActions
+              torrent={row}
+              actions={actions}
+              inTorBox={detail?.inTorBox}
+            />
           </Group>
           <Paper withBorder p="lg" radius="md">
             <Stack>

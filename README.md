@@ -145,6 +145,8 @@ If TorBox reports a torrent is not cached, Streammate waits 30 days before check
 
 Choose **Reset cooldown** from the row menu or detail page to allow another check on the next eligible stream request. It does not contact TorBox or change the last cached date, saved files or assignments. **Cache** requests a download and also resets the cooldown on success, even if TorBox is still downloading. If a stream request sees a miss before the download finishes, the 30 day wait starts again.
 
+**Cache** and **Remove from TorBox** are not in the row menu. On an indexed torrent’s detail page, they share one spot. Streammate uses its TorBox account list and refreshes it when needed. If the account status is unknown, neither action appears. Removing a torrent stops an active download and removes it from your TorBox account, but keeps the Streammate record, file assignments and cooldown. If the shared TorBox cache still has it, playing it may add it back to your account.
+
 **File assignments.** Each playable file has its own IMDb ID. For series, Streammate assigns the torrent’s IMDb ID to each detected episode without comparing titles. Editing the torrent does not change those IDs. Use **Edit file** to assign a movie, set one season and episode, or clear the assignment. A manual change cancels pending matching for that file. Files containing multiple episodes are read only. Choose **Retry TMDB matching** to retry all eligible unassigned movies in the active pack. **Refresh files** reloads the saved assignments without contacting TMDB or TorBox.
 
 Stream Mate checks torrents up to 200 GiB and plays individual files from 100 MiB to 20 GiB. It uses the TorBox total for the torrent and the selected file size for the stream.
@@ -189,7 +191,7 @@ Available endpoints:
 |---|---|---|
 | `GET` | `/api/imdb/:code` | Read saved title details, last index time, and matching torrents without contacting TMDB |
 | `GET` | `/api/torrents?imdbCode=tt1234567` | List active and archived torrents for an IMDb ID |
-| `GET` | `/api/torrents/:hash` | Get a single torrent by hash |
+| `GET` | `/api/torrents/:hash` | Get a single torrent by hash, with `inTorBox` when account status is known |
 | `GET` | `/api/torrents/:hash/files` | Read the torrent and its stored video files |
 | `PUT` | `/api/torrents/:hash/files` | Assign `{"ids":[7],"imdbCode":"tt0133093"}`, add both `season` and `episode` for a series, clear with `{"ids":[7],"imdbCode":null}`, or queue eligible files (`canRetry`) with `{"ids":[7,8],"retryMatching":true}` |
 | `POST` | `/api/torrents` | Create a torrent record |
@@ -198,6 +200,7 @@ Available endpoints:
 | `POST` | `/api/torrents/:hash/restore` | Restore without a request body. Only for records missing an IMDb code, send `{"imdbCode":"tt1234567"}`. |
 | `POST` | `/api/torrents/:hash/reset-cooldown` | Clear the wait for an indexed torrent without contacting TorBox |
 | `POST` | `/api/torrents/:hash/cache` | Request TorBox to cache a torrent and clear its cooldown on success |
+| `DELETE` | `/api/torrents/:hash/cache` | Remove the torrent from your TorBox account, leaving Streammate data unchanged |
 
 ## CI and Publishing
 

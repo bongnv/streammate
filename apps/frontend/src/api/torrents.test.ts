@@ -5,6 +5,7 @@ import {
   archiveTorrent,
   restoreTorrent,
   cacheTorrent,
+  removeTorrentFromTorBox,
   resetCooldown,
   createTorrent,
   getTorrentByHash,
@@ -67,6 +68,35 @@ describe("torrent API client", () => {
     const result = await getFiles(HASH);
     expect(result.files[0]).toMatchObject({ imdbCode: null, fallback: true });
     expect(result.torrent.fallbackCount).toBe(1);
+  });
+
+  test.each([true, false])(
+    "reads known TorBox status: %s",
+    async (inTorBox) => {
+      fetchMock.mockResolvedValue(jsonResponse({ ...TORRENT, inTorBox }));
+      expect((await getTorrentByHash(HASH)).inTorBox).toBe(inTorBox);
+    },
+  );
+
+  test("treats a malformed optional TorBox status as absent", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({ ...TORRENT, inTorBox: "false" }),
+    );
+    expect(await getTorrentByHash(HASH)).not.toHaveProperty("inTorBox");
+  });
+
+  test("removes a TorBox torrent using DELETE", async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ inTorBox: false }))
+      .mockResolvedValueOnce(jsonResponse({}));
+    await removeTorrentFromTorBox(HASH);
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/torrents/${HASH}/cache`,
+      expect.objectContaining({ method: "DELETE" }),
+    );
+    await expect(removeTorrentFromTorBox(HASH)).rejects.toThrow(
+      "TorBox removal could not be verified",
+    );
   });
 
   test("gets a torrent by hash", async () => {
