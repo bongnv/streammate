@@ -370,7 +370,6 @@ export type TorrentFile = {
 };
 export type FileEdit =
   | { ids: number[]; retryMatching: true }
-  | { ids: number[]; applyParent: true }
   | {
       ids: [number];
       imdbCode: string | null;

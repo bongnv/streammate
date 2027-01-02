@@ -84,7 +84,6 @@ func (s *server) writeFiles(w http.ResponseWriter, r *http.Request, hash string,
 
 type fileEdit struct {
 	ids             []int64
-	parent          bool
 	retry           bool
 	confirm         bool
 	imdbID          int64
@@ -93,7 +92,7 @@ type fileEdit struct {
 
 func parseFileEdit(payload any) (fileEdit, error) {
 	var edit fileEdit
-	invalid := problem(400, "Expected file IDs and one action: assign, clear, apply parent, confirm or retry matching")
+	invalid := problem(400, "Expected one file ID for assignment or clearing, or file IDs for retry matching")
 	input, ok := payload.(map[string]any)
 	if !ok {
 		return edit, invalid
@@ -118,10 +117,6 @@ func parseFileEdit(payload any) (fileEdit, error) {
 	}
 	if input["retryMatching"] == true && len(input) == 2 {
 		edit.retry = true
-		return edit, nil
-	}
-	if input["applyParent"] == true && len(input) == 2 {
-		edit.parent = true
 		return edit, nil
 	}
 	for key := range input {
@@ -174,14 +169,6 @@ func (s *storage) editFiles(ctx context.Context, hash string, edit fileEdit) err
 			return err
 		}
 	}
-	if edit.parent {
-		if err = tx.QueryRowContext(ctx, "SELECT imdb_id FROM indexed_torrent WHERE hash=?", hash).Scan(&edit.imdbID); err != nil {
-			return err
-		}
-		if edit.imdbID == 0 {
-			return problem(400, "The torrent has no IMDb code")
-		}
-	}
 	for _, id := range edit.ids {
 		f, ok := available[id]
 		if !ok {
@@ -199,8 +186,6 @@ func (s *storage) editFiles(ctx context.Context, hash string, edit fileEdit) err
 				return problem(409, "Select only unassigned movie pack files eligible for retry. Refresh files and try again.")
 			}
 			err = startMovieLookup(ctx, tx, hash, id, lookupPending)
-		case edit.parent:
-			_, err = tx.ExecContext(ctx, `UPDATE torrent_file SET imdb_id=?,lookup_state=0 WHERE hash=? AND id=?`, edit.imdbID, hash, id)
 		default:
 			_, err = tx.ExecContext(ctx, `UPDATE torrent_file SET imdb_id=nullif(?,0),season=?,episode=?,lookup_state=0 WHERE hash=? AND id=?`, edit.imdbID, edit.season, edit.episode, hash, id)
 		}

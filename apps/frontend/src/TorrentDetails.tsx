@@ -141,7 +141,12 @@ export function TorrentDetails({
               <Field label="Seeders">{String(row.seeders)}</Field>
             </Stack>
           </Paper>
-          <TorrentFiles key={row.hash} torrent={row} {...saveProps} />
+          <TorrentFiles
+            key={`${row.hash}:${from ?? "hash"}`}
+            torrent={row}
+            startInReview={from === "review"}
+            {...saveProps}
+          />
           <Paper withBorder p="lg" radius="md">
             <Stack>
               <Title order={2} fz="h3">

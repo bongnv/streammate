@@ -1,5 +1,15 @@
 # Changelog
 
+## 4.0.0
+
+### Added
+
+- Filter torrent files by **All files** or **Needs review**. Torrents opened from the Review queue show only flagged files by default. The count updates as you fix assignments.
+
+### Removed
+
+- Remove bulk file assignment from the portal and the admin API. Requests using `applyParent` now return `400`. Use **Edit file** in the portal or send one file ID with `imdbCode` to assign or clear a file through the API. Retry TMDB matching and Reprocess files are unchanged.
+
 ## 3.7.2
 
 ### Fixed

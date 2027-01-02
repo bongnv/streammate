@@ -137,7 +137,7 @@ On **IMDb**, enter a code to see saved title details, the last index time, and a
 
 Select a torrent name from a list or enter its hash on **Hash** to open it. Select the torrent’s IMDb ID to look it up on the portal’s **IMDb** page. You can copy the hash, request caching, edit, archive or restore from the detail page or the row menu. If a hash is not indexed, you can still request caching or create a record.
 
-**Review** lists torrents with file assignments that need review. Select a torrent to review its files. In **Files**, select **Reprocess files** to run the initial classification rules on the saved list. Only unassigned files in Review can change. Matching movies are queued for the usual TMDB lookup, and series episodes can be assigned from the available season and episode clues. The parent IMDb ID must match an unambiguous cached movie or series record. This action does not check TorBox or request a download.
+**Review** lists torrents with file assignments that need review. Select a torrent to open its **Needs review** file list. Choose **All files** to see the rest. Torrents opened from search show **All files** first. In **Files**, select **Reprocess files** to run the initial classification rules on the saved list. Only unassigned files in Review can change. Matching movies are queued for the usual TMDB lookup, and series episodes can be assigned from the available season and episode clues. The parent IMDb ID must match an unambiguous cached movie or series record. This action does not check TorBox or request a download.
 
 **Files** shows all videos Streammate has seen for the torrent across TorBox cache checks. Only files present in the current TorBox response can be offered for playback. When a check reveals a new video, Streammate keeps saved assignments and retries matching eligible unassigned movies, including files cleared in the portal.
 
@@ -145,7 +145,7 @@ If TorBox reports a torrent is not cached, Streammate waits 30 days before check
 
 Choose **Reset cooldown** from the row menu or detail page to allow another check on the next eligible stream request. It does not contact TorBox or change the last cached date, saved files or assignments. **Cache** requests a download and also resets the cooldown on success, even if TorBox is still downloading. If a stream request sees a miss before the download finishes, the 30 day wait starts again.
 
-**File assignments.** Each playable file has its own IMDb ID. For series, Streammate assigns the torrent’s IMDb ID to each detected episode without comparing titles. Editing the torrent does not change those IDs. Select files to copy the torrent ID, or use **Edit file** to assign a movie, set one season and episode, or clear the assignment. A manual change cancels pending matching for that file. Files containing multiple episodes are read only. Choose **Retry TMDB matching** to retry all eligible unassigned movies in the active pack. Checkboxes only control which files receive the torrent’s IMDb ID. **Refresh files** reloads the saved assignments without contacting TMDB or TorBox.
+**File assignments.** Each playable file has its own IMDb ID. For series, Streammate assigns the torrent’s IMDb ID to each detected episode without comparing titles. Editing the torrent does not change those IDs. Use **Edit file** to assign a movie, set one season and episode, or clear the assignment. A manual change cancels pending matching for that file. Files containing multiple episodes are read only. Choose **Retry TMDB matching** to retry all eligible unassigned movies in the active pack. **Refresh files** reloads the saved assignments without contacting TMDB or TorBox.
 
 Stream Mate checks torrents up to 200 GiB and plays individual files from 100 MiB to 20 GiB. It uses the TorBox total for the torrent and the selected file size for the stream.
 
@@ -191,7 +191,7 @@ Available endpoints:
 | `GET` | `/api/torrents?imdbCode=tt1234567` | List active and archived torrents for an IMDb ID |
 | `GET` | `/api/torrents/:hash` | Get a single torrent by hash |
 | `GET` | `/api/torrents/:hash/files` | Read the torrent and its stored video files |
-| `PUT` | `/api/torrents/:hash/files` | Assign `{"ids":[7],"imdbCode":"tt0133093"}`, add both `season` and `episode` for a series, clear with `{"ids":[7],"imdbCode":null}`, copy the torrent ID with `{"ids":[7,8],"applyParent":true}`, or queue eligible files (`canRetry`) with `{"ids":[7,8],"retryMatching":true}` |
+| `PUT` | `/api/torrents/:hash/files` | Assign `{"ids":[7],"imdbCode":"tt0133093"}`, add both `season` and `episode` for a series, clear with `{"ids":[7],"imdbCode":null}`, or queue eligible files (`canRetry`) with `{"ids":[7,8],"retryMatching":true}` |
 | `POST` | `/api/torrents` | Create a torrent record |
 | `PUT` | `/api/torrents/:hash` | Update a torrent record |
 | `POST` | `/api/torrents/:hash/archive` | Archive a torrent without removing its IMDb code |

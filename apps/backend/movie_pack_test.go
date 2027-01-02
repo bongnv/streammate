@@ -173,10 +173,10 @@ func TestEpisodeAssignmentSurvivesRestart(t *testing.T) {
 	h := app.routes()
 	url := "/api/torrents/" + testHash + "/files"
 	request(t, h, "GET", url, "", "", 401)
-	for _, body := range []string{`{"ids":[1],"imdbCode":"tt1234","episode":1}`, `{"ids":[1],"imdbCode":"tt1234","season":1,"episode":[2,3]}`, `{"ids":[1],"imdbCode":"tt1234","season":1,"episode":"2-3"}`, `{"ids":[1,2],"applyParent":true}`, `{"ids":[3],"imdbCode":"tt0001234"}`, `{"ids":[1]}`} {
+	for _, body := range []string{`{"ids":[1],"imdbCode":"tt1234","episode":1}`, `{"ids":[1],"imdbCode":"tt1234","season":1,"episode":[2,3]}`, `{"ids":[1],"imdbCode":"tt1234","season":1,"episode":"2-3"}`, `{"ids":[3],"imdbCode":"tt0001234"}`, `{"ids":[1]}`} {
 		request(t, h, "PUT", url, "Bearer secret", body, 400)
 	}
-	request(t, h, "PUT", url, "Bearer secret", `{"ids":[999],"applyParent":true}`, 404)
+	request(t, h, "PUT", url, "Bearer secret", `{"ids":[999],"imdbCode":"tt0001234"}`, 404)
 	request(t, h, "PUT", url, "Bearer secret", `{"ids":[1],"imdbCode":"tt0001234","season":1,"episode":3}`, 200)
 	parent.ImdbID = 5678
 	if _, err = store.updateTorrent(ctx, parent); err != nil {
@@ -197,13 +197,6 @@ func TestEpisodeAssignmentSurvivesRestart(t *testing.T) {
 	rows, err := store.listTorrents(ctx, target.ImdbID, false)
 	if err != nil || len(candidatesFromIndex(rows, target)) != 1 {
 		t.Fatal("parent metadata overrode edit", err)
-	}
-	if err := store.editFiles(ctx, testHash, fileEdit{ids: []int64{1, 4}, parent: true}); err != nil {
-		t.Fatal(err)
-	}
-	files, err = readFiles(ctx, store.db, testHash)
-	if err != nil || files[0].ImdbID != 5678 || *files[0].Episode != 3 || files[3].ImdbID != 5678 {
-		t.Fatal(files, err)
 	}
 }
 

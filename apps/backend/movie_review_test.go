@@ -93,7 +93,11 @@ func TestReviewUnassignedMovieFiles(t *testing.T) {
 	const confirm = `{"ids":[1],"confirmFallback":true}`
 	request(t, h, "PUT", url, auth, confirm, 409)
 	request(t, h, "PUT", url, auth, `{"ids":[2],"retryMatching":true}`, 409)
-	after := decode[response](t, request(t, h, "PUT", url, auth, `{"ids":[1],"applyParent":true}`, 200))
+	request(t, h, "PUT", url, auth, `{"ids":[1,2],"applyParent":true}`, 400)
+	request(t, h, "PUT", url, auth, `{"ids":[1],"applyParent":true}`, 400)
+	request(t, h, "PUT", url, auth, `{"ids":[1,2],"imdbCode":"tt0001234"}`, 400)
+	request(t, h, "PUT", url, auth, `{"ids":[1,2],"imdbCode":null}`, 400)
+	after := decode[response](t, request(t, h, "PUT", url, auth, `{"ids":[1],"imdbCode":"tt0001234"}`, 200))
 	if after.Files[0].Fallback || *after.Files[0].ImdbCode != "tt0001234" || after.Torrent.FallbackCount != 1 {
 		t.Fatal(after)
 	}

@@ -260,7 +260,7 @@ func TestClearUnconfirmedMovieAssignmentsOnce(t *testing.T) {
 	if err != nil || row.ImdbID != 1234 || row.LastCachedAt.Int64 != 9 || row.LastCheckedAt.Int64 != 10 {
 		t.Fatal(row, err)
 	}
-	if err := store.editFiles(ctx, "pack", fileEdit{ids: []int64{7}, parent: true}); err != nil {
+	if err := store.editFiles(ctx, "pack", fileEdit{ids: []int64{7}, imdbID: 1234}); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.db.Close(); err != nil {

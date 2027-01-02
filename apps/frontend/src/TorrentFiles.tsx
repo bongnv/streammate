@@ -1,13 +1,14 @@
 import {
   Alert,
+  Anchor,
   Badge,
   Button,
-  Checkbox,
   Divider,
   Group,
   Loader,
   Modal,
   Paper,
+  SegmentedControl,
   Stack,
   Text,
   TextInput,
@@ -38,11 +39,12 @@ function assignment(file: TorrentFile) {
 
 export function TorrentFiles({
   torrent,
+  startInReview,
   onSaved,
   onError,
-}: SaveProps & { torrent: TorrentDto }) {
+}: SaveProps & { torrent: TorrentDto; startInReview: boolean }) {
   const [files, setFiles] = useState<TorrentFile[]>();
-  const [selected, setSelected] = useState<number[]>([]);
+  const [reviewOnly, setReviewOnly] = useState(startInReview);
   const [editing, setEditing] = useState<TorrentFile>();
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
@@ -71,7 +73,6 @@ export function TorrentFiles({
   }, [torrent.hash, onError, revision]);
   function refresh() {
     clearError();
-    setSelected([]);
     setLoading(true);
     setError("");
     setRevision((v) => v + 1);
@@ -81,7 +82,6 @@ export function TorrentFiles({
       async () => {
         const result = await updateFiles(torrent.hash, input);
         setFiles(result.files);
-        setSelected([]);
         setEditing(undefined);
         return result.torrent;
       },
@@ -99,7 +99,6 @@ export function TorrentFiles({
           report,
         } = await reprocessFiles(torrent.hash);
         setFiles(files);
-        setSelected([]);
         setEditing(undefined);
         return { ...saved, report };
       },
@@ -107,12 +106,13 @@ export function TorrentFiles({
         `${report.assigned} assigned, ${report.queued} queued, ${report.needsReview} still in Review.`,
     );
   }
+  const reviewFiles = files?.filter((file) => file.fallback) ?? [];
   const canReprocess =
     !loading &&
     !error &&
     !torrent.archived &&
     torrent.imdbCode !== "0" &&
-    files?.some((file) => file.fallback && !file.imdbCode);
+    reviewFiles.some((file) => !file.imdbCode);
   const retryIds =
     files?.filter((file) => file.canRetry).map((file) => file.id) ?? [];
   const canRetry =
@@ -169,97 +169,84 @@ export function TorrentFiles({
           </Text>
         ) : (
           <>
-            <Text size="sm" c="gray.7">
-              Changing the torrent’s IMDb ID does not change file assignments.
-              Select files to copy its IMDb ID without changing episode numbers.
-              {canRetry &&
-                " Retry checks all eligible unassigned movies, regardless of selection."}
-            </Text>
-            {selected.length > 0 && (
-              <Group>
-                <Button
-                  disabled={saving || torrent.imdbCode === "0"}
-                  onClick={() => submit({ ids: selected, applyParent: true })}
-                >
-                  Apply {torrent.imdbCode} to {selected.length}
-                </Button>
-                <Button
-                  variant="subtle"
-                  disabled={saving}
-                  onClick={() => setSelected([])}
-                >
-                  Clear selection
-                </Button>
-              </Group>
-            )}
+            <Group>
+              <SegmentedControl
+                aria-label="Filter files"
+                size="xs"
+                value={reviewOnly ? "review" : "all"}
+                onChange={(value) => setReviewOnly(value === "review")}
+                data={[
+                  { value: "all", label: `All files (${files.length})` },
+                  {
+                    value: "review",
+                    label: `Needs review (${reviewFiles.length})`,
+                  },
+                ]}
+              />
+            </Group>
             {saveError && !editing && <Alert color="red">{saveError}</Alert>}
-            {files.map((file) => (
+            {reviewOnly && reviewFiles.length === 0 && (
+              <Text c="dimmed" size="sm">
+                No files need review.{" "}
+                <Anchor
+                  component="button"
+                  type="button"
+                  onClick={() => setReviewOnly(false)}
+                >
+                  Show all files
+                </Anchor>
+              </Text>
+            )}
+            {(reviewOnly ? reviewFiles : files).map((file) => (
               <Stack key={file.id} gap="sm">
                 <Divider />
-                <Group align="start" wrap="nowrap" gap="sm">
-                  <Checkbox
-                    mt={3}
-                    aria-label={`Select ${file.path}`}
-                    disabled={
-                      file.unsupported || saving || torrent.imdbCode === "0"
-                    }
-                    checked={selected.includes(file.id)}
-                    onChange={() =>
-                      setSelected((ids) =>
-                        ids.includes(file.id)
-                          ? ids.filter((id) => id !== file.id)
-                          : [...ids, file.id],
-                      )
-                    }
-                  />
-                  <Stack gap={6} miw={0} flex={1}>
-                    <Text size="sm" fw={500} className={styles.identifier}>
-                      {file.path}
+                <Stack gap={6} miw={0}>
+                  <Text size="sm" fw={500} className={styles.identifier}>
+                    {file.path}
+                  </Text>
+                  <Group gap="xs">
+                    <Text size="xs" c="dimmed">
+                      {formatFileSize(file.size)}
                     </Text>
-                    <Group gap="xs">
-                      <Text size="xs" c="dimmed">
-                        {formatFileSize(file.size)}
-                      </Text>
-                      <Badge
-                        tt="none"
-                        variant="light"
-                        color={
-                          file.imdbCode
-                            ? "teal"
-                            : file.lookupPending
-                              ? "blue"
-                              : "gray"
-                        }
-                        style={{
-                          whiteSpace: "normal",
-                          height: "auto",
-                          paddingBlock: 3,
+                    <Badge
+                      tt="none"
+                      variant="light"
+                      color={
+                        file.imdbCode
+                          ? "teal"
+                          : file.lookupPending
+                            ? "blue"
+                            : "gray"
+                      }
+                      style={{
+                        whiteSpace: "normal",
+                        height: "auto",
+                        paddingBlock: 3,
+                      }}
+                    >
+                      {assignment(file)}
+                    </Badge>
+                    {file.fallback && (
+                      <Badge color="orange" variant="light" tt="none">
+                        Needs review
+                      </Badge>
+                    )}
+                    {!file.unsupported && (
+                      <Button
+                        size="compact-sm"
+                        variant="subtle"
+                        aria-label={`Edit ${file.path}`}
+                        disabled={saving}
+                        onClick={() => {
+                          clearError();
+                          setEditing(file);
                         }}
                       >
-                        {assignment(file)}
-                      </Badge>
-                      {file.fallback && (
-                        <Badge color="orange" variant="light" tt="none">
-                          Needs review
-                        </Badge>
-                      )}
-                      {!file.unsupported && (
-                        <Button
-                          size="compact-sm"
-                          variant="subtle"
-                          aria-label={`Edit ${file.path}`}
-                          disabled={saving}
-                          onClick={() => {
-                            clearError();
-                            setEditing(file);
-                          }}
-                        >
-                          Edit file
-                        </Button>
-                      )}
-                    </Group>
-                  </Stack>
-                </Group>
+                        Edit file
+                      </Button>
+                    )}
+                  </Group>
+                </Stack>
               </Stack>
             ))}
           </>
