@@ -122,22 +122,23 @@ func scanReleaseName(name string) releaseFacts {
 			}
 		}
 	}
+	episodeName := maskEpisodeDates(name)
 	var episodeOffset int
-	facts.episode, episodeOffset = readEpisodeTag(name)
-	facts.dashed = readDashedEpisode(name)
+	facts.episode, episodeOffset = readEpisodeTag(episodeName)
+	facts.dashed = readDashedEpisode(episodeName)
 	if episodeOffset >= 0 {
 		offset = min(offset, episodeOffset)
 		m.EpisodeFrom, m.EpisodeTo = facts.episode.number, facts.episode.number
 	}
 	for _, r := range metadataRules {
-		if start, ok := r.applyTo(m, name); ok {
+		if start, ok := r.applyTo(m, episodeName); ok {
 			offset = min(offset, start)
 		}
 	}
 	for _, r := range audioRules {
 		r.applyTo(m, name)
 	}
-	facts.season = readSeasonTag(name)
+	facts.season = readSeasonTag(episodeName)
 	if facts.episode.season.present {
 		m.SeasonFrom, m.SeasonTo = facts.episode.season.value, facts.episode.season.value
 		if !facts.season.present {

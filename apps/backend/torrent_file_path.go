@@ -13,6 +13,7 @@ var (
 		regexp.MustCompile(`(?i)\bSeason[ ._-]+(\d{1,2})[ ./_-]+Episode[ ._-]+(\d{1,3})\b`),
 	}
 	dashedEpisode = regexp.MustCompile(`\b(\d{1,2})-(\d{1,3})\b`)
+	episodeDate   = regexp.MustCompile(`\b(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,2}-\d{1,2}-(?:\d{4}|\d{1,2}))\b`)
 	trackPrefix   = regexp.MustCompile(`^(\d{1,2})(?:(\.[ \t]+)|[._ ]|$)`)
 	trackInTitle  = regexp.MustCompile(`\s+-\s+(\d{1,2})\s+-\s+`)
 	trackRange    = regexp.MustCompile(`(?i)^\d{1,2}\s*(?:&|\+|,|to|and|\s+-)\s*\d{1,2}\b`)
@@ -55,30 +56,47 @@ type filePathInfo struct {
 	conflictingSeason, wordedEpisodePath       bool
 }
 
+// Mask entire date tokens so none of their numbers can become episode hints.
+// Keep byte offsets and separators intact for parsing the original release name.
+func maskEpisodeDates(name string) string {
+	matches := episodeDate.FindAllStringIndex(strings.ReplaceAll(name, "_", " "), -1)
+	if len(matches) == 0 {
+		return name
+	}
+	masked := []byte(name)
+	for _, match := range matches {
+		for i := match[0]; i < match[1]; i++ {
+			masked[i] = '#'
+		}
+	}
+	return string(masked)
+}
+
 func parseTorrentFilePath(name string) filePathInfo {
 	base := path.Base(name)
-	releaseName := base
+	episodeName := maskEpisodeDates(base)
+	releaseStart := 0
 	var track *int
-	if prefix := trackPrefix.FindStringSubmatch(base); prefix != nil {
+	if prefix := trackPrefix.FindStringSubmatch(episodeName); prefix != nil {
 		number := integer(prefix[1])
 		track = &number
 		// Only a dot followed by whitespace separates a track number from a title.
 		if prefix[2] != "" {
-			releaseName = base[len(prefix[0]):]
+			releaseStart = len(prefix[0])
 		}
-	} else if match := trackInTitle.FindStringSubmatch(base); match != nil {
+	} else if match := trackInTitle.FindStringSubmatch(episodeName); match != nil {
 		number := integer(match[1])
 		track = &number
 	}
-	facts := scanReleaseName(releaseName)
+	facts := scanReleaseName(base[releaseStart:])
 	info := filePathInfo{
 		torrentNameInfo:  facts.torrentNameInfo,
 		extension:        strings.ToLower(path.Ext(base)),
 		track:            track,
 		extra:            extraVideo.MatchString(name),
 		split:            splitDisc.MatchString(name),
-		multipleEpisodes: combinedEpisodes.MatchString(base) || len(episodeMarker.FindAllStringIndex(base, 2)) > 1 || facts.EpisodeFrom != facts.EpisodeTo,
-		trackRange:       trackRange.MatchString(base),
+		multipleEpisodes: combinedEpisodes.MatchString(episodeName) || len(episodeMarker.FindAllStringIndex(episodeName, 2)) > 1 || facts.EpisodeFrom != facts.EpisodeTo,
+		trackRange:       trackRange.MatchString(episodeName),
 	}
 	if info.episode.season.present {
 		info.conflictingSeason = info.season.present && info.season.value != info.episode.season.value
@@ -98,7 +116,7 @@ func parseTorrentFilePath(name string) filePathInfo {
 	}
 	// Treat a spelled-out episode prefix as a tag only with season evidence from the path.
 	if !info.episode.present && info.season.present {
-		if match := episodeFileName.FindStringSubmatch(releaseName); match != nil {
+		if match := episodeFileName.FindStringSubmatch(episodeName[releaseStart:]); match != nil {
 			episode := integer(match[1])
 			info.episode = episodeNumber{number: episode, present: true}
 			info.EpisodeFrom, info.EpisodeTo = episode, episode
@@ -112,10 +130,10 @@ func parseTorrentFilePath(name string) filePathInfo {
 			info.YearTo = info.YearFrom
 		}
 	}
-	if match := compactEpisode.FindStringSubmatch(base); match != nil {
+	if match := compactEpisode.FindStringSubmatch(episodeName); match != nil {
 		info.compact = episodeNumber{seasonNumber{integer(match[1]), true}, integer(match[2]), true}
 	}
-	if match := looseEpisode.FindStringSubmatch(base); match != nil {
+	if match := looseEpisode.FindStringSubmatch(episodeName); match != nil {
 		number := integer(match[1])
 		info.trailingNumber = &number
 	}

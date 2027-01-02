@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.7.2
+
+### Fixed
+
+- Ignore dates such as `01-02-27` when assigning episodes from torrent filenames. Explicit episode tags still work, and eligible series files without an episode go to Needs review.
+
 ## 3.7.1
 
 ### Changed

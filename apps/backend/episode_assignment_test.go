@@ -205,3 +205,37 @@ func TestUnassignedSeriesVideosEnterReview(t *testing.T) {
 		t.Fatalf("cache expansion should flag new videos only and preserve the clear: %v, %v", files, err)
 	}
 }
+
+func TestDatesAreNotEpisodeNumbers(t *testing.T) {
+	for _, tc := range []struct {
+		path            string
+		season, episode int
+	}{
+		{"Show.01-02-27.avi", 0, 0},
+		{"Season 4/2027-01-02.avi", 0, 0},
+		{"Season 4/Show_01-02-2027_01-03-27.avi", 0, 0},
+		{"Season 4/Show.01-02-27.1080p.avi", 0, 0},
+		{"Show.S02E03.01-02-27.avi", 2, 3},
+		{"Show.S02E03-01-02-27.avi", 2, 3},
+		{"Season 4/Show 4-08.avi", 4, 8},
+		{"Season 4/Show.01-02-27.4-08.avi", 4, 8},
+		{"Season 4/03. Show.01-02-27.avi", 4, 3},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			files := []torrentFile{{Path: tc.path, Size: minFileSize}}
+			target := media{Kind: series, ImdbID: 1234, Season: 4}
+			classifyFiles(files, target, movieKey{})
+			f := files[0]
+			if tc.episode == 0 {
+				if f.ImdbID != 0 || f.Lookup != lookupReview {
+					t.Fatalf("expected an unassigned file marked for review, got %+v", f)
+				}
+				return
+			}
+			target.Season, target.Episode = tc.season, tc.episode
+			if !f.matches(target) {
+				t.Fatalf("expected S%02dE%02d, got %+v", tc.season, tc.episode, f)
+			}
+		})
+	}
+}
